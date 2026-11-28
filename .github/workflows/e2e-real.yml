@@ -43,6 +43,7 @@ jobs:
       PERSONA: ${{ matrix.persona }}
       BROWSER: ${{ matrix.browser }}
       PYTHONUTF8: "1"
+      CORNBOT_CODE: ${{ secrets.CORNBOT_CODE }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
