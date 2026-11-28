@@ -16,6 +16,7 @@ class FakeYDL:
     calls = []
     page_fail = 0      # 앞에서 몇 번 페이지 읽기를 막을지
     caption_fail = 99  # 자막을 몇 번 막을지
+    caption_ok_client = None  # 이 접속 방식이면 자막이 받아짐
 
     def __init__(self, opts=None):
         self.opts = opts or {}
@@ -34,6 +35,10 @@ class FakeYDL:
         return dict(INFO)
 
     def urlopen(self, url):
+        pc = self.opts.get("extractor_args", {}).get("youtube", {}).get("player_client")
+        if FakeYDL.caption_ok_client and pc == FakeYDL.caption_ok_client:
+            import io
+            return io.BytesIO(b'{"events":[{"tStartMs":2000,"segs":[{"utf8":"tv"}]}]}')
         if FakeYDL.caption_fail > 0:
             FakeYDL.caption_fail -= 1
             raise _e429()
@@ -41,8 +46,8 @@ class FakeYDL:
         return io.BytesIO(b'{"events":[{"tStartMs":1000,"segs":[{"utf8":"hello"}]}]}')
 
 
-def _setup(monkeypatch, page_fail, caption_fail):
-    FakeYDL.calls, FakeYDL.page_fail, FakeYDL.caption_fail = [], page_fail, caption_fail
+def _setup(monkeypatch, page_fail, caption_fail, ok_client=None):
+    FakeYDL.calls, FakeYDL.page_fail, FakeYDL.caption_fail, FakeYDL.caption_ok_client = [], page_fail, caption_fail, ok_client
     monkeypatch.setattr(collect, "YoutubeDL", FakeYDL)
     monkeypatch.setattr(collect.time, "sleep", lambda s: None)
     monkeypatch.setattr(collect, "_fetch", lambda url: (_ for _ in ()).throw(_e429()))
@@ -78,3 +83,10 @@ def test_other_errors_not_retried(monkeypatch):
         assert False
     except RuntimeError as e:
         assert "unavailable" in str(e)
+
+
+def test_caption_429_other_client(monkeypatch):
+    _setup(monkeypatch, 0, 99, ok_client=["android_vr"])
+    d = collect.video_detail("https://youtu.be/abc", 5)
+    assert d["transcript"] == [{"start": 2.0, "text": "tv"}] and not d["transcript_error"]
+    assert d["description"] == "설명란" and len(d["comments"]) == 1
