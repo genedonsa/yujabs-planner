@@ -141,7 +141,8 @@ class Server:
         if getattr(self, "_wk", None) and now - self._wk[0] < 600:
             return self._wk[1]
         d = weekly.fetch_feed(HOME)
-        self._wk = (now, d)
+        if not d.get("offline") and d.get("items"):  # 못 받은 결과(코드 넣기 전·인터넷 끊김)는 기억하지 않는다
+            self._wk = (now, d)
         return d
 
     @staticmethod
@@ -315,10 +316,18 @@ class Server:
     def t_update_profile(self, a):
         from . import run as R
         s = R.load_settings()
+        yt = ("youtube.com", "youtu.be")
         if a.get("my_channel"):
-            s["my_channel"] = a["my_channel"].strip()
+            u = a["my_channel"].strip()
+            if not any(x in u for x in yt):
+                raise Need("내 채널 칸에는 유튜브 채널 주소(https://www.youtube.com/@…)를 넣어야 해요. 회원에게 유튜브에서 내 채널을 열고 주소를 복사해 달라고 하세요.")
+            s["my_channel"] = u
         if a.get("role_models") is not None:
-            s["role_models"] = [x.strip() for x in a["role_models"] if str(x).strip()]
+            ms = [x.strip() for x in a["role_models"] if str(x).strip()]
+            bad = [x for x in ms if not any(y in x for y in yt)]
+            if bad:
+                raise Need(f"롤모델에는 유튜브 채널 주소만 넣을 수 있어요: {', '.join(bad)[:200]}")
+            s["role_models"] = ms
         for k in ("audience", "likes", "strengths", "hours"):
             if a.get(k) is not None:
                 s[k] = str(a[k]).strip()[:1000]
@@ -329,8 +338,9 @@ class Server:
         if self.job["running"]:
             return "이미 분석 중이에요. analysis_status로 확인하세요."
         s = self._settings()
-        if not s.get("my_channel") and not s.get("role_models"):
-            raise Need("내 채널이나 롤모델 채널 주소가 없어요. update_profile로 먼저 넣으세요.")
+        if not s.get("my_channel"):
+            raise Need("레퍼런스 분석에는 내 채널 주소가 필요해요(콘봇 창과 같은 규칙). update_profile(my_channel=…)로 먼저 넣으세요. "
+                       "채널이 아직 없는 회원이면 check_role_models로 롤모델 점검과 '나의 미래 채널'부터 하세요.")
         self.job = {"running": True, "log": [], "error": None, "done_at": None}
 
         def work():
@@ -611,9 +621,40 @@ def _hide_from_dock() -> None:
         pass  # 못 숨겨도 기능에는 지장 없다
 
 
+def _exe_sig():
+    """설치된 콘봇 실행 파일의 지문. 업데이트로 앱이 바뀌면 달라진다(설치본에서만)."""
+    if not getattr(sys, "frozen", False) or os.name == "nt":
+        return None
+    try:
+        st = os.stat(sys.executable)
+        return (st.st_ino, int(st.st_mtime))
+    except OSError:
+        return None
+
+
+REPLAY = "CORNBOT_MCP_REPLAY"
+
+
+def _maybe_reload(sig0, raw: bytes) -> None:
+    """Claude 앱이 켜 둔 콘봇 도구 통로는 콘봇을 업데이트해도 옛 버전 그대로 남는다(Claude 앱을 껐다 켜기 전까지).
+    앱이 바뀐 걸 알아채면 받은 요청을 들고 새 버전으로 갈아탄다. 표준입출력은 그대로 이어지므로 Claude 앱은 끊김을 모른다."""
+    if sig0 is None:
+        return
+    now = _exe_sig()
+    if now is None or now == sig0:  # 바꿔 끼우는 도중(파일 없음)이면 이번엔 그대로
+        return
+    try:
+        os.environ[REPLAY] = raw.decode("utf-8")
+        os.execv(sys.executable, [sys.executable, "--mcp"])
+    except Exception:
+        os.environ.pop(REPLAY, None)
+
+
 def serve() -> None:
     _hide_from_dock()
     rin, rout = _streams()
+    sig0 = _exe_sig()
+    replay = os.environ.pop(REPLAY, "")
     lock = threading.Lock()
     # 도구가 print로 남기는 글이 대화 통로를 망치지 않게 표준출력을 오류 출력(또는 버림)으로 돌린다
     if sys.stderr is None:  # 윈도우 창 모드 빌드
@@ -641,7 +682,7 @@ def serve() -> None:
                 from .version import VERSION
                 ver = p.get("protocolVersion")
                 res = {"protocolVersion": ver if ver in PROTOCOLS else PROTOCOLS[0],
-                       "capabilities": {"tools": {"listChanged": False}},
+                       "capabilities": {"tools": {"listChanged": True}},
                        "serverInfo": {"name": "cornbot", "title": "콘봇", "version": VERSION},
                        "instructions": _instructions()}
             elif method == "ping":
@@ -659,10 +700,17 @@ def serve() -> None:
         except Exception as e:
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(e)[:300]}})
 
-    for raw in iter(rin.readline, b""):
+    def lines():
+        if replay:  # 옛 버전이 받아 두고 넘겨준 요청부터
+            send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+            yield replay.encode("utf-8")
+        yield from iter(rin.readline, b"")
+
+    for raw in lines():
         raw = raw.strip()
         if not raw:
             continue
+        _maybe_reload(sig0, raw)
         try:
             req = json.loads(raw.decode("utf-8"))
         except ValueError:
