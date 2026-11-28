@@ -27,9 +27,12 @@ INSTRUCTIONS = """콘봇은 유잡스 커뮤니티 회원의 컴퓨터에 깔린
 2. 학원월드 '주간 급상승 영상'(대표가 매주 고른 영상, 모든 회원 공통)으로 기획할 때: list_weekly_videos로 목록(W1, W2…)과 대표의 분석을 보여 주고 고르게 하세요. 회원이 게시글을 복사할 필요는 없어요.
 3. 내 시리즈 레퍼런스를 찾을 때: list_references(format=시리즈 이름). 결과가 없거나 오래됐으면 start_analysis → analysis_status(몇 분 걸려요).
    목록을 보여 줄 때는 list_series의 시리즈 설명에 맞는 소재인지 먼저 판단해서, 맞는 것만 추려 이유 한 줄과 함께 보여 주세요(안 맞는 건 몇 개 뺐다고만).
-   회원이 새 시리즈를 만들거나 바꾸고 싶어 하면: 이름·한 줄 설명을 묻고, 찾기 방식(list_series의 modes)을 추천해 고르게 한 뒤, 소재 채널·검색어(해외 소재면 영어)를 제안해 save_series로 저장하세요.
+   회원이 새 시리즈를 만들거나 바꾸고 싶어 하면: 이름·한 줄 설명과 '소재로 쓰고 싶은 원본 영상' 1~3개(회원 본인 영상이 아니라 재료가 될 영상)를 받고, 찾기 방식(list_series의 modes)을 추천해 고르게 한 뒤 save_series로 저장하세요. 소재 채널·검색어(해외 소재면 영어)는 필요할 때만 더하세요.
 4. 영상을 고르면 회원에게 그 영상 주제에 대한 '내 이야기(경험·숫자·실패담)'를 한두 줄 물어보세요. 그다음 get_planning_material(video, my_story)를 부르고, 돌려받은 자료 맨 앞의 '기획안 작성 지시문'을 그대로 따라 기획안과 대본을 쓰세요. 주간 게시글 분석이 들어 있으면 그 분석을 기획의 출발점으로 삼으세요.
 5. 다 쓰면 반드시 save_plan으로 저장하세요(콘봇 '내 기획안'에 보여요). 대화에는 기획안 요약과 훅 대본 정도만 보여 주세요.
+
+롤모델 점검 (이 분야로 사업이 되나)
+- 회원이 분야·사업성·수익화 방법을 고민하면 check_role_models로 롤모델의 업로드 속도·수익 구조를 보고, 돌려받은 how_to_use대로 함께 따져 주세요. 내 상품이 없으면 남의 상품 판매로 먼저 수익화하는 길도 제안하세요.
 
 영상 편집 흐름 (유잡스 편집 스타일)
 1. 회원이 '바탕화면 촬영 폴더'처럼 말하면 find_folders로 실제 폴더를 찾아 확인하세요.
@@ -48,6 +51,11 @@ def _o(props: dict, req: list[str] | None = None) -> dict:
 
 
 S = {"type": "string"}
+ROLE_COACH = ("이 숫자로 회원과 함께 사업성을 따져 주세요(결정은 회원이 해요). "
+              "1) 롤모델의 업로드 속도(per_week)와 지금 구독자에 오기까지 걸린 시간을 보여 주고, '이 속도로 1~2년 동안 해도 할 건가요?'처럼 생각보다 힘든 미래를 상상해 보게 물어보세요. "
+              "2) money에서 롤모델이 무엇으로 돈을 버는지(내 상품: 강의·컨설팅·전자책·멤버십 / 남의 상품: 제휴 링크·공구 / 광고·협찬) 짚고, 회원의 상품이 그중 어디에 해당하는지 물어보세요. "
+              "3) 회원이 아직 내 상품이 없거나 만드는 중이면, 남의 상품을 팔아 먼저 수익화하는 길(제휴 링크·공동구매·다른 강사 강의 위탁 판매 등)을 제안하세요. summary.sell_others에 있는 롤모델 사례를 예로 들고, 내 상품은 시청자 반응을 보며 나중에 만들면 된다고 안내하세요. "
+              "숫자는 최근 영상 설명란에서 추정한 것이라 실제 매출이 아니라는 점도 함께 말해 주세요.")
 NO_REFS = ("분석은 끝났지만 최근 7일 안에 기준(조회 1만·평소의 3배)을 넘은 영상이 아직 없어요. "
            "list_weekly_videos의 급상승 영상(W1…)으로 기획하거나, 며칠 뒤 다시 분석하거나, 롤모델 채널을 더 넣어 보세요.")
 
@@ -63,8 +71,11 @@ TOOLS = [
      "inputSchema": _o({"series": {"type": "array", "items": _o({
          "name": S, "desc": {"type": "string", "description": "한 줄 설명"},
          "mode": {"type": "string", "description": "찾기 방식 키(list_series의 modes에서). 예: weekly, hidden, big"},
+         "examples": {"type": "array", "items": S, "description": "소재로 쓰고 싶은 원본 영상 주소 1~3개(회원이 만든 영상 말고 재료가 될 영상). 콘봇이 이런 영상을 더 찾는다"},
          "channels": {"type": "array", "items": S, "description": "이 시리즈 소재가 자주 나오는 유튜브 채널 주소"},
          "keywords": {"type": "array", "items": S, "description": "검색어. 해외 소재면 영어"}}, ["name"])}}, ["series"])},
+    {"name": "check_role_models", "description": "롤모델 점검(사업성 판단 재료): 롤모델마다 구독자·최근 90일 업로드 수(주 몇 편)·평소 조회수·잘된 영상·설명란으로 본 수익 구조(내 상품/남의 상품/광고). 처음엔 몇십 초 걸려서 '점검 중'이 오면 1분 뒤 다시 부른다.",
+     "inputSchema": _o({"refresh": {"type": "boolean", "description": "지난 점검을 무시하고 새로 점검"}})},
     {"name": "start_analysis", "description": "내 채널·롤모델 기준으로 같은 분야에서 최근 터진 영상(레퍼런스)과 벤치마킹 채널을 새로 찾기 시작한다. 몇 분 걸린다.",
      "inputSchema": _o({})},
     {"name": "analysis_status", "description": "start_analysis 진행 상황. 끝나면 레퍼런스 개수를 알려 준다.", "inputSchema": _o({})},
@@ -204,6 +215,24 @@ class Server:
                 "weekly_post_date": self._weekly().get("date"), "weekly_videos": len(self._weekly().get("items") or []),
                 "saved_plans": plans, "data_folder": str(HOME),
                 "analysis_running": self.job["running"], "video_running": self.vjob["running"]}
+
+    def t_check_role_models(self, a):
+        from . import rolecheck
+        from .engine import HOME
+        if not hasattr(self, "_rc"):
+            self._rc = rolecheck.Job()
+        st = self._rc.status(HOME)
+        if st["running"]:
+            return {"status": "점검 중", "recent_log": st["log"], "next": "1분쯤 뒤 check_role_models를 다시 부르세요."}
+        res = st.get("result") or {}
+        fresh = res.get("date") and (datetime.now().date() - datetime.fromisoformat(res["date"]).date()).days <= 7
+        if a.get("refresh") or not fresh:
+            urls = [u for u in self._settings().get("role_models", []) if str(u).strip()]
+            if not urls:
+                raise Need("롤모델 채널이 없어요. 회원에게 '닮고 싶은 30만 이상 채널'을 1~3개 물어보고 update_profile(role_models=…)로 넣으세요.")
+            self._rc.start(urls, HOME)
+            return {"status": "점검 시작", "next": "1분쯤 뒤 check_role_models를 다시 부르세요."}
+        return {**res, "how_to_use": ROLE_COACH}
 
     def t_list_series(self, a):
         m = SR.modes()

@@ -126,6 +126,7 @@ def normalize(items, mode_keys=None) -> list[dict]:
             mode = DEFAULT_MODE
         names.add(name)
         out.append({"name": name, "desc": str(it.get("desc") or "").strip()[:200], "mode": mode,
+                    "examples": [u for u in _clean_list(it.get("examples"), 3) if re.search(r"youtu\.?be", u)],
                     "channels": _clean_list(it.get("channels"), 8),
                     "keywords": _clean_list(it.get("keywords"), 8)})
         if len(out) >= MAX_SERIES:
@@ -162,3 +163,32 @@ def cached(home: Path | None = None) -> dict:
     except (OSError, ValueError):
         pass
     return dict(DEFAULT_MODES)
+
+
+def suggest_mode(age_days: int | None, views: int | None) -> str:
+    """예시 영상으로 찾기 방식 추천: 1주 안 → 이번 주 급상승, 한 달 안 → 숨은 사례 발굴, 그보다 오래되고 큰 영상 → 검증된 큰 영상."""
+    if age_days is None:
+        return "hidden"
+    if age_days <= 7:
+        return "weekly"
+    if age_days <= 30 or (views or 0) < 100000:
+        return "hidden"
+    return "big"
+
+
+def example_info(url: str) -> dict:
+    """화면에서 예시 영상을 넣었을 때 미리 보기 + 찾기 방식 추천."""
+    from datetime import date
+    from . import collect
+    try:
+        v = collect.video_info(url, original=True)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"영상을 읽지 못했어요 ({str(e)[:60]}). 주소를 확인해 주세요."}
+    age = None
+    if v.get("upload_date"):
+        try:
+            age = (date.today() - date.fromisoformat(v["upload_date"])).days
+        except ValueError:
+            age = None
+    return {"ok": True, "title": v.get("title"), "channel": v.get("channel"), "views": v.get("views"),
+            "age": age, "suggest": suggest_mode(age, v.get("views"))}

@@ -243,13 +243,35 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     found_vids: set[str] = set()
     def q(k: str) -> str:  # '비즈니스' 대신 '유튜브 비즈니스'처럼 분야 말을 붙여 검색
         return f"{anchor} {k}" if anchor and anchor not in k.lower() and not k.startswith(anchor[:2]) else k
-    search_terms = [(q(k), k, None) for k in kws]
-    for x in ser:  # 시리즈 이름·검색어로도 찾고, 찾은 영상은 그 시리즈로 묶는다
-        search_terms += [(k, x["name"], x["name"]) for k in [x["name"]] + x["keywords"]]
-    for term, label, fmt in search_terms:
+    # 시리즈 예시 영상(소재로 쓰고 싶은 원본): 그 채널은 소재 채널로, 원래 제목은 검색어로
+    example_ids: set[str] = set()
+    for x in ser:
+        x["channels"] = list(x["channels"])
+        x["example_titles"] = []
+        for url in x.get("examples") or []:
+            log(f"시리즈 '{x['name']}' 예시 영상 읽는 중: {url}")
+            try:
+                info = collect.video_info(url, original=True)
+            except Exception as e:  # noqa: BLE001
+                log("  건너뜀 (" + _friendly(e) + ")")
+                continue
+            if info.get("id"):
+                example_ids.add(info["id"])
+            ch_url = (f"https://www.youtube.com/channel/{info['channel_id']}" if info.get("channel_id")
+                      else info.get("channel_url"))
+            if ch_url and ch_url not in x["channels"]:
+                x["channels"].append(ch_url)
+            if info.get("title"):
+                x["example_titles"].append(info["title"])
+    search_terms = [(q(k), k, None, 30) for k in kws]
+    for x in ser:  # 시리즈 이름·검색어·예시 제목으로도 찾고, 찾은 영상은 그 시리즈로 묶는다
+        d = crit_of[x["name"]]["days"]
+        search_terms += [(k[:90], x["name"], x["name"], d) for k in [x["name"]] + x["keywords"] + x["example_titles"]]
+    series_found: list[str] = []  # 시리즈 검색에서 나온 채널 (주제가 롤모델과 달라도 그 영상은 본다)
+    for term, label, fmt, days in search_terms:
         log(f"검색 중: {term}")
         try:
-            res = collect.search(term, 20)
+            res = collect.search(term, 20, days=max(days, 7))
         except Exception as e:
             log(f"  검색 실패 ({str(e)[:60]})")
             continue
@@ -260,7 +282,9 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
             found_vids.add(v.id)
             found_kw.setdefault(v.channel_id, set()).add(label)
             if fmt:
-                found_by_format[v.id] = fmt
+                found_by_format.setdefault(v.id, fmt)
+                if v.channel_id not in series_found:
+                    series_found.append(v.channel_id)
 
     # 시리즈마다 회원이 넣은 '소재 채널' — 그 시리즈의 찾기 방식으로 영상을 고른다
     series_ch: dict[str, str] = {}
@@ -285,6 +309,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     check_ids = [cid for cid, _ in found_count.most_common(25)]
     why: Counter = Counter()
     topic_ok: dict[str, bool] = {}
+    check_ids += [cid for cid in series_found[:12] if cid not in check_ids]
     check_ids += [cid for cid in subs if cid not in check_ids]
     for cid in check_ids:
         try:
@@ -345,13 +370,13 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         source = ("롤모델" if cid in role_ids else "시리즈 채널" if cid in series_ch else
                   "구독 리스트" if cid in subs else "키워드 검색")
         for h in hits(ch, vids, baseline(vids, today, 7), today, loose):
-            if h["id"] in shown or h["id"] in seen:
-                continue
+            if h["id"] in shown or h["id"] in seen or h["id"] in example_ids:
+                continue  # 지난번에 보여 준 영상·회원이 예시로 넣은 영상은 빼요
             fmt = series_ch.get(cid) or found_by_format.get(h["id"]) or _tag_format(h, formats, {}, words_of)
             cc = crit_of.get(fmt, c)  # 그 시리즈의 찾기 방식 (시리즈가 없으면 유잡스 기본)
             if h["age"] > cc["days"] or h["views"] < cc["min_views"] or h["ratio"] < cc["ratio"]:
                 continue
-            if source == "키워드 검색" and not topic_ok.get(cid):
+            if source == "키워드 검색" and not topic_ok.get(cid) and h["id"] not in found_by_format:
                 continue  # 롤모델과 주제가 다른 채널(키워드 하나만 걸린 채널)의 영상은 레퍼런스로 쓰지 않는다
             if source == "키워드 검색" and h["id"] not in found_vids:
                 continue  # 검색으로만 알게 된 채널은 검색에 걸린 그 영상만 (채널의 다른 주제 영상은 뺌)
@@ -407,7 +432,13 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
         L.append(f"- {t['title']} · 조회 {t['views']:,} · https://youtu.be/{t['id']} · 썸네일 https://i.ytimg.com/vi/{t['id']}/hqdefault.jpg")
     L += ["", "## 내 경험 노트 (콘봇이 내 영상 대본·소개·링크에서 익힌 것. 여기 있는 건 질문하지 말고 바로 쓸 것)",
           experience_text(me), "",
-          "## 이 영상에 대한 내 이야기 (회원이 직접 쓴 것. 반드시 대본에 녹일 것)", story.strip() or "(비어 있음)", "",
+          "## 이 영상에 대한 내 이야기 (회원이 직접 쓴 것. 반드시 대본에 녹일 것)", story.strip() or "(비어 있음)", ""]
+    from . import rolecheck
+    rm = rolecheck.money_text(rolecheck.load(HOME))
+    if rm:
+        L += ["## 롤모델은 영상에서 무엇으로 연결했나 (롤모델 점검 결과, 최근 영상 설명란 기준. 이 영상 끝에 내 상품을 어떻게 연결할지 참고하고, "
+              "내 상품이 아직 없으면 남의 상품(제휴 링크·공동구매·다른 강사 강의) 연결도 제안할 것)", rm, ""]
+    L += [
           f"## 레퍼런스: {d.get('title')}",
           f"- 링크: https://youtu.be/{d.get('id')}",
           f"- 채널: {d.get('channel')} · 길이 {ts(d.get('duration') or 0)} · 조회 {d.get('views') or 0:,} · 업로드 {video.get('upload_date') or '(모름)'}",
