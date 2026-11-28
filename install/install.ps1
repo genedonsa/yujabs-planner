@@ -1,7 +1,7 @@
 # CornBot Windows installer (ASCII only: irm|iex may not decode UTF-8)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
-$url  = "https://github.com/genedonsa/yujabs-planner/releases/latest/download/CornBot-windows.zip"
+$url  = "https://github.com/genedonsa/cornbot-releases/releases/latest/download/CornBot-windows.zip"
 $dest = Join-Path $env:LOCALAPPDATA "CornBot"
 $zip  = Join-Path $env:TEMP "CornBot-windows.zip"
 Write-Host "Downloading CornBot..."
