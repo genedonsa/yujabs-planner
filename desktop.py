@@ -66,7 +66,7 @@ class Api:
         return {"code_ok": ok, "access_error": access_error, "had_password": bool(s.get("password_fp") or s.get("password") or s.get("member_code")),
                 "legacy_password": bool(s.get("password_fp") and not s.get("member_code")),
                 "settings": safe, "criteria": dict(E.DEFAULT_CRITERIA),
-                "series": SR.load(s), "modes": SR.cached(),
+                "series": SR.load(s), "rule": SR.rule_label(SR.base_from(SR.cached())), "periods": SR.PERIODS,
                 "last": last, "version": VERSION, "home": str(E.HOME), "month": f"{datetime.now().year}년 {datetime.now().month}월"}
 
     def check_code(self, password: str) -> dict:
@@ -86,11 +86,11 @@ class Api:
         s = R.load_settings()
         data = dict(data)
         if "series" in data:  # 시리즈를 저장하면 예전 '포맷' 칸도 이름으로 맞춰 둔다(옛 코드·Claude 호환)
-            data["series"] = SR.normalize(data["series"], set(SR.cached()))
+            data["series"] = SR.normalize(data["series"])
             data["formats"] = [x["name"] for x in data["series"]]
         elif "formats" in data:  # 레퍼런스 화면에서 이름만 더한 경우 → 시리즈에도 추가
             have = {x["name"]: x for x in SR.load(s)}
-            data["series"] = SR.normalize([have.get(f, {"name": f}) for f in data["formats"]], set(SR.cached()))
+            data["series"] = SR.normalize([have.get(f, {"name": f}) for f in data["formats"]])
             data["formats"] = [x["name"] for x in data["series"]]
         s.update({k: v for k, v in data.items() if k not in ("password", "password_fp", "member_code")})
         R.save_settings(s)
@@ -247,9 +247,9 @@ class Api:
         """시리즈 예시 영상 미리 보기 + 찾기 방식 추천."""
         return SR.example_info(url)
 
-    def get_modes(self) -> dict:
-        """대표 시트의 찾기 방식을 새로 읽는다 (시리즈 편집 화면을 열 때)."""
-        return SR.modes(refresh=True)
+    def get_rule(self) -> dict:
+        """모든 시리즈에 같은 유잡스 찾는 기준을 새로 읽는다 (시리즈 편집 화면을 열 때)."""
+        return {"rule": SR.rule_label(SR.base_from(SR.modes(refresh=True))), "periods": SR.PERIODS}
 
     def reset(self, everything: bool = False) -> dict:
         """설정 → 처음 상태로. 기본은 암호·채널·구독 리스트만, everything이면 '유잡스 기획' 폴더 전체를 휴지통으로."""
