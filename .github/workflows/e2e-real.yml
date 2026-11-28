@@ -71,7 +71,8 @@ jobs:
           node tests/e2e/drive.mjs >> e2e_out/drive.log 2>&1 || echo "drive exit $?" >> e2e_out/drive.log
           cp e2e_server.log e2e_out/ || true
           cp "$CLIP_DIR/콘봇_완성/자막.srt" e2e_out/ui_subs.srt 2>/dev/null || true
-          echo "----- 화면 점검 결과 -----"; tail -80 e2e_out/drive.log
+          # 기록(공개)에는 회원 전용 내용(급상승 영상·분석 글·제목)이 섞이면 안 돼서 숫자·오류만 보여 준다
+          python -c "import json;r=json.load(open('e2e_out/report.json'));print({k:r.get(k) for k in ('errors','badRequests','analysisSeconds','refCount','videoSeconds','totalSeconds')})" || true
       - name: Claude app tools (MCP)
         if: ${{ matrix.persona == 'self' }}
         shell: bash
