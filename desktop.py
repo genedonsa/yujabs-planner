@@ -234,7 +234,7 @@ class Api:
             return {"ok": False, "error": "롤모델 채널을 먼저 넣어 주세요 (설정 → 고치기)."}
         if not hasattr(self, "_rc"):
             self._rc = rolecheck.Job()
-        self._rc.start(urls, E.HOME)
+        self._rc.start(urls, E.HOME, R.load_settings())
         return {"ok": True}
 
     def role_check_status(self) -> dict:
@@ -262,6 +262,31 @@ class Api:
 
     def open_claude(self) -> None:
         webbrowser.open("https://claude.ai/new")
+
+    def open_claude_app(self) -> bool:
+        """Claude 데스크톱 앱 열기 (콘봇 도구가 연결된 곳). 없으면 웹."""
+        try:
+            if sys.platform == "darwin":
+                return subprocess.run(["open", "-a", "Claude"], capture_output=True).returncode == 0 or bool(webbrowser.open("https://claude.ai/new"))
+            if os.name == "nt":
+                os.startfile("claude://")  # noqa: S606 — Claude 앱이 등록한 주소
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        return bool(webbrowser.open("https://claude.ai/new"))
+
+    # ---- 나의 미래 채널 (롤모델 점검) ----
+    FUTURE_PROMPT = "콘봇 롤모델 점검으로 내 미래 채널을 그려 줘. 롤모델마다 지금 수익 구조, 타깃과 타깃의 문제, 내가 줄 가치, 운영자의 하루, 미래의 내 모습을 나에게 대입해서 보여 주고 콘봇에 저장해 줘."
+
+    def future_list(self) -> list:
+        from planner import rolecheck
+        return rolecheck.load_future(E.HOME)
+
+    def ask_claude_future(self) -> dict:
+        """Claude 앱에 붙여 넣을 말을 복사하고 Claude 앱을 연다."""
+        ok = self.copy_text(self.FUTURE_PROMPT)
+        self.open_claude_app()
+        return {"ok": True, "copied": ok, "text": self.FUTURE_PROMPT}
 
     # ---- 영상 만들기 ----
     def pick_folder(self) -> str:
