@@ -111,7 +111,7 @@ jobs:
           path: CornBot-*.zip
 
   # 빌드가 끝나면 '릴리스'로 올린다. 주소가 늘 같아서 회원·Claude가 바로 받을 수 있다.
-  # https://github.com/genedonsa/yujabs-planner/releases/latest/download/<파일 이름>
+  # 검문(video-test) 통과 뒤 공개 배포 저장소로 복사: https://github.com/genedonsa/cornbot-releases/releases/latest/download/<파일 이름>
   release:
     needs: build
     # 세 가지(맥 Apple·맥 Intel·윈도우) 모두 성공했을 때만 올린다. 하나라도 빠지면 '최신 버전' 주소가 깨지기 때문.

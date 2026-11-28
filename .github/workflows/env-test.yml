@@ -7,7 +7,7 @@ name: env-test
 # - 압축 파일을 브라우저로 받았을 때 맥 보안 검사(Gatekeeper) 결과
 on:
   workflow_run:
-    workflows: [build]
+    workflows: [video-test]   # 검문 통과 → cornbot-releases에 올라간 뒤, 회원이 받는 그 주소로 설치해 본다
     types: [completed]
   workflow_dispatch:
 
@@ -21,7 +21,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: 1. 한 줄 설치 (회원과 똑같이)
-        run: curl -fsSL https://github.com/genedonsa/yujabs-planner/releases/latest/download/install.sh | CORNBOT_NO_OPEN=1 bash
+        run: curl -fsSL https://github.com/genedonsa/cornbot-releases/releases/latest/download/install.sh | CORNBOT_NO_OPEN=1 bash
       - name: 2. 설치된 앱 점검 (보통 환경)
         run: |
           APP=/Applications/CornBot.app; [ -d "$APP" ] || APP="$HOME/Applications/CornBot.app"
@@ -43,7 +43,7 @@ jobs:
         continue-on-error: true
         run: |
           FILE=CornBot-macOS.zip; [ "$(uname -m)" = "arm64" ] || FILE=CornBot-macOS-Intel.zip
-          curl -fsSL -o z.zip https://github.com/genedonsa/yujabs-planner/releases/latest/download/$FILE
+          curl -fsSL -o z.zip https://github.com/genedonsa/cornbot-releases/releases/latest/download/$FILE
           ditto -x -k z.zip dl
           xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;" dl/CornBot.app
           echo "### ${{ matrix.os }} 브라우저로 받은 압축 파일" >> $GITHUB_STEP_SUMMARY
@@ -63,7 +63,7 @@ jobs:
       - name: 1. 한 줄 설치 (회원과 똑같이)
         run: |
           $env:CORNBOT_NO_OPEN = "1"
-          irm https://github.com/genedonsa/yujabs-planner/releases/latest/download/install.ps1 | iex
+          irm https://github.com/genedonsa/cornbot-releases/releases/latest/download/install.ps1 | iex
       - name: 2. 설치된 앱 점검 (보통 환경)
         run: |
           $exe = Join-Path $env:LOCALAPPDATA "CornBot\CornBot.exe"

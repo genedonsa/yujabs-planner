@@ -57,8 +57,10 @@ jobs:
       - name: App selftest (this build's test release)
         if: ${{ github.event_name == 'workflow_run' }}
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}   # 코드 저장소가 비공개여도 받을 수 있게
         run: |
-          curl -fsSL -o app.zip "https://github.com/${{ github.repository }}/releases/download/${TAG}/${{ matrix.zip }}"
+          gh release download "$TAG" --repo "${{ github.repository }}" -p "${{ matrix.zip }}" -O app.zip
           if [ "$RUNNER_OS" = "macOS" ]; then
             ditto -x -k app.zip appx && appx/CornBot.app/Contents/MacOS/CornBot "--selftest=$PWD/res/selftest_${{ matrix.tag }}.json"
           else
@@ -101,3 +103,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v0.2.${{ github.event.workflow_run.run_number }}
         run: gh release edit "$TAG" --repo "${{ github.repository }}" --prerelease=false --latest
+      # 회원이 받는 곳: 설치 파일만 있는 공개 저장소(genedonsa/cornbot-releases). 코드 저장소는 비공개로 둔다.
+      - name: Publish to cornbot-releases
+        env:
+          SRC_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: v0.2.${{ github.event.workflow_run.run_number }}
+        run: |
+          mkdir rel
+          GH_TOKEN="$SRC_TOKEN" gh release download "$TAG" --repo "${{ github.repository }}" -D rel
+          GH_TOKEN="$SRC_TOKEN" gh release view "$TAG" --repo "${{ github.repository }}" --json body -q .body > notes.md
+          ls -la rel
+          if gh release view "$TAG" --repo genedonsa/cornbot-releases >/dev/null 2>&1; then
+            gh release upload "$TAG" rel/* --repo genedonsa/cornbot-releases --clobber
+            gh release edit "$TAG" --repo genedonsa/cornbot-releases --latest --prerelease=false
+          else
+            gh release create "$TAG" rel/* --repo genedonsa/cornbot-releases --title "콘봇 $TAG" --notes-file notes.md --latest
+          fi
