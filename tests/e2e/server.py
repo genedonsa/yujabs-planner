@@ -1,6 +1,6 @@
 """실사용 점검용 서버: 실제 콘봇 화면(ui/)과 실제 Api(실제 유튜브)를 브라우저로 연결한다.
 암호 확인만 건너뛴다(암호 자체는 selftest에서 따로 점검). 앱에는 들어가지 않는 파일."""
-import json, sys, types
+import json, os, sys, types
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
@@ -12,7 +12,9 @@ access.check = lambda pw, expected=None: True
 access.check_saved = lambda s: True
 import desktop  # noqa: E402
 API = desktop.Api()
-API.copy_text = lambda text: (Path("e2e_out") / "copied.md").write_text(text, encoding="utf-8") or True
+# 기획 자료(학원월드 분석·지시문 포함)는 회원 전용이라 공개되는 결과 폴더(e2e_out)에 절대 두지 않는다
+COPY = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "cornbot_copied.md"
+API.copy_text = lambda text: COPY.write_text(text, encoding="utf-8") or True
 API.open_url = lambda url: None
 API.open_claude = lambda: None
 API.open_folder = lambda f: None

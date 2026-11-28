@@ -2,6 +2,7 @@
 import pw from 'playwright';
 import fs from 'fs';
 const OUT = 'e2e_out'; fs.mkdirSync(OUT, { recursive: true });
+const COPY = (process.env.RUNNER_TEMP || '/tmp') + '/cornbot_copied.md';  // 회원 전용 자료는 결과 폴더 밖
 const rep = { steps: [], errors: [], badRequests: [] };
 const t0 = Date.now(); const T = () => Math.round((Date.now() - t0) / 1000);
 const b = await pw[process.env.BROWSER || 'webkit'].launch(); const p = await b.newPage({ viewport: { width: 1200, height: 820 } });
@@ -62,7 +63,7 @@ await step('plan', async () => {
   await p.click('#mkMat');
   for (let i = 0; i < 120; i++) { await p.waitForTimeout(1000); const m = await p.textContent('#matMsg'); if (m && !m.includes('가져오는 중')) break; }
   rep.materialMsg = await p.textContent('#matMsg'); await shot('08_material');
-  if (fs.existsSync(`${OUT}/copied.md`)) { const c = fs.readFileSync(`${OUT}/copied.md`, 'utf8'); rep.materialChars = c.length;
+  if (fs.existsSync(COPY)) { const c = fs.readFileSync(COPY, 'utf8'); rep.materialChars = c.length;
     rep.materialHas = { 경험노트: c.includes('## 내 경험 노트'), 내이야기: c.includes('내 이야기'), 자막: c.includes('### 자막'), 댓글: c.includes('### 댓글') };
     rep.experienceLines = (c.split('## 내 경험 노트')[1] || '').split('##')[0].trim().split('\n').slice(0, 12); }
   await p.fill('#paste', '# 점검용 기획안\n\n## 대본 (그대로 읽는 용)\n### 훅 · 0:00\n점검용 문장입니다. **내 이야기 문장**\n\n| 항목 | 내용 |\n|---|---|\n| 포맷 | 점검 |\n');
@@ -73,14 +74,14 @@ await step('weekly', async () => {
   await p.click('.nav[data-nav="refs"]'); await p.waitForTimeout(800);
   for (let i = 0; i < 30; i++) { if ((await p.$$('.wcard')).length) break; await p.waitForTimeout(1000); }
   await shot('13_weekly_cards');
-  rep.weekly = await p.$$eval('.wcard', e => e.map(x => x.innerText.replace(/\n/g, ' | ').slice(0, 200)));
-  if (!rep.weekly.length) { rep.errors.push('급상승 영상 카드가 레퍼런스에 안 보임'); return; }
+  rep.weekly = (await p.$$('.wcard')).length;  // 개수만 (제목·분석은 남기지 않음)
+  if (!rep.weekly) { rep.errors.push('급상승 영상 카드가 레퍼런스에 안 보임'); return; }
   await p.click('.wcard .cact [data-plan]'); await p.waitForTimeout(1200);
   await p.fill('#story', '나도 회사 다니며 유튜브를 시작해 6개월 동안 수익이 0원이었다. 조회수보다 내 상품을 살 사람을 모으는 게 중요하다는 걸 늦게 알았다.');
-  try { fs.unlinkSync(`${OUT}/copied.md`); } catch (e) {}
+  try { fs.unlinkSync(COPY); } catch (e) {}
   await p.click('#mkMat'); for (let i = 0; i < 120; i++) { await p.waitForTimeout(1000); const m = await p.textContent('#matMsg'); if (m && !m.includes('가져오는 중')) break; }
   rep.weeklyMaterialMsg = await p.textContent('#matMsg'); await shot('14_weekly_plan');
-  if (fs.existsSync(`${OUT}/copied.md`)) { const c = fs.readFileSync(`${OUT}/copied.md`, 'utf8'); fs.copyFileSync(`${OUT}/copied.md`, `${OUT}/copied_weekly.md`);
+  if (fs.existsSync(COPY)) { const c = fs.readFileSync(COPY, 'utf8'); 
     rep.weeklyMaterialHas = { 게시글분석: c.includes('학원월드 주간 게시글 분석'), 내이야기: c.includes('수익이 0원'), 자막: c.includes('### 자막') }; }
   await p.fill('#paste', '# 주간 게시글 점검 기획안\n\n## 대본\n### 훅 · 0:00\n저도 처음 6개월은 수익이 0원이었어요. 이 문장은 점검용입니다.');
   await p.click('#savePlan'); await p.waitForTimeout(1200); await shot('15_weekly_plan_saved');

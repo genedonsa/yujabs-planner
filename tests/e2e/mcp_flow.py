@@ -41,8 +41,9 @@ srv = mcp_server.Server()
 def call(tool, **a):
     r = mcp_server.call(srv, tool, a)
     text = r["content"][0]["text"]
+    private = tool in ("list_weekly_videos", "get_planning_material", "list_references", "list_plans", "check_role_models")
     rep["steps"].append({"t": round(time.time() - t0), "tool": tool, "args": {k: (str(v)[:120]) for k, v in a.items()},
-                         "error": r.get("isError", False), "out": text[:1500]})
+                         "error": r.get("isError", False), "out": "(회원 전용 내용이라 남기지 않음)" if private else text[:600]})
     save()
     if r.get("isError"):
         rep["errors"].append(f"{tool}: {text[:300]}")
@@ -80,7 +81,6 @@ rep["weekly_count"] = len(wk.get("videos") or []) if isinstance(wk, dict) else 0
 mat = call("get_planning_material", video="W1",
            my_story="나도 회사 다니며 유튜브를 시작해서 6개월 동안 수익이 0원이었다. 조회수보다 내 상품을 살 사람을 모으는 게 중요하다는 걸 늦게 알았다.")
 mat_text = mat if isinstance(mat, str) else json.dumps(mat, ensure_ascii=False)
-(out / "mcp_material.md").write_text(mat_text, encoding="utf-8")
 rep["material"] = {"chars": len(mat_text), "지시문": "기획안" in mat_text[:3000],
                    "게시글분석": "학원월드 주간 게시글 분석" in mat_text, "내이야기": "수익이 0원" in mat_text,
                    "자막": "### 자막" in mat_text, "댓글": "### 댓글" in mat_text}
