@@ -22,7 +22,7 @@ await step('setup', async () => {
   const P = KO ? { me: 'https://www.youtube.com/@Tooktak', models: ['https://www.youtube.com/@momstaste', 'https://www.youtube.com/@Yangjanggeumjubu', 'https://www.youtube.com/@심방골주부', 'https://www.youtube.com/@오늘식탁'],
       intro: '직장 다니며 퇴근 후 20분 안에 만드는 집밥을 3년째 기록하고 있다. 자취생·맞벌이 부부를 위한 간단 반찬 레시피를 올린다.', aud: '바쁜 30~40대 맞벌이 / 반찬 레시피 전자책', fmts: [{ name: '집밥 레시피' }, { name: '반찬 만들기' }] }
     : { me: 'https://www.youtube.com/@유튜브-잡스', models: ['https://www.youtube.com/@ThinkMediaPodcast', 'https://www.youtube.com/@vidIQ', 'https://www.youtube.com/@ColinandSamir', 'https://www.youtube.com/@DanHenry'],
-      intro: '회사 다니며 유튜브를 시작해 6개월 동안 수익 0원이었다. 사장님·창업가 인터뷰 채널을 30만 규모로 운영했다. 지금은 유튜브 운영 대행·컨설팅을 하고 유료 커뮤니티에서 강의를 판다.', aud: '유튜브로 지식 상품을 팔고 싶은 30~50대 / 유튜브 운영 강의', fmts: [{ name: '해외 유튜브 성공 사례', desc: '해외에서 화제가 된 유튜브 성공 사례를 한국 시청자에게 소개', mode: 'hidden', channels: 'https://www.youtube.com/@ThinkMediaPodcast', keywords: 'youtube success story, quit my job youtube' }, { name: '유튜브 수익화' }] };
+      intro: '회사 다니며 유튜브를 시작해 6개월 동안 수익 0원이었다. 사장님·창업가 인터뷰 채널을 30만 규모로 운영했다. 지금은 유튜브 운영 대행·컨설팅을 하고 유료 커뮤니티에서 강의를 판다.', aud: '유튜브로 지식 상품을 팔고 싶은 30~50대 / 유튜브 운영 강의', fmts: [{ name: '해외 유튜브 성공 사례', desc: '해외에서 화제가 된 유튜브 성공 사례를 한국 시청자에게 소개', days: 90, ex: 'https://youtu.be/nZGMRsGCZQs' }, { name: '유튜브 수익화' }] };
   if (PER === 'self') { P.models = [P.me]; }  // 롤모델 칸에도 내 채널을 넣어 본다
   rep.persona = PER;
   await p.fill('#myCh', P.me);
@@ -36,9 +36,8 @@ await step('setup', async () => {
     const c = `#serList .sercard:nth-child(${i + 1})`;
     await p.fill(`${c} [data-k=name]`, f.name);
     if (f.desc) await p.fill(`${c} [data-k=desc]`, f.desc);
-    if (f.mode) await p.click(`${c} [data-mode=${f.mode}]`);
-    if (f.channels) await p.fill(`#serList .sercard:nth-child(${i + 1}) [data-k=channels]`, f.channels);
-    if (f.keywords) await p.fill(`#serList .sercard:nth-child(${i + 1}) [data-k=keywords]`, f.keywords);
+    if (f.ex) { await p.fill(`${c} [data-k=ex]`, f.ex); await p.press(`${c} [data-k=ex]`, 'Tab'); await p.waitForTimeout(6000); }
+    if (f.days) await p.click(`${c} [data-days="${f.days}"]`);
   }
   await shot('02_setup_filled');
   await p.click('#runBtn'); await p.waitForTimeout(4000); await shot('03_progress');
@@ -48,10 +47,7 @@ await step('analysis', async () => {
   rep.analysisSeconds = T();
   if (await p.isVisible('#perr')) { rep.errors.push('분석 실패: ' + await p.textContent('#perrMsg')); await shot('ERR_analysis'); return; }
   await p.waitForTimeout(2500); await shot('04_refs_after_analysis');
-  await p.click('#scopeBtn'); await p.waitForTimeout(1500); await shot('04_scope');
-  rep.keywords = await p.$$eval('#kwEdit .tg', e => e.map(x => x.textContent.replace('×', '').trim()));
-  rep.roles = await p.$$eval('#rlist .ych b', e => e.map(x => x.textContent));
-  rep.bench = await p.$$eval('#blist .ych', e => e.map(x => x.innerText.split('\n').slice(0, 3).join(' | ')));
+  rep.groups = await p.$$eval('#fmts .fmt h2', e => e.map(x => x.textContent));
 });
 await step('refs', async () => {
   await p.click('.nav[data-nav="refs"]'); await p.waitForTimeout(3000); await shot('05_refs');
