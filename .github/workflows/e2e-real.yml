@@ -71,6 +71,7 @@ jobs:
           node tests/e2e/drive.mjs >> e2e_out/drive.log 2>&1 || echo "drive exit $?" >> e2e_out/drive.log
           cp e2e_server.log e2e_out/ || true
           cp "$CLIP_DIR/콘봇_완성/자막.srt" e2e_out/ui_subs.srt 2>/dev/null || true
+          echo "----- 화면 점검 결과 -----"; tail -80 e2e_out/drive.log
       - name: Claude app tools (MCP)
         if: ${{ matrix.persona == 'self' }}
         shell: bash
@@ -88,3 +89,39 @@ jobs:
             e2e_out/*.json
             e2e_out/*.log
             e2e_out/*.txt
+
+  # 버튼·Claude 도구 전수 점검 (유튜브·회원 확인·받아쓰기만 가짜). 실패하면 이 작업이 빨간색.
+  qa:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Buttons (every screen)
+        run: |
+          mkdir -p qa_home /tmp/qa_clip && touch /tmp/qa_clip/01.mp4
+          (python tests/qa/qa_server.py 8799 $PWD/qa_home > qa_server.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8799/index.html && break; sleep 1; done
+          QA_OUT=qa_out node tests/qa/qa_full.mjs | tee qa_buttons.txt
+          grep -q "실패 0개" qa_buttons.txt
+      - name: Claude app tools (every tool)
+        run: |
+          python tests/qa/mcp_full.py qa_out | tee qa_tools.txt
+          grep -q "실패 0개" qa_tools.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-results
+          retention-days: 7
+          path: |
+            qa_out/results.json
+            qa_out/mcp_results.json
+            qa_buttons.txt
+            qa_tools.txt
