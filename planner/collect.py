@@ -224,16 +224,20 @@ CAPTION_CLIENTS = (["tv"], ["android_vr"], ["mweb"], ["ios"])
 
 def _transcript_other_clients(video_url: str, err: str) -> tuple[list[dict], str]:
     """웹 방식 자막 주소가 '요청이 너무 많다(429)'로 막힐 때, 다른 접속 방식(TV·모바일 앱 등)이 주는 자막 주소로 다시 받는다."""
+    errs = []
     for pc in CAPTION_CLIENTS:
         try:
-            with YoutubeDL({**BASE_OPTS, "extractor_args": {"youtube": {"player_client": pc}}}) as ydl:
-                info = ydl.extract_info(video_url, download=False)
+            # 이 방식들은 영상 파일 주소를 안 줄 때가 많다 → '형식 없음' 오류를 무시하고 자막 정보만 쓴다
+            opts = {**BASE_OPTS, "ignore_no_formats_error": True, "extractor_args": {"youtube": {"player_client": pc}}}
+            with YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(video_url, download=False, process=False)
                 tr = transcript(info, ydl, waits=(0, 2))
             if tr:
                 return tr, ""
+            errs.append(f"{pc[0]}: 자막 없음")
         except Exception as e:  # noqa: BLE001
-            err = str(e)[:120]
-    return [], err
+            errs.append(f"{pc[0]}: {str(e)[-60:]}")
+    return [], (err[:60] + " / " + " / ".join(errs))[:240]
 
 
 def video_detail(video_url: str, max_comments: int = 40) -> dict:
