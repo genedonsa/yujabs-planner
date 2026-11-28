@@ -201,7 +201,7 @@ def _get_caption(url: str, ydl=None, waits=(0, 3, 8)) -> bytes:
     raise last or RuntimeError("자막을 받지 못했어요")
 
 
-def transcript(info: dict, ydl=None) -> list[dict]:
+def transcript(info: dict, ydl=None, waits=(0, 3, 8)) -> list[dict]:
     """[{start: 초, text: 문장}] — json3 형식을 읽는다."""
     picked = _pick_caption(info)
     if not picked:
@@ -210,13 +210,30 @@ def transcript(info: dict, ydl=None) -> list[dict]:
     fmt = next((f for f in formats if f.get("ext") == "json3"), None)
     if not fmt:
         return []
-    data = json.loads(_get_caption(fmt["url"], ydl))
+    data = json.loads(_get_caption(fmt["url"], ydl, waits))
     out = []
     for ev in data.get("events", []):
         text = "".join(s.get("utf8", "") for s in ev.get("segs") or []).strip()
         if text:
             out.append({"start": ev.get("tStartMs", 0) / 1000, "text": text})
     return out
+
+
+CAPTION_CLIENTS = (["tv"], ["android_vr"], ["mweb"], ["ios"])
+
+
+def _transcript_other_clients(video_url: str, err: str) -> tuple[list[dict], str]:
+    """웹 방식 자막 주소가 '요청이 너무 많다(429)'로 막힐 때, 다른 접속 방식(TV·모바일 앱 등)이 주는 자막 주소로 다시 받는다."""
+    for pc in CAPTION_CLIENTS:
+        try:
+            with YoutubeDL({**BASE_OPTS, "extractor_args": {"youtube": {"player_client": pc}}}) as ydl:
+                info = ydl.extract_info(video_url, download=False)
+                tr = transcript(info, ydl, waits=(0, 2))
+            if tr:
+                return tr, ""
+        except Exception as e:  # noqa: BLE001
+            err = str(e)[:120]
+    return [], err
 
 
 def video_detail(video_url: str, max_comments: int = 40) -> dict:
@@ -246,6 +263,8 @@ def video_detail(video_url: str, max_comments: int = 40) -> dict:
                 raise
     if info is None:
         raise last
+    if tr_err and _busy(RuntimeError(tr_err)):
+        tr, tr_err = _transcript_other_clients(video_url, tr_err)
     comments = [c for c in info.get("comments") or [] if c.get("parent") == "root"]
     comments.sort(key=lambda c: c.get("like_count") or 0, reverse=True)
     return {
@@ -273,8 +292,8 @@ def video_transcript(video_url: str) -> dict:
         info = ydl.extract_info(video_url, download=False)
         try:
             tr = transcript(info, ydl)
-        except Exception:  # noqa: BLE001 — 자막이 막혀도 제목·설명란은 쓴다
-            tr = []
+        except Exception as e:  # noqa: BLE001 — 자막이 막혀도 제목·설명란은 쓴다
+            tr = _transcript_other_clients(video_url, str(e))[0] if _busy(e) else []
     return {"id": info.get("id"), "title": info.get("title"), "duration": info.get("duration"),
             "description": info.get("description") or "", "transcript": tr}
 
