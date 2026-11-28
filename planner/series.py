@@ -1,9 +1,9 @@
-"""회원 '시리즈': 회원마다 만드는 콘텐츠 시리즈(예: 해외 유튜브 성공 사례 소개)와 시리즈별 '찾기 방식'.
+"""회원 '시리즈': 회원마다 만드는 콘텐츠 시리즈(예: 해외 유튜브 성공 사례 소개).
 
 - 시리즈는 회원 컴퓨터 설정(settings.json의 series)에 저장된다. 예전 '포맷'은 이름만 있는 시리즈로 옮긴다.
-- 찾기 방식(기간·평소 대비 배수·최소 조회수)은 대표가 정한다. 대표 시트의 찾기 방식을 문지기에서 받아 오므로
-  대표가 시트를 고치면 업데이트 없이 모든 회원에게 반영된다. 못 읽으면 아래 기본값을 쓴다.
-- 어떤 방식이든 '그 채널 평소 대비 배수' 조건은 꼭 들어간다(그냥 유튜브 검색과 다른 점).
+- 찾는 기준은 모든 시리즈가 같다(유잡스 기준: 그 채널 평소의 몇 배 이상 · 조회 몇 이상). 대표 시트 '콘봇 찾기방식'의
+  base 행에서 문지기로 받아 오므로 업데이트 없이 바꿀 수 있다. 회원은 시리즈마다 '영상 올라온 기간'(1주·1달·3달)만 고른다.
+- 예전 '찾기 방식'(weekly·hidden·big)은 기간으로 옮긴다(7·30·90일).
 """
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ DEFAULT_MODES = {
             "desc": "최근 90일, 평소의 2배 이상, 조회 10만 이상. 오래 가는 주제 시리즈에 맞아요."},
 }
 MAX_SERIES = 6
+PERIODS = {7: "최근 1주", 30: "최근 1달", 90: "최근 3달"}
+DEFAULT_DAYS = 30
+MODE_DAYS = {"weekly": 7, "hidden": 30, "big": 90}
+BASE_DEFAULT = {"ratio": 3.0, "min_views": 3000}
 _cache: dict = {"at": 0.0, "modes": None}
 
 
@@ -111,11 +115,8 @@ def normalize(items, mode_keys=None) -> list[dict]:
         name = str(it.get("name") or "").strip()[:40]
         if not name or name in names or name == "급상승 영상":
             continue
-        mode = str(it.get("mode") or DEFAULT_MODE)
-        if mode_keys is not None and mode not in mode_keys:
-            mode = DEFAULT_MODE
         names.add(name)
-        out.append({"name": name, "desc": str(it.get("desc") or "").strip()[:200], "mode": mode,
+        out.append({"name": name, "desc": str(it.get("desc") or "").strip()[:200], "days": snap_days(it),
                     "examples": [u for u in _clean_list(it.get("examples"), 3) if re.search(r"youtu\.?be", u)],
                     "channels": _clean_list(it.get("channels"), 8),
                     "keywords": _clean_list(it.get("keywords"), 8)})
@@ -129,6 +130,49 @@ def load(s: dict) -> list[dict]:
     if isinstance(s.get("series"), list):
         return normalize(s["series"])
     return normalize([{"name": f} for f in s.get("formats", []) if str(f).strip()])
+
+
+def snap_days(it: dict) -> int:
+    """시리즈의 기간: days가 있으면 1주·1달·3달 중 가까운 것, 없으면 예전 찾기 방식에서, 그것도 없으면 1달."""
+    d = it.get("days")
+    try:
+        d = int(float(d)) if d not in (None, "") else MODE_DAYS.get(str(it.get("mode") or ""), DEFAULT_DAYS)
+    except (TypeError, ValueError):
+        d = DEFAULT_DAYS
+    return min(PERIODS, key=lambda k: abs(k - d))
+
+
+def base_from(m: dict) -> dict:
+    b = (m or {}).get("base")
+    if isinstance(b, dict) and b.get("ratio"):
+        return {"ratio": float(b["ratio"]), "min_views": int(b.get("min_views") or 0)}
+    return dict(BASE_DEFAULT)
+
+
+def base(home: Path | None = None) -> dict:
+    """모든 시리즈에 같은 유잡스 기준 (대표 시트 base 행 · 10분 캐시)."""
+    return base_from(modes(home))
+
+
+def criteria_for(days: int, b: dict) -> dict:
+    return {"days": int(days), "min_views": int(b["min_views"]), "ratio": float(b["ratio"]), "region": "all"}
+
+
+def rule_label(b: dict) -> str:
+    v = int(b["min_views"])
+    views = f" · 조회 {v // 10000}만+" if v >= 10000 and v % 10000 == 0 else (f" · 조회 {v:,}+" if v else "")
+    return f"그 채널 평소의 {float(b['ratio']):g}배 이상{views}"
+
+
+def period_label(days: int, b: dict) -> str:
+    return f"{PERIODS.get(int(days), f'최근 {days}일')} · {rule_label(b)}"
+
+
+def suggest_days(age_days: int | None) -> int:
+    """예시 영상이 올라온 때로 기간 추천: 1주 안 → 1주, 한 달 안 → 1달, 그보다 오래 → 3달."""
+    if age_days is None:
+        return DEFAULT_DAYS
+    return 7 if age_days <= 7 else 30 if age_days <= 30 else 90
 
 
 def criteria(mode: dict) -> dict:
@@ -181,4 +225,4 @@ def example_info(url: str) -> dict:
         except ValueError:
             age = None
     return {"ok": True, "title": v.get("title"), "channel": v.get("channel"), "views": v.get("views"),
-            "age": age, "suggest": suggest_mode(age, v.get("views"))}
+            "age": age, "suggest_days": suggest_days(age)}

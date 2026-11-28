@@ -24,7 +24,7 @@ from .discover import anchor_word, field_keywords, keywords as auto_keywords, sh
 from .surge import Video
 
 HOME = Path.home() / "유잡스 기획"
-DEFAULT_CRITERIA = {"days": 7, "min_views": 10000, "ratio": 3.0, "region": "all"}
+DEFAULT_CRITERIA = {"days": 30, "min_views": 3000, "ratio": 3.0, "region": "all"}  # 시트 base 행이 없을 때의 유잡스 기준(시리즈 미정 · 최근 1달)
 BASELINE_DAYS = 90
 SELF_MARK = re.compile(r"(저는|제가|저도|저희|제\s|나는|내가|우리\s?회사|저한테|제\s?채널|저 같은|저처럼|제 경험|해\s?봤|했었|했는데|였는데)")
 
@@ -179,15 +179,16 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     if not access.check_saved(s):
         raise PermissionError("회원 확인이 안 됐어요. 콘봇 창에서 학원월드에서 받은 회원 코드를 넣어 주세요.")
     today = _today()
-    c = dict(DEFAULT_CRITERIA)  # 시리즈가 정해지지 않은 영상에 쓰는 유잡스 기본 기준 (회원이 바꿀 수 없음)
     from . import series as SR
     ser = SR.load(s)  # 회원 시리즈 (예전 '포맷'은 이름만 있는 시리즈로)
-    mds = SR.modes(HOME)  # 찾기 방식은 대표 시트에서 (업데이트 없이 바뀜)
+    mds = SR.modes(HOME)  # 유잡스 기준(배수·조회수)은 대표 시트에서 (업데이트 없이 바뀜)
+    b = SR.base_from(mds)
+    # 시리즈가 정해지지 않은 영상: 같은 유잡스 기준, 최근 1달 (회원이 바꿀 수 없음)
+    c = SR.criteria_for(SR.DEFAULT_DAYS, b)
     for x in ser:
-        x["mode"] = x["mode"] if x["mode"] in mds else SR.DEFAULT_MODE
-        x["mode_label"] = SR.mode_label(mds[x["mode"]])
+        x["mode_label"] = SR.period_label(x["days"], b)
     formats = [x["name"] for x in ser]
-    crit_of = {x["name"]: SR.criteria(mds[x["mode"]]) for x in ser}
+    crit_of = {x["name"]: SR.criteria_for(x["days"], b) for x in ser}
     loose = {"days": max([c["days"]] + [v["days"] for v in crit_of.values()]),
              "min_views": min([c["min_views"]] + [v["min_views"] for v in crit_of.values()]),
              "ratio": min([c["ratio"]] + [v["ratio"] for v in crit_of.values()]), "region": "all"}
@@ -274,7 +275,9 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     search_terms = [(q(k), k, None, 30) for k in search_kws]
     for x in ser:  # 시리즈 이름·검색어·예시 제목으로도 찾고, 찾은 영상은 그 시리즈로 묶는다
         d = crit_of[x["name"]]["days"]
-        search_terms += [(k[:90], x["name"], x["name"], d) for k in [x["name"]] + x["keywords"] + x["example_titles"]]
+        # 시리즈 이름은 예시 영상·검색어가 없을 때만 검색어로 쓴다(이름은 '해외 사례 소개'처럼 검색에 약한 말이 많음)
+        names = [] if (x["keywords"] or x["example_titles"]) else [x["name"]]
+        search_terms += [(k[:90], x["name"], x["name"], d) for k in names + x["keywords"] + x["example_titles"]]
     series_found: list[str] = []  # 시리즈 검색에서 나온 채널 (주제가 롤모델과 달라도 그 영상은 본다)
     for term, label, fmt, days in search_terms:
         log(f"검색 중: {term}")
@@ -412,7 +415,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
               "exp_count": len(me["experience"]), "keywords": kws, "auto_keywords": auto,
               "search_mode": search_mode,
               "roles": roles, "failed_roles": failed_roles, "bench": bench, "bench_why": dict(why), "bench_checked": len(check_ids), "subs": subs, "refs": refs, "criteria": c, "formats": formats,
-              "series": ser, "modes": mds}
+              "series": ser, "rule": SR.rule_label(b), "base": b}
     (HOME / "last_result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     step("done"); log("완료!")
     return result

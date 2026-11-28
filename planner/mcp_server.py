@@ -55,12 +55,12 @@ TOOLS = [
                         "likes": {"type": "string", "description": "좋아하는 일 (오래 해도 안 지치는 일)"},
                         "strengths": {"type": "string", "description": "잘하는 일 (남보다 잘하거나 성과·경력이 있는 일)"},
                         "hours": {"type": "string", "description": "일주일에 유튜브에 쓸 수 있는 시간 (예: 주 10시간)"}})},
-    {"name": "list_series", "description": "회원의 시리즈(이름·한 줄 설명·찾기 방식·소재 채널·검색어)와 고를 수 있는 찾기 방식 목록.",
+    {"name": "list_series", "description": "회원의 시리즈(이름·한 줄 설명·영상 기간·예시 영상·소재 채널·검색어)와 고를 수 있는 기간, 모든 시리즈에 같은 유잡스 찾는 기준.",
      "inputSchema": _o({})},
     {"name": "save_series", "description": "회원의 시리즈 목록을 통째로 저장한다(최대 6개). 바꾸기 전에 list_series로 지금 목록을 읽고, 바꾼 목록 전체를 보낸다. 다음 분석부터 적용.",
      "inputSchema": _o({"series": {"type": "array", "items": _o({
          "name": S, "desc": {"type": "string", "description": "한 줄 설명"},
-         "mode": {"type": "string", "description": "찾기 방식 키(list_series의 modes에서). 예: weekly, hidden, big"},
+         "days": {"type": "integer", "description": "찾을 영상이 올라온 기간: 7(최근 1주)·30(최근 1달)·90(최근 3달). 예시 영상이 오래됐으면 90"},
          "examples": {"type": "array", "items": S, "description": "소재로 쓰고 싶은 원본 영상 주소 1~3개(회원이 만든 영상 말고 재료가 될 영상). 콘봇이 이런 영상을 더 찾는다"},
          "channels": {"type": "array", "items": S, "description": "이 시리즈 소재가 자주 나오는 유튜브 채널 주소"},
          "keywords": {"type": "array", "items": S, "description": "검색어. 해외 소재면 영어"}}, ["name"])}}, ["series"])},
@@ -272,16 +272,16 @@ class Server:
         return {"saved": saved["role"], "note": "콘봇 창 '롤모델 점검' 화면의 '나의 미래 채널'에서 볼 수 있어요."}
 
     def t_list_series(self, a):
-        m = SR.modes()
+        b = SR.base()
         ser = SR.load(self._settings())
         for x in ser:
-            x["mode_label"] = SR.mode_label(m.get(x["mode"]) or m[SR.DEFAULT_MODE])
-        return {"series": ser, "modes": {k: {"name": v["name"], "rule": SR.mode_label(v), "good_for": v.get("desc", "")} for k, v in m.items()},
+            x["period"] = SR.period_label(x["days"], b)
+        return {"series": ser, "periods": {str(k): v for k, v in SR.PERIODS.items()}, "rule": SR.rule_label(b) + " (모든 시리즈 같음)",
                 "note": "시리즈는 회원마다 달라요. 모든 회원 공통인 학원월드 '급상승 영상'(list_weekly_videos)은 시리즈가 아니에요."}
 
     def t_save_series(self, a):
         from . import run as R
-        ser = SR.normalize(a.get("series") or [], set(SR.modes()))
+        ser = SR.normalize(a.get("series") or [])
         if not ser:
             raise Need("시리즈 이름이 하나 이상 있어야 해요. ('급상승 영상'은 공통 목록 이름이라 쓸 수 없어요)")
         s = R.load_settings()
