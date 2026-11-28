@@ -17,31 +17,7 @@ def v(i, ch, views, d):
 
 def test_password_fingerprint():
     fp = access.fingerprint("12월암호")
-    assert len(fp) == 64
-    assert access.check(" 12월암호 ", fp)
-    assert not access.check("11월암호", fp)
-    assert not access.check("", fp)
-
-
-def test_password_from_sheet_csv(monkeypatch):
-    import io
-    fp = access.fingerprint("겨울")
-    class R(io.BytesIO):
-        def __enter__(self): return self
-        def __exit__(self, *a): pass
-    fp2 = access.fingerprint("rufdnf")
-    monkeypatch.setattr(access.urllib.request, "urlopen", lambda *a, **k: R(f"지문,메모\n{fp},12월\n{fp2},영문 입력\n".encode()))
-    monkeypatch.setattr(access, "ACCESS_URL", "http://sheet")
-    assert access.check("겨울")
-    assert access.check("rufdnf")
-    assert not access.check("가을")
-
-
-def test_no_access_url_is_error(monkeypatch):
-    import pytest
-    monkeypatch.setattr(access, "ACCESS_URL", "")
-    with pytest.raises(access.AccessError):
-        access.check("아무거나")
+    assert len(fp) == 64 and fp == access.fingerprint(" 12월암호 ")
 
 
 def test_pick_one_per_channel_week_first_then_fill():
@@ -148,7 +124,10 @@ def test_old_plain_password_becomes_fingerprint(tmp_path, monkeypatch):
     (tmp_path / "settings.json").write_text('{"password": "abc", "my_channel": "x"}', encoding="utf-8")
     s = R.load_settings()
     assert "password" not in s and s["password_fp"] == access.fingerprint("abc")
-    monkeypatch.setattr(access, "current_fingerprints", lambda url="": {access.fingerprint("abc")})
+    from planner import gate
+    monkeypatch.setattr(gate, "_get", lambda p, timeout=25: {"ok": True, "legacy": True} if p.get("fp") == access.fingerprint("abc") else (_ for _ in ()).throw(gate.Denied("x")))
+    monkeypatch.setattr(gate, "_home", lambda: tmp_path)
+    gate._mem.update(key="", at=0.0, who=None)
     assert access.check_saved(s)
     R.save_settings(s)
     assert "abc" not in (tmp_path / "settings.json").read_text(encoding="utf-8")

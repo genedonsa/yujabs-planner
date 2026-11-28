@@ -60,8 +60,8 @@ def test_tools_weekly_flow_and_plan(srv, tmp_path, monkeypatch):
     csv_text = ("id,url,title,channel,views,ratio,note,post_date,post_title\n"
                 "abcdefghijk,,김치 영상,엄마의손맛,48000,5.2,\"왜 터졌나: 김장철\",2026-11-28,11월 4주차\n"
                 ",https://youtu.be/ZYXWVUTSRQP,제목 ZYXWVUTSRQP,전국,\"1,200\",3.4배,\"영상 요약: 반찬 10가지\",2026-11-28,11월 4주차\n")
-    monkeypatch.setattr(weekly, "feed_urls", lambda: ["sheet"])
-    monkeypatch.setattr(access, "_download", lambda u: csv_text)
+    from planner import gate
+    monkeypatch.setattr(gate, "_get", lambda p, timeout=25: {"ok": True, "csv": csv_text})
     err, t = _call(srv, "list_weekly_videos")
     assert not err, t
     assert "W2" in t and "제목 ZYXWVUTSRQP" in t and "김장철" in t and "3.4" in t
@@ -91,6 +91,8 @@ def test_plan_material_includes_post_note(tmp_path, monkeypatch):
     monkeypatch.setattr(E.collect, "video_detail", lambda url, n: (_ for _ in ()).throw(RuntimeError("blocked")))
     v = {"id": "abcdefghijk", "url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "김치", "ratio": None,
          "note": "왜 터졌나: 계절 김치"}
+    from planner import gate
+    monkeypatch.setattr(gate, "text", lambda key, s: "# 기획안 요청문 (테스트)")
     text, folder = E.plan_material(v, "", {})
     assert "학원월드 주간 게시글 분석" in text and "계절 김치" in text and "배수: (모름)" in text
 
@@ -98,9 +100,9 @@ def test_plan_material_includes_post_note(tmp_path, monkeypatch):
 def test_password_gate(srv, monkeypatch):
     monkeypatch.setattr(access, "check_saved", lambda s: False)
     err, t = _call(srv, "list_references")
-    assert err and "암호" in t
+    assert err and "회원 코드" in t
     err, t = _call(srv, "cornbot_status")
-    assert not err and '"password_ok": false' in t
+    assert not err and '"member_ok": false' in t and "open_cornbot_window" in t
 
 
 def test_profile_keywords_and_unknown(srv):
@@ -161,14 +163,14 @@ def test_spelling_and_self_role_and_keywords():
 
 
 def test_feed_offline_uses_cache(tmp_path, monkeypatch):
-    monkeypatch.setattr(weekly, "feed_urls", lambda: ["a"])
-    monkeypatch.setattr(access, "_download", lambda u: "id,title,ratio\nabcdefghijk,영상,4.5\n")
-    d = weekly.fetch_feed(tmp_path)
+    from planner import gate
+    monkeypatch.setattr(gate, "_get", lambda p, timeout=25: {"ok": True, "csv": "id,title,ratio\nabcdefghijk,영상,4.5\n"})
+    d = weekly.fetch_feed(tmp_path, {"member_code": "YJ-A"})
     assert d["items"][0]["code"] == "W1" and d["items"][0]["format"] == "급상승 영상" and not d["offline"]
-    def boom(u):
-        raise OSError("no net")
-    monkeypatch.setattr(access, "_download", boom)
-    d2 = weekly.fetch_feed(tmp_path)
+    def boom(p, timeout=25):
+        raise gate.GateError("no net")
+    monkeypatch.setattr(gate, "_get", boom)
+    d2 = weekly.fetch_feed(tmp_path, {"member_code": "YJ-A"})
     assert d2["offline"] and d2["items"][0]["id"] == "abcdefghijk"
 
 
@@ -258,4 +260,4 @@ def test_check_role_models_tool(srv, tmp_path):
     (tmp_path / "role_check.json").write_text(json.dumps({"date": date.today().isoformat(), "roles": [{"name": "큰채널", "money": []}],
                                                           "summary": {"sell_others": []}}), encoding="utf-8")
     err, t = _call(srv, "check_role_models")
-    assert not err and "how_to_use" in t and "남의 상품" in t
+    assert not err and "how_to_use" in t and "사업성" in t  # 자세한 코칭 글은 문지기에서(인터넷 없으면 짧은 안내)
