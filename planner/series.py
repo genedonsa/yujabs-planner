@@ -113,7 +113,7 @@ def normalize(items, mode_keys=None) -> list[dict]:
         if not isinstance(it, dict):
             continue
         name = str(it.get("name") or "").strip()[:40]
-        if not name or name in names or name == "급상승 영상":
+        if not name or name in names or name in ("급상승 영상", "롤모델 채널", "시리즈 미정"):
             continue
         names.add(name)
         out.append({"name": name, "desc": str(it.get("desc") or "").strip()[:200], "days": snap_days(it),

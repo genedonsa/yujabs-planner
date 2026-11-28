@@ -89,7 +89,14 @@ def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, 
             except Exception:  # noqa: BLE001 — 못 읽으면 최근 목록 기준
                 pass
         comments = []
-        for v in (good or sorted(recent, key=lambda v: -(v.views or 0)))[:2]:
+        cands, seen_ids = [], set()  # 잘된 영상부터, 댓글이 막혔거나 꺼진 영상이면 다음 영상으로 (최대 4편)
+        for v in list(good) + sorted(recent or longs, key=lambda v: -(v.views or 0)):
+            if v.id not in seen_ids:
+                seen_ids.add(v.id)
+                cands.append(v)
+        for v in cands[:4]:
+            if len(comments) >= 10:
+                break
             log(f"  시청자 반응 읽는 중: {v.title[:30]}")
             try:
                 d = collect.video_detail(v.url, 15)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 import urllib.parse
 import urllib.request
 from datetime import date, datetime
@@ -177,7 +178,30 @@ def _pick_caption(info: dict, langs=("ko", "en")) -> tuple[str, str, list[dict]]
     return None
 
 
-def transcript(info: dict) -> list[dict]:
+def _busy(e: Exception) -> bool:
+    """유튜브가 잠깐 막은 것(너무 많은 요청·로봇 확인)인지."""
+    t = str(e)
+    return "429" in t or "Too Many" in t or "not a bot" in t or "confirm you" in t
+
+
+def _get_caption(url: str, ydl=None, waits=(0, 3, 8)) -> bytes:
+    """자막 파일 받기. 유튜브가 '요청이 너무 많다(429)'로 잠깐 막으면 조금 쉬었다가 다시 받는다.
+    yt-dlp 연결(브라우저와 같은 머리글·쿠키)로 먼저 받고, 안 되면 일반 연결로."""
+    last = None
+    for w in waits:
+        if w:
+            time.sleep(w)
+        for get in ([lambda: ydl.urlopen(url).read()] if ydl else []) + [lambda: _fetch(url)]:
+            try:
+                return get()
+            except Exception as e:  # noqa: BLE001
+                last = e
+                if not _busy(e):
+                    continue
+    raise last or RuntimeError("자막을 받지 못했어요")
+
+
+def transcript(info: dict, ydl=None) -> list[dict]:
     """[{start: 초, text: 문장}] — json3 형식을 읽는다."""
     picked = _pick_caption(info)
     if not picked:
@@ -186,7 +210,7 @@ def transcript(info: dict) -> list[dict]:
     fmt = next((f for f in formats if f.get("ext") == "json3"), None)
     if not fmt:
         return []
-    data = json.loads(_fetch(fmt["url"]))
+    data = json.loads(_get_caption(fmt["url"], ydl))
     out = []
     for ev in data.get("events", []):
         text = "".join(s.get("utf8", "") for s in ev.get("segs") or []).strip()
@@ -196,12 +220,32 @@ def transcript(info: dict) -> list[dict]:
 
 
 def video_detail(video_url: str, max_comments: int = 40) -> dict:
-    """제목·길이·조회수·설명란·자막·상위 댓글."""
-    opts = {**BASE_OPTS, "getcomments": True,
-            "extractor_args": {"youtube": {"max_comments": [str(max_comments), "all", "0"],
-                                           "comment_sort": ["top"]}}}
-    with YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(video_url, download=False)
+    """제목·길이·조회수·설명란·자막·상위 댓글.
+    유튜브가 잠깐 막으면(429·로봇 확인) 쉬었다가 다른 접속 방식으로 다시 읽고, 그래도 안 되면 댓글 없이라도 읽는다.
+    자막만 못 받은 경우엔 설명란·댓글은 살리고 transcript_error에 이유를 남긴다."""
+    tries = [(0, {}, True), (4, {"player_client": ["tv", "web_safari"]}, True), (10, {"player_client": ["mweb"]}, False)]
+    info, last, tr, tr_err = None, None, [], ""
+    for wait, extra, with_comments in tries:
+        if wait:
+            time.sleep(wait)
+        yargs = {**extra}
+        if with_comments:
+            yargs.update(max_comments=[str(max_comments), "all", "0"], comment_sort=["top"])
+        opts = {**BASE_OPTS, "getcomments": with_comments, "extractor_args": {"youtube": yargs}}
+        try:
+            with YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(video_url, download=False)
+                try:
+                    tr = transcript(info, ydl)
+                except Exception as e:  # noqa: BLE001 — 자막만 실패: 나머지는 살린다
+                    tr, tr_err = [], str(e)[:120]
+            break
+        except Exception as e:  # noqa: BLE001
+            last = e
+            if not _busy(e):
+                raise
+    if info is None:
+        raise last
     comments = [c for c in info.get("comments") or [] if c.get("parent") == "root"]
     comments.sort(key=lambda c: c.get("like_count") or 0, reverse=True)
     return {
@@ -218,7 +262,8 @@ def video_detail(video_url: str, max_comments: int = 40) -> dict:
         "comments": [{"text": c.get("text", ""), "likes": c.get("like_count") or 0,
                       "pinned": bool(c.get("is_pinned")), "by_uploader": bool(c.get("author_is_uploader"))}
                      for c in comments[:max_comments]],
-        "transcript": transcript(info),
+        "transcript": tr,
+        "transcript_error": tr_err,
     }
 
 
@@ -226,8 +271,12 @@ def video_transcript(video_url: str) -> dict:
     """댓글 없이 제목·길이·자막만 (내 경험 익히기용, 빠르게)."""
     with YoutubeDL({**BASE_OPTS}) as ydl:
         info = ydl.extract_info(video_url, download=False)
+        try:
+            tr = transcript(info, ydl)
+        except Exception:  # noqa: BLE001 — 자막이 막혀도 제목·설명란은 쓴다
+            tr = []
     return {"id": info.get("id"), "title": info.get("title"), "duration": info.get("duration"),
-            "description": info.get("description") or "", "transcript": transcript(info)}
+            "description": info.get("description") or "", "transcript": tr}
 
 
 def save_thumbnail(video_id: str, dest: Path) -> Path:
