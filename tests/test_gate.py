@@ -52,12 +52,12 @@ def test_saved_login_cached_and_offline_grace(fake, tmp_path):
     gate._mem.update(at=0.0)
     fake.down = True
     assert access.check_saved(s)  # 3일 유예
-    st = (tmp_path / "gate.json").read_text()
+    st = (tmp_path / "gate.json").read_text(encoding="utf-8")
     assert "YJ-AAAA" not in st  # 코드 원문을 상태 파일에 남기지 않는다
     import json
     d = json.loads(st)
     d["at"] = time.time() - 4 * 24 * 3600
-    (tmp_path / "gate.json").write_text(json.dumps(d))
+    (tmp_path / "gate.json").write_text(json.dumps(d), encoding="utf-8")
     with pytest.raises(access.AccessError):
         access.check_saved(s)
 
