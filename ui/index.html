@@ -473,7 +473,7 @@ async function saveSetup(needChannel){
   if(!models.length)return setupErr("롤모델 채널을 하나 이상 넣어 주세요.");
   readSer();const names=sers.map(x=>x.name).filter(Boolean);
   if(new Set(names).size!==names.length)return setupErr("시리즈 이름이 겹쳐요. 이름을 다르게 해 주세요.");
-  if(names.includes("급상승 영상"))return setupErr("'급상승 영상'은 모든 회원 공통 목록 이름이라 시리즈 이름으로 쓸 수 없어요.");
+  if(names.some(n=>["급상승 영상","롤모델 채널","시리즈 미정"].includes(n)))return setupErr("'급상승 영상'·'롤모델 채널'·'시리즈 미정'은 콘봇이 쓰는 목록 이름이라 시리즈 이름으로 쓸 수 없어요.");
   $("setupErr").hidden=true;
   await api.save_settings({my_channel:my,role_models:models,intro:$("intro").value,audience:$("aud").value.trim(),
     likes:$("likes").value.trim(),strengths:$("strengths").value.trim(),hours:$("hours").value.trim(),
@@ -504,7 +504,7 @@ function renderRC(st){const b=$("rcBody");if(!b)return;
     const yrs=r.years!=null?`약 ${r.years}년`:"";const vids=r.videos_seen?`${r.videos_capped?r.videos_seen+"편 넘게":r.videos_seen+"편"}`:"";
     const pw=r.per_week!=null?r.per_week:(r.uploads_90d!=null?Math.round(r.uploads_90d/13*10)/10:0);
     const path=yrs?`<div class="rcpath">공개된 첫 롱폼 ${esc(ym(r.first_upload))} → 지금 구독자 ${fmtN(r.subs)}명까지 <b>${yrs}</b>, 롱폼 ${esc(vids)}. 지금은 <b>주 ${pw}편</b>씩 올려요${r.uploads_4w!=null?` (최근 4주 ${r.uploads_4w}편)`:""}. <b>이 속도로 1~2년 해도 할 수 있을까요?</b>${r.age_note?`<br><small class="hint">${esc(r.age_note)}</small>`:""}</div>`:"";
-    const yj=r.yujabs?`<details class="yj"><summary>유잡스가 정리한 이 채널 (추정 포함)</summary><dl>${YJ_KEYS.filter(([k])=>r.yujabs[k]).map(([k,l])=>`<dt>${esc(l)}</dt><dd>${esc(r.yujabs[k])}</dd>`).join("")}</dl></details>`:`<p class="hint">시청자(나이·성별)와 시청자의 문제는 '나의 미래 채널'을 그릴 때 Claude가 댓글 ${(r.comments||[]).length}개와 잘된 영상 제목으로 추정해요.</p>`;
+    const yj=r.yujabs?`<details class="yj"><summary>유잡스가 정리한 이 채널 (추정 포함)</summary><dl>${YJ_KEYS.filter(([k])=>r.yujabs[k]).map(([k,l])=>`<dt>${esc(l)}</dt><dd>${esc(r.yujabs[k])}</dd>`).join("")}</dl></details>`:`<p class="hint">시청자(나이·성별)와 시청자의 문제는 '나의 미래 채널'을 그릴 때 Claude가 ${(r.comments||[]).length?`댓글 ${r.comments.length}개와 `:""}잘된 영상 제목으로 추정해요.${(r.comments||[]).length?"":" (이 채널 영상에서는 댓글을 읽지 못했어요)"}</p>`;
     return `<div class="rccard">
     <div><b>${esc(r.name)}</b> <span class="hint">구독자 ${fmtN(r.subs)} · 평소 조회 ${fmtN(r.avg_views)}</span></div>${path}
     <div class="row" style="gap:6px;flex-wrap:wrap">${r.money.length?r.money.map(m=>`<span class="chip" style="background:${PIX[m.type]}">${esc(m.kind)} ${m.videos?`${m.videos}/${r.desc_checked}편`:"(채널 소개)"}</span>`).join(""):'<span class="hint">설명란에서 수익화 링크를 찾지 못했어요</span>'}</div>
@@ -565,8 +565,9 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   const wkNote=wk.length?`학원월드 주간 게시글${W.post_title?` '${esc(W.post_title)}'`:""}에서 대표가 고른 영상이에요. 분석 글도 기획 자료에 함께 들어가요.${W.offline?" (인터넷이 안 돼서 지난번에 받아 둔 목록이에요)":""}`:"이번 주 급상승 영상이 아직 올라오지 않았어요. 학원월드에 주간 게시글이 올라오면 여기에 저절로 보여요.";
   const groups=[{t:"급상승 영상",items:wk,note:wkNote,weekly:true}];
   if(R){groups.push(...SER.map(x=>({t:x.name,ser:x,items:R.refs.filter(r=>r.format===x.name),note:esc([x.desc,perLabel(x.days||30)].filter(Boolean).join(" · "))})));
-    const rest=R.refs.filter(r=>!my.includes(r.format));
-    if(rest.length)groups.push({t:"시리즈 미정",items:rest,note:`어느 시리즈에 맞는지 콘봇이 확실히 몰라서 따로 모았어요 (${esc(perLabel(30))})`});}
+    const rest=R.refs.filter(r=>!my.includes(r.format)),fromRole=rest.filter(r=>r.source==="롤모델"),other=rest.filter(r=>r.source!=="롤모델");
+    if(fromRole.length)groups.push({t:"롤모델 채널",items:fromRole,note:`내가 넣은 롤모델이 최근 평소보다 잘된 영상이에요. 시리즈와 상관없이 참고로 모았어요 (${esc(perLabel(30))})`});
+    if(other.length)groups.push({t:"시리즈 미정",items:other,note:`어느 시리즈에 맞는지 콘봇이 확실히 몰라서 따로 모았어요 (${esc(perLabel(30))})`});}
   if(curF!=="전체"&&!groups.some(g=>g.t===curF))curF="전체";
   $("ftabs").innerHTML='<span>시리즈</span>'+["전체",...groups.map(g=>g.t)].map(t=>`<button class="pill" aria-pressed="${t===curF}" data-f="${esc(t)}">${esc(t)}</button>`).join("");
   document.querySelectorAll("#ftabs .pill").forEach(b=>b.onclick=()=>{curF=b.dataset.f;renderRefs();});
@@ -614,7 +615,7 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
       </ol></div>`;
     const st=$("story");const okS=()=>{$("mkMat").disabled=st.value.trim().length<10;P.story=st.value;};st.oninput=okS;okS();
     $("mkMat").onclick=async()=>{$("mkMat").disabled=true;$("matMsg").textContent="영상 정보를 가져오는 중…";const r=await api.make_material(v,st.value);$("mkMat").disabled=false;
-      if(!r.ok){$("matMsg").textContent=r.error;return;}P.folder=r.folder;$("matMsg").textContent=r.partial?`복사했어요 (${r.chars.toLocaleString()}자). 다만 유튜브가 이번엔 원본 자막·댓글을 막았어요. 잠시 뒤 다시 누르면 받아질 수 있어요. 지금 붙여 넣어도 기획안은 나와요.`:`복사했어요 (${r.chars.toLocaleString()}자). 이제 Claude에 붙여 넣으세요.`;};
+      if(!r.ok){$("matMsg").textContent=r.error;return;}P.folder=r.folder;$("matMsg").textContent=r.partial?`복사했어요 (${r.chars.toLocaleString()}자). 다만 유튜브가 이번엔 원본 ${r.only_subs?"자막":"자막·댓글"}을 막았어요. 잠시 뒤 다시 누르면 받아질 수 있어요. 지금 붙여 넣어도 기획안은 나와요.`:`복사했어요 (${r.chars.toLocaleString()}자). 이제 Claude에 붙여 넣으세요.`;};
     $("openC").onclick=()=>api.open_claude_app();
     $("paste").oninput=()=>$("savePlan").disabled=$("paste").value.trim().length<50;
     $("savePlan").onclick=async()=>{P.plan=$("paste").value;if(!P.folder){const r=await api.make_material(v,st.value);P.folder=r.folder||"";}await api.save_plan(P.folder,P.plan);toast("기획안을 저장했어요");renderPlan();};}
