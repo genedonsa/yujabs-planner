@@ -165,3 +165,62 @@ def test_role_check(tmp_path, monkeypatch):
     assert r["summary"]["sell_others"] == ["큰채널"]
     rolecheck.save(r, tmp_path)
     assert "강의·클래스(2/6편)" in rolecheck.money_text(rolecheck.load(tmp_path))
+
+
+def test_series_first_search(tmp_path, monkeypatch):
+    """시리즈 소재(예시 영상)가 있으면 롤모델 키워드로는 검색하지 않는다(회원이 직접 넣은 검색어만). 없으면 롤모델 키워드로."""
+    from planner import series as SR
+    monkeypatch.setattr(E, "HOME", tmp_path)
+    monkeypatch.setattr(E, "_today", lambda: TODAY)
+    monkeypatch.setattr(access, "check_saved", lambda s: True)
+    monkeypatch.setattr(SR, "modes", lambda home=None, refresh=False: dict(SR.DEFAULT_MODES))
+
+    def channel_videos(url, limit=60, original_titles=True):
+        key = "me" if url.endswith("@me") else "role" if url.endswith("@role") else url.rsplit("/", 1)[-1]
+        ch, v = CH.get(key, CH["UCedu"])
+        return dict(ch), list(v)
+    searched = []
+    monkeypatch.setattr(collect, "channel_videos", channel_videos)
+    monkeypatch.setattr(collect, "video_info", lambda url, original=False: {"id": "EXAMPLE0002", "title": "My Example Title", "channel_id": "UCedu"})
+    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30: (searched.append(q) or []))
+    monkeypatch.setattr(collect, "video_transcript", lambda url: {"transcript": []})
+    base = {"my_channel": "https://www.youtube.com/@me", "role_models": ["https://www.youtube.com/@role"], "kw_added": ["내가넣은말"]}
+    r = E.analyze({**base, "series": [{"name": "사례", "mode": "hidden", "examples": ["https://youtu.be/EXAMPLE0002"]}]}, log=lambda m: None)
+    auto = [k for k in r["auto_keywords"] if k != "내가넣은말"]
+    assert r["search_mode"] == "series" and "My Example Title" in searched
+    assert not any(any(k in q for k in auto) and q not in ("사례", "My Example Title") for q in searched)
+    assert any("내가넣은말" in q for q in searched)
+    searched.clear()
+    r2 = E.analyze({**base, "series": [{"name": "이름만", "mode": "weekly"}]}, log=lambda m: None)
+    assert r2["search_mode"] == "role" and any(auto[0] in q for q in searched)
+
+
+def test_role_check_path_and_future(tmp_path, monkeypatch):
+    """운영 기간(긴 목록의 첫 영상)·최근 4주 속도·댓글·유잡스 정리, 그리고 '나의 미래 채널' 저장."""
+    from planner import gate, rolecheck
+    vids = _vids("UCbig", "큰채널", YT, 50_000)          # 10일 전부터 3일 간격 → 28일 안 7편
+    old = [Video(f"OLD{i:08d}", "옛 영상", "UCbig", "큰채널", 1000, date(2019, 3, 1) + timedelta(days=i), 600) for i in range(5)]
+    calls = []
+
+    def channel_videos(url, limit=60, original_titles=True):
+        calls.append(limit)
+        return ({"id": "UCbig", "name": "큰채널", "handle": "@BigCh", "subs": 400_000, "desc": ""},
+                list(vids) + (old if limit >= rolecheck.DEEP_LIMIT else []))
+    monkeypatch.setattr(collect, "channel_videos", channel_videos)
+    monkeypatch.setattr(collect, "video_info", lambda url, original=False: {"description": "클래스101 강의"})
+    monkeypatch.setattr(collect, "video_detail", lambda url, n=40: {"comments": [{"text": "40대 직장인인데 도움 됐어요", "likes": 30, "by_uploader": False},
+                                                                                 {"text": "고정", "likes": 1, "by_uploader": True}]})
+    monkeypatch.setattr(gate, "role_rows", lambda handles, s: [{"handle": "@bigch", "시청자 (나이·성별)": "30~40대(추정)", "힘든 점": "준비량"}])
+    r = rolecheck.check(["https://www.youtube.com/@BigCh"], log=lambda m: None, today=TODAY, s={"member_code": "YJ-A"})
+    role = r["roles"][0]
+    assert role["uploads_4w"] == 7 and role["per_week"] == 1.8
+    assert role["first_upload"] == "2019-03-01" and role["years"] > 7 and rolecheck.DEEP_LIMIT in calls
+    assert role["comments"] and all("고정" != c["text"] for c in role["comments"])
+    assert role["yujabs"]["시청자 (나이·성별)"] == "30~40대(추정)"
+    with pytest.raises(ValueError):
+        rolecheck.save_future({"me_channel": {}}, tmp_path)
+    rolecheck.save_future({"role": "큰채널", "calling": "첫", "junk": 1}, tmp_path, today=TODAY)
+    rolecheck.save_future({"role": "다른", "calling": "둘"}, tmp_path, today=TODAY)
+    rolecheck.save_future({"role": "큰채널", "calling": "새로"}, tmp_path, today=TODAY)
+    fu = rolecheck.load_future(tmp_path)
+    assert [x["role"] for x in fu] == ["큰채널", "다른"] and fu[0]["calling"] == "새로" and "junk" not in fu[0]

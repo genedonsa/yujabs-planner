@@ -261,3 +261,19 @@ def test_check_role_models_tool(srv, tmp_path):
                                                           "summary": {"sell_others": []}}), encoding="utf-8")
     err, t = _call(srv, "check_role_models")
     assert not err and "how_to_use" in t and "사업성" in t  # 자세한 코칭 글은 문지기에서(인터넷 없으면 짧은 안내)
+
+
+def test_future_me_tools(srv, tmp_path, monkeypatch):
+    from planner import rolecheck
+    monkeypatch.setattr(E, "HOME", tmp_path)
+    rolecheck.save({"date": __import__("datetime").date.today().isoformat(), "roles": [{"name": "큰채널", "money": [], "good": []}], "summary": {}}, tmp_path)
+    from planner import run as R
+    monkeypatch.setattr(R, "load_settings", lambda: {"role_models": ["https://www.youtube.com/@big"], "likes": "사람 만나기", "strengths": "회계 10년"})
+    err, t = _call(srv, "check_role_models")
+    assert not err and "사람 만나기" in t and "how_to_use" in t and "saved_futures" in t
+    err, t = _call(srv, "save_future_me", report={"me_channel": {}})
+    assert err and "role" in t
+    err, t = _call(srv, "save_future_me", report=json.dumps({"role": "큰채널", "calling": "숫자에 막힌 직장인을 돕는 사람"}, ensure_ascii=False))
+    assert not err and rolecheck.load_future(tmp_path)[0]["calling"].startswith("숫자")
+    err, t = _call(srv, "update_profile", likes="정리하기", hours="주 10시간")
+    assert not err
