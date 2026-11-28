@@ -224,6 +224,27 @@ class Api:
         self._weekly_cache = (time.time(), d)
         return d
 
+    def role_check_start(self) -> dict:
+        """롤모델 점검 시작 (업로드 속도·평소 조회·수익 구조)."""
+        from planner import rolecheck
+        urls = [u for u in R.load_settings().get("role_models", []) if u.strip()]
+        if not urls:
+            return {"ok": False, "error": "롤모델 채널을 먼저 넣어 주세요 (설정 → 고치기)."}
+        if not hasattr(self, "_rc"):
+            self._rc = rolecheck.Job()
+        self._rc.start(urls, E.HOME)
+        return {"ok": True}
+
+    def role_check_status(self) -> dict:
+        from planner import rolecheck
+        if not hasattr(self, "_rc"):
+            self._rc = rolecheck.Job()
+        return self._rc.status(E.HOME)
+
+    def example_info(self, url: str) -> dict:
+        """시리즈 예시 영상 미리 보기 + 찾기 방식 추천."""
+        return SR.example_info(url)
+
     def get_modes(self) -> dict:
         """대표 시트의 찾기 방식을 새로 읽는다 (시리즈 편집 화면을 열 때)."""
         return SR.modes(refresh=True)
