@@ -20,30 +20,21 @@ from . import series as SR
 
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
+# 자세한 사용법(노하우)은 앱에 넣지 않는다: 회원 코드 확인 뒤 문지기에서 받아 cornbot_status의 how_to_use로 준다.
 INSTRUCTIONS = """콘봇은 유잡스 커뮤니티 회원의 컴퓨터에 깔린 유튜브 기획·편집 도우미예요. 회원은 왕초보이니 쉬운 말로, 짧게 안내하세요.
-
-기획 흐름
-1. 처음이거나 잘 모르겠으면 cornbot_status로 상태를 보세요. 암호가 안 맞으면 open_cornbot_window로 콘봇 창을 열고 '이번 달 암호를 콘봇 창에 넣어 주세요'라고 안내하세요. 암호를 대화창에 받지 마세요.
-2. 학원월드 '주간 급상승 영상'(대표가 매주 고른 영상, 모든 회원 공통)으로 기획할 때: list_weekly_videos로 목록(W1, W2…)과 대표의 분석을 보여 주고 고르게 하세요. 회원이 게시글을 복사할 필요는 없어요.
-3. 내 시리즈 레퍼런스를 찾을 때: list_references(format=시리즈 이름). 결과가 없거나 오래됐으면 start_analysis → analysis_status(몇 분 걸려요).
-   목록을 보여 줄 때는 list_series의 시리즈 설명에 맞는 소재인지 먼저 판단해서, 맞는 것만 추려 이유 한 줄과 함께 보여 주세요(안 맞는 건 몇 개 뺐다고만).
-   회원이 새 시리즈를 만들거나 바꾸고 싶어 하면: 이름·한 줄 설명과 '소재로 쓰고 싶은 원본 영상' 1~3개(회원 본인 영상이 아니라 재료가 될 영상)를 받고, 찾기 방식(list_series의 modes)을 추천해 고르게 한 뒤 save_series로 저장하세요. 소재 채널·검색어(해외 소재면 영어)는 필요할 때만 더하세요.
-4. 영상을 고르면 회원에게 그 영상 주제에 대한 '내 이야기(경험·숫자·실패담)'를 한두 줄 물어보세요. 그다음 get_planning_material(video, my_story)를 부르고, 돌려받은 자료 맨 앞의 '기획안 작성 지시문'을 그대로 따라 기획안과 대본을 쓰세요. 주간 게시글 분석이 들어 있으면 그 분석을 기획의 출발점으로 삼으세요.
-5. 다 쓰면 반드시 save_plan으로 저장하세요(콘봇 '내 기획안'에 보여요). 대화에는 기획안 요약과 훅 대본 정도만 보여 주세요.
-
-롤모델 점검 (이 분야로 사업이 되나)
-- 회원이 분야·사업성·수익화 방법을 고민하면 check_role_models로 롤모델의 업로드 속도·수익 구조를 보고, 돌려받은 how_to_use대로 함께 따져 주세요. 내 상품이 없으면 남의 상품 판매로 먼저 수익화하는 길도 제안하세요.
-
-영상 편집 흐름 (유잡스 편집 스타일)
-1. 회원이 '바탕화면 촬영 폴더'처럼 말하면 find_folders로 실제 폴더를 찾아 확인하세요.
-2. make_video(folder) → video_status를 30초쯤 간격으로 확인(촬영 길이에 따라 수 분~수십 분). 무음·'어·음' 추임새·'다시' NG 구간은 콘봇이 자동으로 뺍니다.
-3. 끝나면 get_video_lines로 자막 줄을 읽고 다음을 한 번에 edit_video로 반영하세요.
-   - 받아쓰기 오타 고치기(fix): 채널 고유명사·전문용어 위주. 말투는 바꾸지 마세요.
-   - 강조 문구(emphasis): 핵심 숫자·결론 문장에만, 영상 1분당 1개 이하, 12자 이내.
-   - 챕터 카드(chapters): 주제가 바뀌는 첫 줄에 2~6개, 8자 안팎의 명사형 이름.
-   - 빼기(drop): 같은 말을 반복한 줄, 촬영 준비 말('녹화 되나?' 등)만.
-4. 마지막에 자막 내용으로 유튜브 설명란(한 줄 요약, 챕터 시간표 00:00 형식, 관련 링크 자리)을 써 주고, 완성본 폴더 위치를 알려 주세요.
+무엇을 하든 먼저 cornbot_status를 부르고, 결과의 how_to_use(자세한 사용법)를 그대로 따르세요.
+회원 확인이 안 됐으면 open_cornbot_window로 콘봇 창을 열고 '학원월드에서 받은 회원 코드를 콘봇 창에 넣어 주세요'라고 안내하세요. 코드를 대화창에 받지 마세요.
 """
+
+
+def _instructions() -> str:
+    """받아 둔 자세한 사용법이 있으면 그것을, 없으면 짧은 안내를."""
+    try:
+        from .engine import HOME
+        t = (HOME / "회원자료" / "mcp_instructions.md").read_text(encoding="utf-8")
+        return t if len(t) > 200 else INSTRUCTIONS
+    except OSError:
+        return INSTRUCTIONS
 
 
 def _o(props: dict, req: list[str] | None = None) -> dict:
@@ -51,18 +42,14 @@ def _o(props: dict, req: list[str] | None = None) -> dict:
 
 
 S = {"type": "string"}
-ROLE_COACH = ("이 숫자로 회원과 함께 사업성을 따져 주세요(결정은 회원이 해요). "
-              "1) 롤모델의 업로드 속도(per_week)와 지금 구독자에 오기까지 걸린 시간을 보여 주고, '이 속도로 1~2년 동안 해도 할 건가요?'처럼 생각보다 힘든 미래를 상상해 보게 물어보세요. "
-              "2) money에서 롤모델이 무엇으로 돈을 버는지(내 상품: 강의·컨설팅·전자책·멤버십 / 남의 상품: 제휴 링크·공구 / 광고·협찬) 짚고, 회원의 상품이 그중 어디에 해당하는지 물어보세요. "
-              "3) 회원이 아직 내 상품이 없거나 만드는 중이면, 남의 상품을 팔아 먼저 수익화하는 길(제휴 링크·공동구매·다른 강사 강의 위탁 판매 등)을 제안하세요. summary.sell_others에 있는 롤모델 사례를 예로 들고, 내 상품은 시청자 반응을 보며 나중에 만들면 된다고 안내하세요. "
-              "숫자는 최근 영상 설명란에서 추정한 것이라 실제 매출이 아니라는 점도 함께 말해 주세요.")
+ROLE_COACH_SHORT = "이 숫자로 회원과 함께 이 분야의 사업성을 따져 주세요(결정은 회원이 해요). 숫자는 설명란에서 추정한 것이라 실제 매출이 아니에요."
 NO_REFS = ("분석은 끝났지만 최근 7일 안에 기준(조회 1만·평소의 3배)을 넘은 영상이 아직 없어요. "
            "list_weekly_videos의 급상승 영상(W1…)으로 기획하거나, 며칠 뒤 다시 분석하거나, 롤모델 채널을 더 넣어 보세요.")
 
 TOOLS = [
-    {"name": "cornbot_status", "description": "콘봇 상태: 버전, 이번 달 암호 확인 여부, 내 채널·롤모델 설정, 마지막 분석 날짜, 레퍼런스·주간 게시글·기획안 개수.",
+    {"name": "cornbot_status", "description": "콘봇 상태와 자세한 사용법(how_to_use): 버전, 회원 확인 여부, 내 채널·롤모델 설정, 마지막 분석 날짜, 레퍼런스·주간 게시글·기획안 개수.",
      "inputSchema": _o({})},
-    {"name": "open_cornbot_window", "description": "회원 화면에 콘봇 창을 연다. 암호 입력이나 화면 확인이 필요할 때.", "inputSchema": _o({})},
+    {"name": "open_cornbot_window", "description": "회원 화면에 콘봇 창을 연다. 회원 코드 입력이나 화면 확인이 필요할 때.", "inputSchema": _o({})},
     {"name": "update_profile", "description": "내 채널·롤모델 채널·내 시청자와 상품 설정을 바꾼다. 주소는 https://www.youtube.com/@… 형식.",
      "inputSchema": _o({"my_channel": S, "role_models": {"type": "array", "items": S}, "audience": S})},
     {"name": "list_series", "description": "회원의 시리즈(이름·한 줄 설명·찾기 방식·소재 채널·검색어)와 고를 수 있는 찾기 방식 목록.",
@@ -129,10 +116,10 @@ class Server:
         try:
             ok = access.check_saved(self._settings())
         except access.AccessError as e:
-            raise Need(f"암호 시트를 확인하지 못했어요. 인터넷 연결을 확인해 주세요. ({e})")
+            raise Need(f"회원 확인 서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요. ({e})")
         if not ok:
-            raise Need("이번 달 콘봇 암호가 아직 확인되지 않았어요. open_cornbot_window로 콘봇 창을 열고, "
-                       "회원에게 커뮤니티에서 받은 이번 달 암호를 콘봇 창에 넣어 달라고 안내하세요(대화창에 암호를 받지 마세요).")
+            raise Need("콘봇 회원 확인이 아직 안 됐어요. open_cornbot_window로 콘봇 창을 열고, "
+                       "회원에게 학원월드에서 받은 회원 코드를 콘봇 창에 넣어 달라고 안내하세요(대화창에 코드를 받지 마세요).")
         self._ok_at = time.time()
 
     def _last(self) -> dict:
@@ -207,7 +194,15 @@ class Server:
             ok, err = False, str(e)
         last = self._last()
         plans = len([d for d in (HOME / "기획").iterdir() if d.is_dir()]) if (HOME / "기획").exists() else 0
-        return {"version": VERSION, "password_ok": ok, "password_problem": err or None,
+        how = ""
+        if ok:
+            try:
+                from . import gate
+                how = gate.text("mcp_instructions", s)
+            except Exception:  # noqa: BLE001
+                how = _instructions()
+        return {"version": VERSION, "member_ok": ok, "password_ok": ok, "member_problem": err or None,
+                "how_to_use": how or "회원 확인이 안 됐어요. open_cornbot_window로 창을 열고 회원 코드를 넣게 안내하세요.",
                 "my_channel": s.get("my_channel") or "(아직 없음 — update_profile로 넣기)",
                 "role_models": s.get("role_models") or [], "audience": s.get("audience") or "",
                 "series": [x["name"] for x in SR.load(s)],
@@ -232,7 +227,12 @@ class Server:
                 raise Need("롤모델 채널이 없어요. 회원에게 '닮고 싶은 30만 이상 채널'을 1~3개 물어보고 update_profile(role_models=…)로 넣으세요.")
             self._rc.start(urls, HOME)
             return {"status": "점검 시작", "next": "1분쯤 뒤 check_role_models를 다시 부르세요."}
-        return {**res, "how_to_use": ROLE_COACH}
+        try:
+            from . import gate
+            coach = gate.text("role_coach", self._settings()) or ROLE_COACH_SHORT
+        except Exception:  # noqa: BLE001
+            coach = ROLE_COACH_SHORT
+        return {**res, "how_to_use": coach}
 
     def t_list_series(self, a):
         m = SR.modes()
@@ -605,7 +605,7 @@ def serve() -> None:
                 res = {"protocolVersion": ver if ver in PROTOCOLS else PROTOCOLS[0],
                        "capabilities": {"tools": {"listChanged": False}},
                        "serverInfo": {"name": "cornbot", "title": "콘봇", "version": VERSION},
-                       "instructions": INSTRUCTIONS}
+                       "instructions": _instructions()}
             elif method == "ping":
                 res = {}
             elif method == "tools/list":

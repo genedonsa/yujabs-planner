@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import os
 import sys
 import re
@@ -98,10 +99,18 @@ def reset(everything: bool = False) -> dict:
             _to_trash(HOME)
         return {"ok": True, "removed": str(HOME)}
     gone = []
-    for f in (SETTINGS, BACKUP, HOME / "last_result.json", HOME / "me.json"):
+    for f in (SETTINGS, BACKUP, HOME / "last_result.json", HOME / "me.json", HOME / "gate.json"):
         if f.exists():
             f.unlink()
             gone.append(f.name)
+    if (HOME / "회원자료").exists():  # 문지기에서 받아 둔 회원 전용 자료
+        shutil.rmtree(HOME / "회원자료", ignore_errors=True)
+        gone.append("회원자료")
+    try:
+        from . import gate
+        gate._mem.update(key="", at=0.0, who=None)
+    except Exception:  # noqa: BLE001
+        pass
     return {"ok": True, "removed": gone}
 
 
@@ -149,7 +158,7 @@ def save_settings(s: dict) -> None:
 def run(s: dict, log: Callable[[str], None] = print, max_search_channels: int = 25,
         step: Callable[[str], None] = lambda k: None) -> dict:
     if not access.check_saved(s):
-        raise PermissionError("이번 달 암호가 바뀌었어요. 커뮤니티 회원 게시판에서 새 암호를 확인해 주세요.")
+        raise PermissionError("회원 확인이 안 됐어요. 콘봇 창에서 학원월드에서 받은 회원 코드를 넣어 주세요.")
     today = date.today()
     out_dir = HOME / today.isoformat()
 
@@ -225,7 +234,8 @@ def run(s: dict, log: Callable[[str], None] = print, max_search_channels: int = 
 
     step("bundle")
     me = {"name": me_ch.get("name"), "url": s["my_channel"], "audience": s.get("audience", ""), "notes": s.get("notes", "")}
-    bundle, prompt = write_bundle(out_dir, me, my_top, refs, today)
+    from . import gate
+    bundle, prompt = write_bundle(out_dir, me, my_top, refs, today, gate.text("plan_prompt", s))
     (out_dir / "refs.json").write_text(json.dumps([{
         "id": r["video"].id, "title": r["video"].title, "channel": r["video"].channel_name,
         "views": r["detail"].get("views") or r["video"].views, "ratio": round(r["ratio"], 1),

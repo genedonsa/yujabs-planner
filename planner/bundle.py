@@ -4,7 +4,6 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-PROMPT = Path(__file__).resolve().parents[1] / "prompts" / "plan_prompt.md"
 
 
 def ts(sec: float) -> str:
@@ -22,7 +21,8 @@ def _d(s) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:]}" if len(s) == 8 and s.isdigit() else (s or "-")
 
 
-def write_bundle(out_dir: Path, me: dict, my_top: list, refs: list[dict], today: date | None = None) -> tuple[Path, Path]:
+def write_bundle(out_dir: Path, me: dict, my_top: list, refs: list[dict], today: date | None = None,
+                 prompt_text: str = "") -> tuple[Path, Path]:
     """
     me: {name, url, audience(내 시청자·상품 한 줄), notes(내 경험 메모)}
     my_top: [Video] 내 채널 조회수 상위
@@ -62,5 +62,5 @@ def write_bundle(out_dir: Path, me: dict, my_top: list, refs: list[dict], today:
     bundle = out_dir / f"이번주_기획자료_{today.isoformat()}.md"
     bundle.write_text("\n".join(L), encoding="utf-8")
     prompt = out_dir / "기획안_요청문.md"
-    prompt.write_text(PROMPT.read_text(encoding="utf-8"), encoding="utf-8")
+    prompt.write_text(prompt_text, encoding="utf-8")  # 지시문은 문지기에서 받은 것(앱에 들어 있지 않음)
     return bundle, prompt

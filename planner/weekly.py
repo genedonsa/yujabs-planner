@@ -1,7 +1,7 @@
 """학원월드 '주간 급상승 영상' 게시글 → 레퍼런스 목록.
 
-모든 회원이 같은 목록을 본다: 운영자(대표·Claude)가 게시글을 읽어 암호 확인 시트의 '급상승' 탭에 올리고,
-회원 콘봇은 그 탭을 읽어 레퍼런스 화면의 '급상승 영상' 포맷으로 보여 준다 (fetch_feed).
+모든 회원이 같은 목록을 본다: 대표 시트의 '급상승 영상'(가장 최근 기준일·게시함, O열 분석)을
+콘봇 문지기가 회원 코드를 확인한 뒤에만 건네주고, 콘봇은 레퍼런스 화면의 '급상승 영상'으로 보여 준다 (fetch_feed).
 parse()는 운영자가 게시글을 시트용 행으로 바꿀 때 쓴다.
 
 회원이 게시글을 통째로 복사(⌘A ⌘C)해서 콘봇에 붙여 넣으면, 글 속 유튜브 영상 링크와
@@ -125,14 +125,7 @@ def load(home: Path) -> dict:
 
 # ---------- 모든 회원 공통 목록 (암호 확인 시트의 '급상승' 탭) ----------
 FORMAT = "급상승 영상"
-FEED_GID = 777
 COLUMNS = ["id", "url", "title", "channel", "views", "ratio", "note", "post_date", "post_title"]
-
-
-def feed_urls() -> list[str]:
-    from .access import SHEET_ID
-    return [f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid={FEED_GID}",
-            f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&gid={FEED_GID}"]
 
 
 def parse_feed(text: str) -> dict:
@@ -167,20 +160,21 @@ def parse_feed(text: str) -> dict:
     return {"date": first.get("post_date") or None, "post_title": first.get("post_title") or "", "items": items}
 
 
-def fetch_feed(home: Path | None = None) -> dict:
-    """시트에서 이번 주 목록을 읽는다. 못 읽으면 마지막으로 받아 둔 것을 쓴다(offline=True)."""
-    from . import access
+def fetch_feed(home: Path | None = None, s: dict | None = None) -> dict:
+    """문지기에서 이번 주 목록을 받는다(회원 코드 확인 뒤). 못 받으면 마지막으로 받아 둔 것을 쓴다(offline=True)."""
+    from . import gate
     from .engine import HOME
     home = home or HOME
-    for u in feed_urls():
-        try:
-            d = parse_feed(access._download(u))
-        except Exception:
-            continue
-        try:
-            home.mkdir(parents=True, exist_ok=True)
-            (home / "weekly.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-        except OSError:
-            pass
-        return {**d, "offline": False}
-    return {**load(home), "offline": True}
+    if s is None:
+        from . import run as R
+        s = R.load_settings()
+    try:
+        d = parse_feed(str(gate._get({"a": "weekly", **gate.creds(s)}).get("csv") or ""))
+    except Exception:  # noqa: BLE001 — 인터넷·코드 문제면 받아 둔 것
+        return {**load(home), "offline": True}
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "weekly.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    return {**d, "offline": False}

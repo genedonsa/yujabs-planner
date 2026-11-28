@@ -1,0 +1,158 @@
+"""콘봇 문지기: 회원 코드를 확인한 뒤에만 회원 전용 자료(주간 급상승 영상·찾기 방식·기획 지시문)를 받는다.
+
+- 문지기는 대표 구글 계정의 Apps Script 웹앱이다. 시트 주소·자료는 앱 코드에 들어 있지 않다.
+- 회원 코드(YJ-XXXX-XXXX)는 회원 컴퓨터 설정에 저장한다. 옛 '이번 달 암호' 회원은 지문(fp)으로 확인한다(전환 기간).
+- 확인 결과는 10분 동안 다시 묻지 않는다. 인터넷이 끊기면 마지막 확인 뒤 3일까지는 받아 둔 자료로 쓴다.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+from . import net
+
+# 문지기 주소는 비밀이 아니다(회원 코드 없이는 아무것도 주지 않는다). 시트 주소·자료는 문지기 안에만 있다.
+GATE_URL = os.environ.get("YTP_GATE_URL", "https://script.google.com/macros/s/AKfycbw3aL8BTNUTVCjD0aMnFwShDbWoh9s79cLWcJj3m6xdgxu1S9q88DPDkczZDt9zApm4Jw/exec")
+CACHE_SEC = 600
+GRACE_SEC = 3 * 24 * 3600
+_mem: dict = {"key": "", "at": 0.0, "who": None}
+
+
+class GateError(Exception):
+    """문지기에 닿지 못함(인터넷 끊김 등). 코드가 틀린 것과 구분한다."""
+
+
+class Denied(Exception):
+    """문지기가 거절함(코드 틀림·중지·기기 초과). 메시지를 회원에게 그대로 보여 준다."""
+
+
+def _home() -> Path:
+    from .engine import HOME
+    return HOME
+
+
+def device_id() -> str:
+    raw = f"{uuid.getnode()}|{platform.node()}|{platform.system()}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def creds(s: dict) -> dict:
+    code = str(s.get("member_code") or "").strip()
+    if code:
+        return {"code": code}
+    fp = str(s.get("password_fp") or "").strip()
+    return {"fp": fp} if fp else {}
+
+
+def _key(c: dict) -> str:
+    return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _get(params: dict, timeout: int = 25) -> dict:
+    if not GATE_URL:
+        raise GateError("앱에 문지기 주소가 없어요. 콘봇을 업데이트해 주세요.")
+    from .version import VERSION
+    q = {**params, "device": device_id(), "app": VERSION}
+    req = urllib.request.Request(GATE_URL + "?" + urllib.parse.urlencode(q), headers={"User-Agent": "CornBot"})
+    try:
+        with net.urlopen(req, timeout=timeout) as r:
+            text = r.read().decode("utf-8-sig")
+    except Exception as e:  # noqa: BLE001
+        raise GateError(f"회원 확인 서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요. ({type(e).__name__})") from e
+    try:
+        d = json.loads(text)
+    except ValueError as e:
+        raise GateError("회원 확인 서버의 답이 이상해요. 잠시 뒤 다시 해 주세요.") from e
+    if not d.get("ok"):
+        err = str(d.get("error") or "회원 확인에 실패했어요.")
+        if err.startswith("문지기 오류"):
+            raise GateError(err)
+        raise Denied(err)
+    return d
+
+
+def _state_file() -> Path:
+    return _home() / "gate.json"
+
+
+def _load_state() -> dict:
+    try:
+        return json.loads(_state_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_state(d: dict) -> None:
+    try:
+        _state_file().parent.mkdir(parents=True, exist_ok=True)
+        _state_file().write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def try_code(code: str) -> dict:
+    """회원이 화면에 넣은 코드(또는 이번 달 암호)를 확인. 반환: {ok, name, legacy}. 틀리면 Denied."""
+    d = _get({"a": "login", "code": code.strip()})
+    _mem.update(key=_key({"code": code.strip()}), at=time.time(), who=d)
+    return d
+
+
+def login(s: dict) -> dict | None:
+    """저장된 코드로 확인. 맞으면 회원 정보, 틀리면 None. 인터넷이 안 되면 3일 유예, 그 뒤엔 GateError."""
+    c = creds(s)
+    if not c:
+        return None
+    k = _key(c)
+    if _mem["key"] == k and time.time() - _mem["at"] < CACHE_SEC and _mem["who"]:
+        return _mem["who"]
+    st = _load_state()
+    try:
+        d = _get({"a": "login", **c})
+    except Denied:
+        _mem.update(key="", at=0.0, who=None)
+        _save_state({})
+        return None
+    except GateError:
+        if st.get("key") == k and time.time() - float(st.get("at") or 0) < GRACE_SEC:
+            return {"ok": True, "name": st.get("name", ""), "offline": True}
+        raise
+    _mem.update(key=k, at=time.time(), who=d)
+    _save_state({"key": k, "at": time.time(), "name": d.get("name", "")})
+    return d
+
+
+def fetch(action: str, s: dict, cache_name: str, field: str, **extra) -> str:
+    """회원 전용 자료 하나를 받아 HOME/회원자료/에 받아 두고 돌려준다. 못 받으면 받아 둔 것(3일 유예 안에서)."""
+    c = creds(s)
+    f = _home() / "회원자료" / cache_name
+    try:
+        if not c:
+            raise Denied("회원 코드가 없어요.")
+        txt = str(_get({"a": action, **c, **extra}).get(field) or "")
+        if txt:
+            try:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(txt, encoding="utf-8")
+            except OSError:
+                pass
+        return txt
+    except GateError:
+        st = _load_state()
+        if c and st.get("key") == _key(c) and time.time() - float(st.get("at") or 0) < GRACE_SEC:
+            try:
+                return f.read_text(encoding="utf-8")
+            except OSError:
+                pass
+        raise
+
+
+def text(key: str, s: dict) -> str:
+    """기획 지시문 등 노하우 글(회원 표시 포함)."""
+    return fetch("text", s, f"{key}.md", "text", key=key)

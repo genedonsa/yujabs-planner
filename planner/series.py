@@ -1,7 +1,7 @@
 """회원 '시리즈': 회원마다 만드는 콘텐츠 시리즈(예: 해외 유튜브 성공 사례 소개)와 시리즈별 '찾기 방식'.
 
 - 시리즈는 회원 컴퓨터 설정(settings.json의 series)에 저장된다. 예전 '포맷'은 이름만 있는 시리즈로 옮긴다.
-- 찾기 방식(기간·평소 대비 배수·최소 조회수)은 대표가 정한다. 대표 시트의 '찾기방식' 탭을 읽어 오므로
+- 찾기 방식(기간·평소 대비 배수·최소 조회수)은 대표가 정한다. 대표 시트의 찾기 방식을 문지기에서 받아 오므로
   대표가 시트를 고치면 업데이트 없이 모든 회원에게 반영된다. 못 읽으면 아래 기본값을 쓴다.
 - 어떤 방식이든 '그 채널 평소 대비 배수' 조건은 꼭 들어간다(그냥 유튜브 검색과 다른 점).
 """
@@ -14,7 +14,6 @@ import re
 import time
 from pathlib import Path
 
-MODES_GID = 778
 DEFAULT_MODE = "weekly"
 DEFAULT_MODES = {
     "weekly": {"name": "이번 주 급상승", "days": 7, "ratio": 3.0, "min_views": 10000,
@@ -26,12 +25,6 @@ DEFAULT_MODES = {
 }
 MAX_SERIES = 6
 _cache: dict = {"at": 0.0, "modes": None}
-
-
-def mode_urls() -> list[str]:
-    from .access import SHEET_ID
-    return [f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid={MODES_GID}",
-            f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&gid={MODES_GID}"]
 
 
 def _num(v, default: float) -> float:
@@ -68,19 +61,16 @@ def parse_modes(text: str) -> dict:
 
 def modes(home: Path | None = None, refresh: bool = False) -> dict:
     """대표 시트의 찾기 방식(10분 캐시) → 지난번 받아 둔 것 → 기본값."""
-    from . import access
     from .engine import HOME
     home = home or HOME
     if not refresh and _cache["modes"] and time.time() - _cache["at"] < 600:
         return _cache["modes"]
-    got = {}
-    for u in mode_urls():
-        try:
-            got = parse_modes(access._download(u))
-        except Exception:  # noqa: BLE001 — 인터넷이 안 되면 아래로
-            got = {}
-        if got:
-            break
+    from . import gate
+    from . import run as R
+    try:
+        got = parse_modes(str(gate._get({"a": "modes", **gate.creds(R.load_settings())}).get("csv") or ""))
+    except Exception:  # noqa: BLE001 — 인터넷·코드 문제면 아래로
+        got = {}
     f = home / "modes.json"
     if got:
         try:

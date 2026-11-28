@@ -177,7 +177,7 @@ def _same_channel(a: str, b: str) -> bool:
 
 def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], None] = lambda k: None) -> dict:
     if not access.check_saved(s):
-        raise PermissionError("이번 달 암호가 바뀌었어요. 커뮤니티 회원 게시판에서 새 암호를 확인해 주세요.")
+        raise PermissionError("회원 확인이 안 됐어요. 콘봇 창에서 학원월드에서 받은 회원 코드를 넣어 주세요.")
     today = _today()
     c = dict(DEFAULT_CRITERIA)  # 시리즈가 정해지지 않은 영상에 쓰는 유잡스 기본 기준 (회원이 바꿀 수 없음)
     from . import series as SR
@@ -423,7 +423,8 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
              "comments": [], "comment_count": 0, "transcript": []}
         partial = f"(유튜브가 이번엔 영상 페이지를 읽지 못하게 막아서 설명란·댓글·자막을 못 가져왔어요: {str(e)[:80]})"
     me = json.loads((HOME / "me.json").read_text(encoding="utf-8")) if (HOME / "me.json").exists() else {}
-    prompt = (net.BASE / "prompts" / "plan_prompt.md").read_text(encoding="utf-8")
+    from . import gate
+    prompt = gate.text("plan_prompt", s)  # 기획안 지시문은 회원 코드 확인 뒤 문지기에서 받는다(앱에 들어 있지 않음)
     L = [prompt, "", "---", "", "# 기획 자료", "",
          "## 내 채널", f"- 채널: {me.get('name','')} ({s.get('my_channel','')})",
          f"- 내 시청자와 상품: {s.get('audience') or '(비어 있음)'}", "",
