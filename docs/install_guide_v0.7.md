@@ -68,7 +68,7 @@ v1.0 · 2026-11-29 · 이 문서에서만 고치고, 완성되면 학원월드�
 
 **3단계.** 아래 한 줄을 복사해서 그 창에 붙여 넣고(⌘ + V) Enter를 눌러요.
 
-`curl -fsSL https://github.com/genedonsa/yujabs-planner/releases/latest/download/install.sh | bash`
+`curl -fsSL https://github.com/genedonsa/cornbot-releases/releases/latest/download/install.sh | bash`
 
 **4단계.** 1분쯤 기다리면 '설치 완료'가 나오고 콘봇이 열려요. 이 방법으로 설치하면 "확인되지 않은 개발자" 경고 창이 뜨지 않아요.
 
@@ -80,7 +80,7 @@ v1.0 · 2026-11-29 · 이 문서에서만 고치고, 완성되면 학원월드�
 
 **2단계.** 아래 한 줄을 복사해서 그 창에 마우스 오른쪽 클릭으로 붙여 넣고 Enter를 눌러요.
 
-`irm https://github.com/genedonsa/yujabs-planner/releases/latest/download/install.ps1 | iex`
+`irm https://github.com/genedonsa/cornbot-releases/releases/latest/download/install.ps1 | iex`
 
 **3단계.** 1~2분 기다리면 콘봇이 열리고, 바탕화면에 'CornBot' 아이콘이 생겨요. 이 방법으로 설치하면 'Windows의 PC 보호' 파란 창이 뜨지 않아요.
 
@@ -142,9 +142,9 @@ v1.0 · 2026-11-29 · 이 문서에서만 고치고, 완성되면 학원월드�
 
 1. 아래에서 내 컴퓨터에 맞는 파일을 눌러 받아요. 받은 파일은 '다운로드' 폴더에 들어가요.
 
-    - 맥(Apple 칩): https://github.com/genedonsa/yujabs-planner/releases/latest/download/CornBot-macOS.zip
-    - 맥(Intel): https://github.com/genedonsa/yujabs-planner/releases/latest/download/CornBot-macOS-Intel.zip
-    - 윈도우: https://github.com/genedonsa/yujabs-planner/releases/latest/download/CornBot-windows.zip
+    - 맥(Apple 칩): https://github.com/genedonsa/cornbot-releases/releases/latest/download/CornBot-macOS.zip
+    - 맥(Intel): https://github.com/genedonsa/cornbot-releases/releases/latest/download/CornBot-macOS-Intel.zip
+    - 윈도우: https://github.com/genedonsa/cornbot-releases/releases/latest/download/CornBot-windows.zip
 
 2. **맥:** 파일을 더블클릭해 압축을 풀고, CornBot을 '응용 프로그램' 폴더로 끌어 놓은 뒤 더블클릭해요. "Apple이 확인할 수 없다"는 경고가 뜨면 '완료'로 닫고, 사과 메뉴 → 시스템 설정 → 개인정보 보호 및 보안 → 아래쪽 "'CornBot'이(가) 차단되었습니다" 옆 '그래도 열기'를 누르고 맥 비밀번호를 넣어요. 다시 뜨는 창에서 '그래도 열기'를 눌러요. 한 번만 하면 돼요.
 3. **윈도우:** 파일을 오른쪽 클릭 → '모두 압축 풀기' → '압축 풀기'. 생긴 폴더 안의 CornBot.exe를 더블클릭해요. 'Windows의 PC 보호' 창이 뜨면 '추가 정보' → '실행'을 눌러요. 폴더 안의 다른 파일은 지우지 마세요.
