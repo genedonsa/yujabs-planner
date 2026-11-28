@@ -99,7 +99,8 @@ def reset(everything: bool = False) -> dict:
             _to_trash(HOME)
         return {"ok": True, "removed": str(HOME)}
     gone = []
-    for f in (SETTINGS, BACKUP, HOME / "last_result.json", HOME / "me.json", HOME / "gate.json"):
+    for f in (SETTINGS, BACKUP, HOME / "last_result.json", HOME / "me.json", HOME / "gate.json",
+              HOME / "role_check.json", HOME / "future_me.json"):
         if f.exists():
             f.unlink()
             gone.append(f.name)

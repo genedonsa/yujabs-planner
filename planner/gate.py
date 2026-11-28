@@ -156,3 +156,26 @@ def fetch(action: str, s: dict, cache_name: str, field: str, **extra) -> str:
 def text(key: str, s: dict) -> str:
     """기획 지시문 등 노하우 글(회원 표시 포함)."""
     return fetch("text", s, f"{key}.md", "text", key=key)
+
+
+def norm_handle(s) -> str:
+    """'@핸들'·채널 주소를 같은 모양으로 (문지기와 같은 규칙)."""
+    import re
+    import unicodedata
+    s = urllib.parse.unquote(str(s or "").strip())
+    s = unicodedata.normalize("NFC", s).lower()
+    s = re.sub(r"^https?://(www\.|m\.)?youtube\.com/", "", s)
+    s = re.split(r"[/?#]", s)[0]
+    return ("@" + s if s and not s.startswith("@") else s)
+
+
+def role_rows(handles: list, s: dict) -> list[dict]:
+    """유잡스가 정리해 둔 롤모델 내용(회원이 넣은 롤모델만, 최대 5개). 못 받으면 빈 목록."""
+    hs = [norm_handle(h) for h in handles if h][:5]
+    if not hs or not creds(s):
+        return []
+    try:
+        d = _get({"a": "role", **creds(s), "handles": ",".join(hs)})
+    except Exception:  # noqa: BLE001
+        return []
+    return [x for x in d.get("rows") or [] if isinstance(x, dict)]

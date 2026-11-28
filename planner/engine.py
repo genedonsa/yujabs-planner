@@ -2,7 +2,7 @@
 
 1. 내 경험 익히기: 내 채널 영상 대본 + 내가 쓴 소개 + 정보 링크 → '내가 나에 대해 말한 문장'만 모아 둔다.
 2. 키워드: 롤모델·내 영상 제목에서 자동으로 뽑고, 회원이 뺀 것은 다시 넣지 않고 더한 것은 유지한다.
-3. 벤치마킹 채널: 키워드·내 시리즈으로 검색해 롤모델보다 작은 같은 분야 채널을 찾는다.
+3. 소재 채널: 내 시리즈(예시 영상·소재 채널·검색어)로 먼저 찾고, 시리즈 소재가 없을 때만 롤모델 제목 키워드로 찾는다.
 4. 레퍼런스: 롤모델 + 구독 리스트 + 검색에서 본 채널의 영상 중
    최근 N일(기본 7) · 조회수 M 이상(기본 1만) · 그 채널 평소(최근 3개월 롱폼 평균, 최근 N일 제외)의 K배 이상(기본 3).
    구독자 수는 보지 않는다. 지난번에 보여 준 영상은 뺀다.
@@ -263,7 +263,15 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
                 x["channels"].append(ch_url)
             if info.get("title"):
                 x["example_titles"].append(info["title"])
-    search_terms = [(q(k), k, None, 30) for k in kws]
+    # 레퍼런스는 시리즈(예시 영상·소재 채널·검색어)로 찾는 게 먼저. 롤모델은 '이 분야로 사업이 되나'를 보는 기준이라,
+    # 롤모델 제목에서 뽑은 키워드 검색은 소재가 정해진 시리즈가 하나도 없을 때만 쓴다(회원이 직접 넣은 키워드는 늘 씀).
+    has_material = any(x.get("examples") or x.get("keywords") or x.get("channels") for x in ser)
+    added = {unicodedata.normalize("NFC", str(k)).strip() for k in s.get("kw_added", [])}
+    search_kws = [k for k in kws if k in added] if has_material else kws
+    search_mode = "series" if has_material else "role"
+    if has_material:
+        log("시리즈 소재(예시 영상·소재 채널·검색어)로 찾아요. 롤모델 키워드는 시리즈 소재가 없을 때만 써요.")
+    search_terms = [(q(k), k, None, 30) for k in search_kws]
     for x in ser:  # 시리즈 이름·검색어·예시 제목으로도 찾고, 찾은 영상은 그 시리즈로 묶는다
         d = crit_of[x["name"]]["days"]
         search_terms += [(k[:90], x["name"], x["name"], d) for k in [x["name"]] + x["keywords"] + x["example_titles"]]
@@ -402,6 +410,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     (out_dir / "refs.json").write_text(json.dumps(refs, ensure_ascii=False, indent=2), encoding="utf-8")
     result = {"date": today.isoformat(), "folder": str(out_dir), "me": {k: me[k] for k in ("name", "handle", "subs", "avatar", "video_count", "long_count")},
               "exp_count": len(me["experience"]), "keywords": kws, "auto_keywords": auto,
+              "search_mode": search_mode,
               "roles": roles, "failed_roles": failed_roles, "bench": bench, "bench_why": dict(why), "bench_checked": len(check_ids), "subs": subs, "refs": refs, "criteria": c, "formats": formats,
               "series": ser, "modes": mds}
     (HOME / "last_result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -435,6 +444,15 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
           experience_text(me), "",
           "## 이 영상에 대한 내 이야기 (회원이 직접 쓴 것. 반드시 대본에 녹일 것)", story.strip() or "(비어 있음)", ""]
     from . import rolecheck
+    fu = rolecheck.load_future(HOME)
+    if fu:  # 롤모델 점검에서 그린 '나의 미래 채널' — 기획이 이 방향에서 벗어나지 않게
+        f = fu[0]
+        t = f.get("target") or {}
+        L += ["## 내가 가려는 방향 (롤모델 점검의 '나의 미래 채널', " + str(f.get("role", "")) + " 기준)",
+              f"- 소명: {f.get('calling', '')}",
+              f"- 타깃: {' · '.join(x for x in [t.get('age'), t.get('gender'), t.get('who')] if x)}",
+              "- 타깃의 문제: " + " / ".join(map(str, (f.get("problems") or [])[:4])),
+              "- 내가 줄 가치: " + " / ".join(map(str, (f.get("value") or [])[:4])), ""]
     rm = rolecheck.money_text(rolecheck.load(HOME))
     if rm:
         L += ["## 롤모델은 영상에서 무엇으로 연결했나 (롤모델 점검 결과, 최근 영상 설명란 기준. 이 영상 끝에 내 상품을 어떻게 연결할지 참고하고, "

@@ -50,8 +50,11 @@ TOOLS = [
     {"name": "cornbot_status", "description": "콘봇 상태와 자세한 사용법(how_to_use): 버전, 회원 확인 여부, 내 채널·롤모델 설정, 마지막 분석 날짜, 레퍼런스·주간 게시글·기획안 개수.",
      "inputSchema": _o({})},
     {"name": "open_cornbot_window", "description": "회원 화면에 콘봇 창을 연다. 회원 코드 입력이나 화면 확인이 필요할 때.", "inputSchema": _o({})},
-    {"name": "update_profile", "description": "내 채널·롤모델 채널·내 시청자와 상품 설정을 바꾼다. 주소는 https://www.youtube.com/@… 형식.",
-     "inputSchema": _o({"my_channel": S, "role_models": {"type": "array", "items": S}, "audience": S})},
+    {"name": "update_profile", "description": "내 채널·롤모델 채널·내 시청자와 상품·좋아하는 일·잘하는 일·주당 시간을 바꾼다. 주소는 https://www.youtube.com/@… 형식.",
+     "inputSchema": _o({"my_channel": S, "role_models": {"type": "array", "items": S}, "audience": S,
+                        "likes": {"type": "string", "description": "좋아하는 일 (오래 해도 안 지치는 일)"},
+                        "strengths": {"type": "string", "description": "잘하는 일 (남보다 잘하거나 성과·경력이 있는 일)"},
+                        "hours": {"type": "string", "description": "일주일에 유튜브에 쓸 수 있는 시간 (예: 주 10시간)"}})},
     {"name": "list_series", "description": "회원의 시리즈(이름·한 줄 설명·찾기 방식·소재 채널·검색어)와 고를 수 있는 찾기 방식 목록.",
      "inputSchema": _o({})},
     {"name": "save_series", "description": "회원의 시리즈 목록을 통째로 저장한다(최대 6개). 바꾸기 전에 list_series로 지금 목록을 읽고, 바꾼 목록 전체를 보낸다. 다음 분석부터 적용.",
@@ -61,17 +64,19 @@ TOOLS = [
          "examples": {"type": "array", "items": S, "description": "소재로 쓰고 싶은 원본 영상 주소 1~3개(회원이 만든 영상 말고 재료가 될 영상). 콘봇이 이런 영상을 더 찾는다"},
          "channels": {"type": "array", "items": S, "description": "이 시리즈 소재가 자주 나오는 유튜브 채널 주소"},
          "keywords": {"type": "array", "items": S, "description": "검색어. 해외 소재면 영어"}}, ["name"])}}, ["series"])},
-    {"name": "check_role_models", "description": "롤모델 점검(사업성 판단 재료): 롤모델마다 구독자·최근 90일 업로드 수(주 몇 편)·평소 조회수·잘된 영상·설명란으로 본 수익 구조(내 상품/남의 상품/광고). 처음엔 몇십 초 걸려서 '점검 중'이 오면 1분 뒤 다시 부른다.",
+    {"name": "check_role_models", "description": "롤모델 점검: 롤모델마다 운영 기간·최근 4주 업로드(주 몇 편)·평소 조회수·잘된 영상·설명란으로 본 수익 구조·시청자 댓글·유잡스 정리 내용, 그리고 회원의 좋아하는 일·잘하는 일·주당 시간·경험. how_to_use대로 회원에게 대입한 '나의 미래 채널'을 그려 save_future_me로 저장한다. 처음엔 1~3분 걸려서 '점검 중'이 오면 1분 뒤 다시 부른다.",
      "inputSchema": _o({"refresh": {"type": "boolean", "description": "지난 점검을 무시하고 새로 점검"}})},
-    {"name": "start_analysis", "description": "내 채널·롤모델 기준으로 같은 분야에서 최근 터진 영상(레퍼런스)과 벤치마킹 채널을 새로 찾기 시작한다. 몇 분 걸린다.",
+    {"name": "save_future_me", "description": "롤모델 하나를 기준으로 그린 '나의 미래 채널'을 콘봇 '롤모델 점검' 화면에 저장한다(같은 롤모델이면 바꿔 끼움). 형식은 check_role_models의 how_to_use를 따른다.",
+     "inputSchema": _o({"report": {"type": "object", "description": "role(기준 롤모델 이름), me_channel{name,handle,tagline,subs_goal,when,basis,videos[3]}, target{age,gender,who,basis}, problems[], value[], money[{step,how}], day[], calling, roadmap[{period,do,metric}], questions[], basis(숫자 근거 한 줄)"}}, ["report"])},
+    {"name": "start_analysis", "description": "내 시리즈(예시 영상·소재 채널·검색어) 기준으로 최근 평소보다 터진 영상(레퍼런스)과 소재 채널을 새로 찾기 시작한다. 시리즈 소재가 없으면 롤모델 제목 키워드로 찾는다. 몇 분 걸린다.",
      "inputSchema": _o({})},
     {"name": "analysis_status", "description": "start_analysis 진행 상황. 끝나면 레퍼런스 개수를 알려 준다.", "inputSchema": _o({})},
     {"name": "list_references", "description": "마지막 분석의 레퍼런스 영상 목록(R1, R2…). 평소 대비 배수가 높은 순.",
      "inputSchema": _o({"format": {"type": "string", "description": "시리즈 이름으로 거르기(선택)"}, "limit": {"type": "integer"}})},
-    {"name": "list_benchmark_channels", "description": "분석에서 찾은 벤치마킹 채널과 검색 키워드.", "inputSchema": _o({})},
+    {"name": "list_benchmark_channels", "description": "레퍼런스 찾는 범위: 분석에서 찾은 소재 채널과 검색어(search_mode: series=시리즈 소재로 찾음, role=롤모델 키워드로 찾음).", "inputSchema": _o({})},
     {"name": "change_keywords", "description": "레퍼런스 검색 키워드를 더하거나 뺀다. 다음 분석부터 적용.",
      "inputSchema": _o({"add": {"type": "array", "items": S}, "remove": {"type": "array", "items": S}})},
-    {"name": "add_benchmark_channel", "description": "벤치마킹 채널을 직접 추가한다(채널 주소).", "inputSchema": _o({"url": S}, ["url"])},
+    {"name": "add_benchmark_channel", "description": "소재 채널(구독 리스트)을 직접 추가한다(채널 주소).", "inputSchema": _o({"url": S}, ["url"])},
     {"name": "list_weekly_videos", "description": "이번 주 학원월드 '급상승 영상' 목록(W1, W2…)과 대표가 쓴 분석. 모든 회원에게 같은 목록.", "inputSchema": _o({})},
     {"name": "get_planning_material", "description": "영상 1편의 기획 자료(기획안 작성 지시문 + 내 채널·경험 + 원본 자막·댓글 + 게시글 분석). video는 'R3', 'W2' 또는 유튜브 주소.",
      "inputSchema": _o({"video": S, "my_story": {"type": "string", "description": "이 주제에 대한 회원 본인의 이야기"}}, ["video"])},
@@ -225,14 +230,46 @@ class Server:
             urls = [u for u in self._settings().get("role_models", []) if str(u).strip()]
             if not urls:
                 raise Need("롤모델 채널이 없어요. 회원에게 '닮고 싶은 30만 이상 채널'을 1~3개 물어보고 update_profile(role_models=…)로 넣으세요.")
-            self._rc.start(urls, HOME)
+            self._rc.start(urls, HOME, self._settings())
             return {"status": "점검 시작", "next": "1분쯤 뒤 check_role_models를 다시 부르세요."}
         try:
             from . import gate
             coach = gate.text("role_coach", self._settings()) or ROLE_COACH_SHORT
         except Exception:  # noqa: BLE001
             coach = ROLE_COACH_SHORT
-        return {**res, "how_to_use": coach}
+        s = self._settings()
+        member = {"likes": s.get("likes") or "(비어 있음 — 회원에게 물어보고 update_profile로 넣기)",
+                  "strengths": s.get("strengths") or "(비어 있음 — 회원에게 물어보고 update_profile로 넣기)",
+                  "hours_per_week": s.get("hours") or "(비어 있음)", "my_channel": s.get("my_channel") or "(아직 없음)",
+                  "audience_and_product": s.get("audience") or "", "experience": (s.get("intro") or "")[:1500]}
+        me = self._me()
+        if me:
+            member["my_channel_now"] = {"name": me.get("name"), "subs": me.get("subs"), "long_videos": me.get("long_count"),
+                                        "experience_notes": [x.get("text", "")[:200] for x in (me.get("experience") or [])[:12]]}
+        saved = [x.get("role") for x in rolecheck.load_future(HOME)]
+        return {**res, "member": member, "saved_futures": saved, "how_to_use": coach}
+
+    def _me(self) -> dict:
+        from .engine import HOME
+        try:
+            return json.loads((HOME / "me.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def t_save_future_me(self, a):
+        from . import rolecheck
+        from .engine import HOME
+        r = a.get("report")
+        if isinstance(r, str):
+            try:
+                r = json.loads(r)
+            except ValueError:
+                raise Need("report는 JSON 객체로 보내 주세요.")
+        try:
+            saved = rolecheck.save_future(r, HOME)
+        except ValueError as e:
+            raise Need(str(e))
+        return {"saved": saved["role"], "note": "콘봇 창 '롤모델 점검' 화면의 '나의 미래 채널'에서 볼 수 있어요."}
 
     def t_list_series(self, a):
         m = SR.modes()
@@ -282,8 +319,9 @@ class Server:
             s["my_channel"] = a["my_channel"].strip()
         if a.get("role_models") is not None:
             s["role_models"] = [x.strip() for x in a["role_models"] if str(x).strip()]
-        if a.get("audience") is not None:
-            s["audience"] = a["audience"].strip()
+        for k in ("audience", "likes", "strengths", "hours"):
+            if a.get(k) is not None:
+                s[k] = str(a[k]).strip()[:1000]
         R.save_settings(s)
         return {"saved": True, "my_channel": s.get("my_channel"), "role_models": s.get("role_models")}
 
@@ -340,7 +378,7 @@ class Server:
         last = self._last()
         bench = [{k: b.get(k) for k in ("name", "url", "subs", "avg", "keywords") if b.get(k) is not None}
                  for b in last.get("bench") or []]
-        return {"analysis_date": last.get("date"), "keywords": last.get("keywords"), "channels": bench[:30]}
+        return {"analysis_date": last.get("date"), "search_mode": last.get("search_mode", "role"), "keywords": last.get("keywords"), "channels": bench[:30]}
 
     def t_change_keywords(self, a):
         from . import run as R

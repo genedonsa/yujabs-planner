@@ -1,8 +1,12 @@
-"""롤모델 점검: 이 분야로 사업이 되는지 판단할 재료.
+"""롤모델 점검: 이 분야로 사업이 되는지, 롤모델이 간 길을 나에게 대입해 볼 재료.
 
-롤모델(구독자 30만 이상 '닮고 싶은 채널')의 업로드 속도·평소 조회수·잘된 영상, 그리고 최근 영상 설명란 링크로 본
-수익 구조(내 상품: 강의·컨설팅·전자책·멤버십 / 남의 상품: 제휴 링크·공구 / 광고·협찬)를 숫자로 보여 준다.
-판단(이 분야를 할지)은 회원이 하고, 콘봇은 재료만 준다. 결과는 '유잡스 기획/role_check.json'에 남긴다.
+롤모델(구독자 30만 이상 '닮고 싶은 채널')마다
+- 운영 기간(첫 영상)·지금 업로드 속도(최근 4주 롱폼)·평소 조회수·잘된 영상
+- 최근 영상 설명란 링크로 본 수익 구조(내 상품: 강의·컨설팅·전자책·멤버십 / 남의 상품: 제휴 링크·공구 / 광고·협찬)
+- 잘된 영상의 상위 댓글(시청자가 누구고 무엇을 얻었나 추정 재료)
+- 유잡스가 정리해 둔 롤모델이면 그 내용(시청자·시청자의 문제·주는 가치·운영자의 일과·필요한 성격 등, 문지기에서 받음)
+을 모은다. 이 재료로 Claude가 '나의 미래 채널'(회원의 좋아하는 일·잘하는 일·경험을 대입)을 그려 save_future로 남긴다.
+판단(이 분야를 할지)은 회원이 하고, 콘봇은 재료만 준다. 결과는 '유잡스 기획/role_check.json', 'future_me.json'.
 """
 from __future__ import annotations
 
@@ -26,6 +30,7 @@ KINDS = [
     ("광고·협찬", "ad", r"유료 ?광고|협찬|광고 ?포함|sponsored|sponsor|paid promotion|제작 ?지원|비즈니스 ?문의|business inquir"),
 ]
 _RX = [(name, kind, re.compile(rx, re.I)) for name, kind, rx in KINDS]
+DEEP_LIMIT = 600  # 운영 기간을 볼 때 읽는 최대 영상 수 (그보다 많으면 '600편 넘게')
 
 
 def money_kinds(text: str) -> list[str]:
@@ -37,8 +42,9 @@ def kind_of(name: str) -> str:
     return next(k for n, k, _ in _RX if n == name)
 
 
-def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, today: date | None = None) -> dict:
-    """롤모델마다: 구독자·최근 90일 롱폼 수(주 몇 편)·평소 조회수·잘된 영상·설명란 수익 구조."""
+def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, today: date | None = None,
+          s: dict | None = None, deep: bool = True) -> dict:
+    """롤모델마다: 구독자·운영 기간·최근 4주 롱폼(주 몇 편)·평소 조회수·잘된 영상·설명란 수익 구조·댓글·유잡스 정리."""
     from . import collect
     from .engine import baseline
     today = today or date.today()
@@ -54,6 +60,9 @@ def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, 
         recent = [v for v in longs if (today - v.upload_date).days <= 90]
         base = baseline(vids, today, 7)
         good = sorted((v for v in recent if base and v.views >= base * 2), key=lambda v: -v.views / base)[:3]
+        # 업로드 속도: 목록의 날짜는 'N주 전·N개월 전'을 날짜로 바꾼 근사치라 '3개월 전'이 90일 안에 섞인다.
+        # 주 단위로 표시되는 최근 4주(28일)만 세면 실제와 거의 같다.
+        recent4 = [v for v in longs if (today - v.upload_date).days <= 28]
         counts: Counter = Counter()
         checked = 0
         for v in longs[:n_desc]:
@@ -68,14 +77,47 @@ def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, 
         money = [{"kind": k, "type": kind_of(k), "videos": counts.get(k, 0), "in_channel_about": k in chan_kinds}
                  for k in [n for n, _, _ in KINDS] if counts.get(k) or k in chan_kinds]
         first = min((v.upload_date for v in longs), default=None)
+        total_seen, capped = len(longs), False
+        if deep:  # 첫 영상(운영 기간)을 알려고 목록을 더 길게 읽는다 (제목 번역 없이 날짜만)
+            log(f"  운영 기간 확인 중: {ch.get('name') or url}")
+            try:
+                _, allv = collect.channel_videos(url, DEEP_LIMIT, original_titles=False)
+                al = [v for v in allv if v.upload_date]
+                if al:
+                    first = min(v.upload_date for v in al)
+                    total_seen, capped = len(allv), len(allv) >= DEEP_LIMIT
+            except Exception:  # noqa: BLE001 — 못 읽으면 최근 목록 기준
+                pass
+        comments = []
+        for v in (good or sorted(recent, key=lambda v: -(v.views or 0)))[:2]:
+            log(f"  시청자 반응 읽는 중: {v.title[:30]}")
+            try:
+                d = collect.video_detail(v.url, 15)
+            except Exception:  # noqa: BLE001
+                continue
+            comments += [{"video": v.title, "text": c["text"][:200], "likes": c["likes"]}
+                         for c in d.get("comments", []) if not c.get("by_uploader")][:10]
+        top_titles = [v.title for v in sorted(recent or longs, key=lambda v: -(v.views or 0))[:10]]
         out.append({
             "url": url, "name": ch.get("name"), "handle": ch.get("handle"), "avatar": ch.get("avatar"), "subs": ch.get("subs"),
-            "uploads_90d": len(recent), "per_week": round(len(recent) / 13, 1), "avg_views": int(base),
+            "uploads_90d": len(recent), "uploads_4w": len(recent4), "per_week": round(len(recent4) / 4, 1),
+            "avg_views": int(base), "first_upload": first.isoformat() if first else None,
+            "years": round((today - first).days / 365, 1) if first else None,
+            "videos_seen": total_seen, "videos_capped": capped,
+            "top_titles": top_titles, "comments": comments[:20],
             "good": [{"title": v.title, "views": v.views, "ratio": round(v.views / base, 1) if base else None,
                       "url": v.url, "age": (today - v.upload_date).days} for v in good],
             "money": money, "desc_checked": checked,
-            "oldest_seen": first.isoformat() if first else None,
         })
+    if s is not None:  # 유잡스가 정리해 둔 롤모델이면 그 내용(문지기에서, 회원 확인 뒤)
+        from . import gate
+        rows = gate.role_rows([r.get("handle") or r.get("url") for r in out if not r.get("error")], s)
+        by = {gate.norm_handle(x.get("handle")): x for x in rows}
+        for r in out:
+            if not r.get("error"):
+                x = by.get(gate.norm_handle(r.get("handle"))) or by.get(gate.norm_handle(r.get("url")))
+                if x:
+                    r["yujabs"] = {k: val for k, val in x.items() if k != "handle"}
     others = [r for r in out if any(m["type"] == "other" for m in r.get("money", []))]
     return {"date": today.isoformat(), "roles": out,
             "summary": {"checked": len([r for r in out if not r.get("error")]),
@@ -111,7 +153,7 @@ class Job:
     def __init__(self):
         self.state = {"running": False, "log": [], "error": None}
 
-    def start(self, urls: list[str], home: Path) -> bool:
+    def start(self, urls: list[str], home: Path, s: dict | None = None) -> bool:
         import threading
         if self.state["running"]:
             return False
@@ -119,7 +161,7 @@ class Job:
 
         def work():
             try:
-                save(check(urls, log=self.state["log"].append), home)
+                save(check(urls, log=self.state["log"].append, s=s), home)
             except Exception as e:  # noqa: BLE001
                 self.state["error"] = str(e)[:200]
             finally:
@@ -129,3 +171,28 @@ class Job:
 
     def status(self, home: Path) -> dict:
         return {**self.state, "log": self.state["log"][-3:], "result": None if self.state["running"] else load(home)}
+
+
+# ---------- 나의 미래 채널 (Claude가 점검 재료 + 회원 정보로 그려서 남김) ----------
+FUTURE_KEYS = ("role", "me_channel", "target", "problems", "value", "money", "day", "calling", "roadmap", "questions", "basis")
+
+
+def save_future(report: dict, home: Path, today: date | None = None) -> dict:
+    """롤모델 하나당 하나. 같은 롤모델로 다시 그리면 바꿔 끼운다. 최대 5개."""
+    if not isinstance(report, dict) or not str(report.get("role") or "").strip():
+        raise ValueError("report.role(어느 롤모델 기준인지)이 필요해요.")
+    r = {k: report[k] for k in FUTURE_KEYS if k in report}
+    r["date"] = (today or date.today()).isoformat()
+    cur = [x for x in load_future(home) if x.get("role") != r["role"]]
+    cur = [r] + cur
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "future_me.json").write_text(json.dumps(cur[:5], ensure_ascii=False, indent=1), encoding="utf-8")
+    return r
+
+
+def load_future(home: Path) -> list[dict]:
+    try:
+        d = json.loads((home / "future_me.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
