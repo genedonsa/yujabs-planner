@@ -51,7 +51,7 @@ await step('analysis', async () => {
 });
 await step('refs', async () => {
   await p.click('.nav[data-nav="refs"]'); await p.waitForTimeout(3000); await shot('05_refs');
-  rep.refCount = await p.textContent('#refN'); rep.refs = await p.$$eval('.card', e => e.map(x => x.innerText.replace(/\n/g, ' | ')));
+  rep.refCount = await p.textContent('#refN'); rep.cards = await p.locator('.card').count();  // 개수만: 카드 글(급상승 영상·대표 분석)은 회원 전용이라 공개 기록에 남기지 않는다
 });
 await step('plan', async () => {
   if (!(await p.$('.card'))) { rep.errors.push('레퍼런스 0편이라 기획하기를 못 눌렀어요'); return; }
