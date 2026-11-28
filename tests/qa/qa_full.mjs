@@ -162,6 +162,7 @@ SCR = '레퍼런스';
 await shot('refs');
 const groups = await p.$$eval('#fmts .fmt h2', e => e.map(x => x.textContent));
 rec('레퍼런스 묶음', '분석 뒤', '급상승 영상 + 내 시리즈 묶음', groups.includes('급상승 영상') && groups.includes('해외 사례'), groups.join(', '));
+rec('롤모델 영상 묶음', '분석 뒤', "롤모델이 잘된 영상은 '시리즈 미정'이 아니라 '롤모델 채널' 묶음", groups.includes('롤모델 채널') && !(await p.$$eval('#fmts .fmt', e => e.filter(x => x.querySelector('h2').textContent === '시리즈 미정' && /큰롤모델/.test(x.textContent)).length)), groups.join(', '));
 rec('찾는 기준 표시', '화면 위', "'평소의 3배' 통일 기준이 보인다", /3배/.test(await txt('#refCrit')), await txt('#refCrit'));
 rec('편 수', '화면 위', '전체 편 수가 카드 수와 같다', parseInt(await txt('#refN')) === await p.locator('.card').count(), await txt('#refN'));
 for (const t of await p.$$eval('#ftabs .pill', e => e.map(x => x.textContent))) {
