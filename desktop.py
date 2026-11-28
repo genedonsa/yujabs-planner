@@ -62,23 +62,25 @@ class Api:
                 last = json.loads(f.read_text(encoding="utf-8"))
             except ValueError:
                 last = None
-        safe = {k: v for k, v in s.items() if k not in ("password", "password_fp")}
-        return {"code_ok": ok, "access_error": access_error, "had_password": bool(s.get("password_fp") or s.get("password")),
+        safe = {k: v for k, v in s.items() if k not in ("password", "password_fp", "member_code")}
+        return {"code_ok": ok, "access_error": access_error, "had_password": bool(s.get("password_fp") or s.get("password") or s.get("member_code")),
+                "legacy_password": bool(s.get("password_fp") and not s.get("member_code")),
                 "settings": safe, "criteria": dict(E.DEFAULT_CRITERIA),
                 "series": SR.load(s), "modes": SR.cached(),
                 "last": last, "version": VERSION, "home": str(E.HOME), "month": f"{datetime.now().year}년 {datetime.now().month}월"}
 
     def check_code(self, password: str) -> dict:
+        """회원 코드(또는 전환 기간의 이번 달 암호) 확인 → 맞으면 저장."""
         try:
-            ok = access.check(password)
+            r = access.enter(password)
         except access.AccessError as e:
             return {"ok": False, "error": str(e)}
-        if ok:
+        if r["ok"]:
             s = R.load_settings()
-            s["password_fp"] = access.fingerprint(password)
+            s.update(r["save"])
             s.pop("password", None)
             R.save_settings(s)
-        return {"ok": ok, "error": "" if ok else "암호가 맞지 않아요. 이번 달 암호인지 확인해 주세요."}
+        return {"ok": r["ok"], "error": r["error"], "name": r.get("name", "")}
 
     def save_settings(self, data: dict) -> bool:
         s = R.load_settings()
@@ -90,7 +92,7 @@ class Api:
             have = {x["name"]: x for x in SR.load(s)}
             data["series"] = SR.normalize([have.get(f, {"name": f}) for f in data["formats"]], set(SR.cached()))
             data["formats"] = [x["name"] for x in data["series"]]
-        s.update({k: v for k, v in data.items() if k not in ("password", "password_fp")})
+        s.update({k: v for k, v in data.items() if k not in ("password", "password_fp", "member_code")})
         R.save_settings(s)
         return True
 
@@ -399,8 +401,12 @@ def selftest(out: str) -> None:
     except Exception as e:
         rep["certifi"] = f"ERR {e}"
     try:
-        rep["fingerprints"] = len(access.current_fingerprints())
-        rep["sheet_ok"] = rep["fingerprints"] > 0  # 암호 원문은 코드에 두지 않는다(공개 저장소)
+        from planner import gate
+        try:  # 문지기에 닿는지만 본다: 없는 코드를 보내 '맞지 않아요' 답이 오면 정상
+            gate._get({"a": "login", "code": "YJ-SELF-TEST"})
+            rep["sheet_ok"] = False
+        except gate.Denied:
+            rep["sheet_ok"] = True
     except Exception as e:
         rep["access_error"] = f"{type(e).__name__}: {e}"
     try:
