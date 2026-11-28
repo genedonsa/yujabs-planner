@@ -27,7 +27,7 @@ class FakeYDL:
     def __exit__(self, *a):
         return False
 
-    def extract_info(self, url, download=False):
+    def extract_info(self, url, download=False, **kw):
         FakeYDL.calls.append(self.opts.get("extractor_args", {}).get("youtube", {}).get("player_client"))
         if FakeYDL.page_fail > 0:
             FakeYDL.page_fail -= 1
@@ -75,7 +75,7 @@ def test_page_blocked_retries_other_client(monkeypatch):
 def test_other_errors_not_retried(monkeypatch):
     _setup(monkeypatch, 0, 0)
 
-    def boom(self, url, download=False):
+    def boom(self, url, download=False, **kw):
         raise RuntimeError("Video unavailable")
     monkeypatch.setattr(FakeYDL, "extract_info", boom)
     try:
