@@ -10,6 +10,10 @@ from planner import access, net  # noqa: E402
 net.use_system_certificates()
 access.check = lambda pw, expected=None: True
 access.check_saved = lambda s: True
+# 회원 전용 자료(급상승 영상·지시문)는 문지기에서 받는다: 깃허브 비밀값 CORNBOT_CODE(점검용 회원 코드)
+from planner import gate  # noqa: E402
+if os.environ.get("CORNBOT_CODE"):
+    gate.creds = lambda s: {"code": os.environ["CORNBOT_CODE"]}
 import desktop  # noqa: E402
 API = desktop.Api()
 # 기획 자료(학원월드 분석·지시문 포함)는 회원 전용이라 공개되는 결과 폴더(e2e_out)에 절대 두지 않는다

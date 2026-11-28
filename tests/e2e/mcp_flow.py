@@ -35,6 +35,11 @@ if not rep["stdio_probe"].startswith("ok"):
     rep["errors"].append("stdio: " + rep["stdio_probe"])
 
 access.check_saved = lambda s: True
+import os  # noqa: E402
+# 회원 전용 자료(급상승 영상·지시문)는 문지기에서 받는다: 깃허브 비밀값 CORNBOT_CODE(점검용 회원 코드)
+from planner import gate  # noqa: E402
+if os.environ.get("CORNBOT_CODE"):
+    gate.creds = lambda s: {"code": os.environ["CORNBOT_CODE"]}
 srv = mcp_server.Server()
 
 
