@@ -223,7 +223,8 @@ class Api:
         if c and time.time() - c[0] < 600:
             return c[1]
         d = weekly.fetch_feed(E.HOME)
-        self._weekly_cache = (time.time(), d)
+        if not d.get("offline") and d.get("items"):  # 못 받은 결과는 기억하지 않는다(코드 넣은 직후 바로 다시 받게)
+            self._weekly_cache = (time.time(), d)
         return d
 
     def role_check_start(self) -> dict:
