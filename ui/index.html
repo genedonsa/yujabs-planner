@@ -366,7 +366,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const fmtN=n=>n==null?"-":n>=1e8?(n/1e8).toFixed(1).replace(/\.0$/,"")+"억":n>=1e4?(n/1e4).toFixed(1).replace(/\.0$/,"")+"만":n>=1e3?(n/1e3).toFixed(1).replace(/\.0$/,"")+"천":String(n);
 function toast(t){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").hidden=true,2600);}
 function show(id){document.querySelectorAll(".screen").forEach(s=>s.hidden=s.id!=="s-"+id);
-  document.querySelectorAll(".nav").forEach(n=>n.setAttribute("aria-current",n.dataset.nav===id));window.scrollTo(0,0);}
+  document.querySelectorAll(".nav").forEach(n=>n.setAttribute("aria-current",(n.dataset.nav==="plans"?"plan":n.dataset.nav)===id));window.scrollTo(0,0);}
 function navOn(on){document.querySelectorAll(".nav").forEach(n=>n.hidden=!on);$("monthBadge").hidden=!on;}
 document.addEventListener("click",e=>{if(e.target.closest("[data-start]")){fillSetup();show("setup");return;}const b=e.target.closest("[data-nav]");if(!b)return;const t=b.dataset.nav;
   if(t==="refs")loadWeekly().then(renderRefs); if(t==="role")renderRole(); if(t==="plans")openPlans(); if(t==="settings")renderSettings(); if(t==="video")openVideo(); show(t==="plans"?"plan":t);});
