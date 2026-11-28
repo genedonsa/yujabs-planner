@@ -43,7 +43,7 @@ def kind_of(name: str) -> str:
 
 
 def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, today: date | None = None,
-          s: dict | None = None, deep: bool = True) -> dict:
+          s: dict | None = None, deep: bool = True, prev: dict | None = None) -> dict:
     """롤모델마다: 구독자·운영 기간·최근 4주 롱폼(주 몇 편)·평소 조회수·잘된 영상·설명란 수익 구조·댓글·유잡스 정리."""
     from . import collect
     from .engine import baseline
@@ -78,7 +78,17 @@ def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, 
                  for k in [n for n, _, _ in KINDS] if counts.get(k) or k in chan_kinds]
         first = min((v.upload_date for v in longs), default=None)
         total_seen, capped = len(longs), False
-        if deep:  # 첫 영상(운영 기간)을 알려고 목록을 더 길게 읽는다 (제목 번역 없이 날짜만)
+        was = next((r for r in (prev or {}).get("roles") or [] if r.get("url") == url and r.get("first_upload")), None)
+        do_deep = deep
+        if do_deep and was:  # 첫 영상 날짜는 바뀌지 않으니 지난 점검 것을 쓴다(긴 목록을 매번 다시 읽지 않기)
+            try:
+                first = min(first, date.fromisoformat(was["first_upload"])) if first else date.fromisoformat(was["first_upload"])
+                total_seen = max(int(was.get("videos_seen") or 0), len(longs))
+                capped = bool(was.get("videos_capped"))
+                do_deep = False
+            except ValueError:
+                pass
+        if do_deep:  # 첫 영상(운영 기간)을 알려고 목록을 더 길게 읽는다 (제목 번역 없이 날짜만)
             log(f"  운영 기간 확인 중: {ch.get('name') or url}")
             try:
                 _, allv = collect.channel_videos(url, DEEP_LIMIT, original_titles=False)
@@ -170,7 +180,7 @@ class Job:
 
         def work():
             try:
-                save(check(urls, log=self.state["log"].append, s=s), home)
+                save(check(urls, log=self.state["log"].append, s=s, prev=load(home)), home)
             except Exception as e:  # noqa: BLE001
                 self.state["error"] = str(e)[:200]
             finally:

@@ -67,37 +67,62 @@ def _self_sentences(text: str, cap: int) -> list[str]:
     return out[:cap]
 
 
+def _yt_id(url: str) -> str:
+    m = re.search(r"(?:youtu\.be/|[?&]v=|/shorts/|/live/)([A-Za-z0-9_-]{11})", url or "")
+    return m.group(1) if m else ""
+
+
 def learn_me(s: dict, log: Callable[[str], None], max_videos: int = 12) -> dict:
+    """내 영상 대본·내가 넣은 링크에서 '내 경험' 문장을 익힌다.
+    한 번 읽은 영상·링크는 me.json에 기억해 두고 다시 읽지 않는다(분석할 때마다 수십 번씩 유튜브를 읽어 막히는 것 방지)."""
     me_ch, vids = collect.channel_videos(s["my_channel"], 60)
     longs = [v for v in vids if not v.is_short]
     top = sorted(longs, key=lambda v: v.views, reverse=True)[:6]
+    try:
+        old = json.loads((HOME / "me.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    learned: dict = dict(old.get("learned") or {})  # 영상 ID 또는 링크 → 익힌 문장들
     exp: list[dict] = []
     intro = (s.get("intro") or "").strip()
     if intro:
         exp.append({"src": "내가 쓴 소개", "text": intro})
+
+    def from_video(vid: str, title: str, src: str, cap: int):
+        if vid not in learned:
+            log(f"내 영상 대본 읽는 중: {title[:30]}")
+            try:
+                d = collect.video_transcript(f"https://www.youtube.com/watch?v={vid}")
+            except Exception as e:  # noqa: BLE001
+                log("  건너뜀 (" + _friendly(e) + ")")
+                return
+            text = " ".join(x["text"] for x in d.get("transcript") or [])
+            if not text:  # 자막을 못 받았으면 기억하지 않고 다음 분석 때 다시 시도
+                return
+            learned[vid] = _self_sentences(text, cap)
+        exp.extend({"src": src, "text": x} for x in learned[vid])
+
     for v in longs[:max_videos]:
-        log(f"내 영상 대본 읽는 중: {v.title[:30]}")
-        try:
-            d = collect.video_transcript(v.url)
-        except Exception as e:
-            log("  건너뜀 (" + _friendly(e) + ")")
-            continue
-        text = " ".join(x["text"] for x in d.get("transcript") or [])
-        for sent in _self_sentences(text, 12):
-            exp.append({"src": f"내 영상 · {v.title[:40]}", "text": sent})
+        from_video(v.id, v.title, f"내 영상 · {v.title[:40]}", 12)
     for url in [u for u in s.get("links", []) if u.strip()]:
-        log(f"링크 읽는 중: {url[:50]}")
-        try:
-            t = _page_text(url)
-            picked = _self_sentences(t, 15) or ([t[:600]] if t else [])
-            exp += [{"src": url, "text": x} for x in picked]
-        except Exception as e:
-            log(f"  못 읽었어요 ({str(e)[:60]})")
+        vid = _yt_id(url)
+        if vid:  # 유튜브 영상 링크는 페이지가 아니라 대본에서 익힌다
+            from_video(vid, url, url, 15)
+            continue
+        if url not in learned:
+            log(f"링크 읽는 중: {url[:50]}")
+            try:
+                t = _page_text(url)
+                learned[url] = _self_sentences(t, 15) or ([t[:600]] if t else [])
+            except Exception as e:  # noqa: BLE001
+                log(f"  못 읽었어요 ({str(e)[:60]})")
+                continue
+        exp += [{"src": url, "text": x} for x in learned[url]]
     me = {"name": me_ch.get("name"), "url": s["my_channel"], "handle": me_ch.get("handle"),
           "subs": me_ch.get("subs"), "avatar": me_ch.get("avatar"), "video_count": len(vids),
           "long_count": len(longs), "titles": [v.title for v in vids],
           "top": [{"id": v.id, "title": v.title, "views": v.views} for v in top],
-          "experience": exp}
+          "experience": exp, "learned": learned}
     HOME.mkdir(parents=True, exist_ok=True)
     (HOME / "me.json").write_text(json.dumps(me, ensure_ascii=False, indent=2), encoding="utf-8")
     return me
