@@ -112,3 +112,56 @@ def test_parse_modes_guards():
     assert m["hidden"]["days"] == 180 and m["hidden"]["ratio"] == 1.5  # 배수 조건은 최소 1.5배로 지킴
     assert m["weekly"]["min_views"] == 10000 and "" not in m
     assert SR.parse_modes("id,title\nabc,영상\n") == {}  # 다른 탭이 오면 무시
+
+
+def test_series_examples(tmp_path, monkeypatch):
+    """예시 영상: 그 채널을 소재 채널로, 원래 제목으로 검색. 예시 자체는 레퍼런스에서 빼고,
+    검색으로 찾은 해외 채널 영상은 롤모델과 주제가 달라도 그 시리즈 레퍼런스로 넣는다."""
+    from planner import series as SR
+    monkeypatch.setattr(E, "HOME", tmp_path)
+    monkeypatch.setattr(E, "_today", lambda: TODAY)
+    monkeypatch.setattr(access, "check_saved", lambda s: True)
+    monkeypatch.setattr(SR, "modes", lambda home=None, refresh=False: dict(SR.DEFAULT_MODES))
+    ex = _vids("UCex", "예시채널", ["Daily vlog"] * 8, 4000)
+    ex.insert(0, Video("EXAMPLE0001", "Failed Small Channel Got 650K Views", "UCex", "예시채널", 15000, TODAY - timedelta(days=10), 900))
+    other = _vids("UCfor", "해외채널", ["Farm equipment news"] * 8, 3000)
+    hit = Video("FOREIGNHIT1", "Small channel no editing 1M views", "UCfor", "해외채널", 9000, TODAY - timedelta(days=12), 800)
+    other.insert(0, hit)
+    chans = dict(CH, UCex=({"id": "UCex", "name": "예시채널", "subs": 30_000}, ex), UCfor=({"id": "UCfor", "name": "해외채널", "subs": 30_000}, other))
+
+    def channel_videos(url, limit=60, original_titles=True):
+        key = "me" if url.endswith("@me") else "role" if url.endswith("@role") else url.rsplit("/", 1)[-1]
+        ch, v = chans[key]
+        return dict(ch), list(v)
+    searched = []
+    monkeypatch.setattr(collect, "channel_videos", channel_videos)
+    monkeypatch.setattr(collect, "video_info", lambda url, original=False: {"id": "EXAMPLE0001", "title": "Failed Small Channel Got 650K Views",
+                                                                            "channel_id": "UCex", "views": 15000})
+    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30: (searched.append((q, days)) or ([hit] if "650K" in q else [])))
+    monkeypatch.setattr(collect, "video_transcript", lambda url: {"transcript": []})
+    s = {"my_channel": "https://www.youtube.com/@me", "role_models": ["https://www.youtube.com/@role"],
+         "series": [{"name": "해외 성공 사례", "mode": "hidden", "examples": ["https://youtu.be/EXAMPLE0001"]}]}
+    r = E.analyze(s, log=lambda m: None)
+    ids = {x["id"]: x for x in r["refs"]}
+    assert "EXAMPLE0001" not in ids                              # 예시 자체는 빼요
+    assert ids["FOREIGNHIT1"]["format"] == "해외 성공 사례"       # 예시 제목 검색으로 찾은 해외 영상
+    assert ("Failed Small Channel Got 650K Views", 30) in searched  # 원래 제목으로, 시리즈 방식 기간(30일)
+
+
+def test_role_check(tmp_path, monkeypatch):
+    from planner import rolecheck
+    assert rolecheck.money_kinds("▶ 클래스101 강의 바로가기\n이 영상은 쿠팡 파트너스 활동의 일환으로 일정액의 수수료를") == ["강의·클래스", "제휴 링크(남의 상품)"]
+    assert rolecheck.money_kinds("유료 광고 포함 · 1:1 컨설팅 신청 https://calendly.com/x") == ["컨설팅·코칭", "광고·협찬"]
+    vids = _vids("UCbig", "큰채널", YT, 50_000)
+    vids.insert(0, Video("BIGHIT00001", "유튜브 수익화 대박", "UCbig", "큰채널", 300_000, TODAY - timedelta(days=5), 900))
+    monkeypatch.setattr(collect, "channel_videos", lambda url, limit=60, original_titles=True: ({"id": "UCbig", "name": "큰채널", "subs": 400_000, "desc": "비즈니스 문의 a@b.com"}, list(vids)))
+    descs = iter(["클래스101 강의", "쿠팡 파트너스 활동의 일환으로 수수료", "강의 수강 신청", "", "", ""] * 2)
+    monkeypatch.setattr(collect, "video_info", lambda url, original=False: {"description": next(descs)})
+    r = rolecheck.check(["https://www.youtube.com/@big"], log=lambda m: None, today=TODAY)
+    role = r["roles"][0]
+    m = {x["kind"]: x for x in role["money"]}
+    assert m["강의·클래스"]["videos"] == 2 and m["제휴 링크(남의 상품)"]["type"] == "other" and m["광고·협찬"]["in_channel_about"]
+    assert role["good"][0]["title"] == "유튜브 수익화 대박" and role["per_week"] > 0
+    assert r["summary"]["sell_others"] == ["큰채널"]
+    rolecheck.save(r, tmp_path)
+    assert "강의·클래스(2/6편)" in rolecheck.money_text(rolecheck.load(tmp_path))

@@ -249,3 +249,13 @@ def test_series_tools(srv, monkeypatch):
     s = R.load_settings()
     assert s["formats"] == ["해외 성공 사례", "이상한 방식"] and s["series"][1]["mode"] == "weekly"
     assert _call(srv, "save_series", series=[])[0]
+
+
+def test_check_role_models_tool(srv, tmp_path):
+    from datetime import date
+    err, t = _call(srv, "check_role_models")
+    assert err and "롤모델" in t  # 롤모델이 없으면 물어보라고 안내
+    (tmp_path / "role_check.json").write_text(json.dumps({"date": date.today().isoformat(), "roles": [{"name": "큰채널", "money": []}],
+                                                          "summary": {"sell_others": []}}), encoding="utf-8")
+    err, t = _call(srv, "check_role_models")
+    assert not err and "how_to_use" in t and "남의 상품" in t
