@@ -26,6 +26,7 @@ await step('setup', async () => {
   if (PER === 'self') { P.models = [P.me]; }  // 롤모델 칸에도 내 채널을 넣어 본다
   rep.persona = PER;
   await p.fill('#myCh', P.me);
+  await p.fill('#likes', '새 도구 써 보고 정리하기'); await p.fill('#strengths', '회사 다니며 유튜브 6개월 운영'); await p.fill('#hours', '주 10시간');
   const models = P.models;
   for (let i = 0; i < models.length; i++) { let ins = await p.$$('#models input'); if (!ins[i]) { await p.click('#addModel'); ins = await p.$$('#models input'); } await ins[i].fill(models[i]); }
   await p.fill('#intro', P.intro);
@@ -43,10 +44,11 @@ await step('setup', async () => {
   await p.click('#runBtn'); await p.waitForTimeout(4000); await shot('03_progress');
 });
 await step('analysis', async () => {
-  for (let i = 0; i < 1200; i++) { await p.waitForTimeout(1000); if (await p.isVisible('#s-bench') || await p.isVisible('#perr')) break; if (i % 60 === 0) await shot('03_progress_' + i); }
+  for (let i = 0; i < 1200; i++) { await p.waitForTimeout(1000); if (await p.isVisible('#s-refs') || await p.isVisible('#perr')) break; if (i % 60 === 0) await shot('03_progress_' + i); }
   rep.analysisSeconds = T();
   if (await p.isVisible('#perr')) { rep.errors.push('분석 실패: ' + await p.textContent('#perrMsg')); await shot('ERR_analysis'); return; }
-  await p.waitForTimeout(2500); await shot('04_bench');
+  await p.waitForTimeout(2500); await shot('04_refs_after_analysis');
+  await p.click('#scopeBtn'); await p.waitForTimeout(1500); await shot('04_scope');
   rep.keywords = await p.$$eval('#kwEdit .tg', e => e.map(x => x.textContent.replace('×', '').trim()));
   rep.roles = await p.$$eval('#rlist .ych b', e => e.map(x => x.textContent));
   rep.bench = await p.$$eval('#blist .ych', e => e.map(x => x.innerText.split('\n').slice(0, 3).join(' | ')));
@@ -99,6 +101,13 @@ await step('video', async () => {
   await shot('18_video_edit'); await p.click('#vRe');
   for (let i = 0; i < 900; i++) { await p.waitForTimeout(1000); if ((await p.isVisible('#vDone') && !(await p.isVisible('#vRun'))) || await p.isVisible('#vErr')) break; }
   await p.waitForTimeout(1000); await shot('19_video_redone'); rep.videoSum2 = await p.textContent('#vSum');
+});
+await step('role', async () => {
+  await p.click('.nav[data-nav="role"]'); await p.waitForTimeout(800); await p.click('#rcBtn');
+  for (let i = 0; i < 400; i++) { await p.waitForTimeout(1000); const t = await p.textContent('#rcBody'); if (!/점검 중/.test(t)) break; }
+  await shot('09_role');
+  rep.roleCheck = await p.$$eval('#rcBody .rccard', e => e.map(x => x.innerText.split('\n').slice(0, 2).join(' | ')));
+  if (!rep.roleCheck.length) rep.errors.push('롤모델 점검 결과가 화면에 없어요');
 });
 await step('settings', async () => { await p.click('.nav[data-nav="settings"]'); await p.waitForTimeout(800); await shot('10_settings'); });
 await step('plans', async () => { await p.click('.nav[data-nav="plans"]'); await p.waitForTimeout(1000); await shot('11_plans'); });
