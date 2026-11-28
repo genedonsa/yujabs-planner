@@ -15,7 +15,7 @@ from typing import Callable
 
 # 설명란에서 찾는 수익화 방법. own=내 상품, other=남의 상품, ad=광고·협찬
 KINDS = [
-    ("강의·클래스", "own", r"class101|클래스101|inflearn|인프런|fastcampus|패스트캠퍼스|coloso|콜로소|liveklass|라이브클래스|teachable|kajabi|thinkific|udemy|강의|수강|온라인 ?클래스|course|masterclass|academy|아카데미"),
+    ("강의·클래스", "own", r"class101|클래스101|inflearn|인프런|fastcampus|패스트캠퍼스|coloso|콜로소|liveklass|라이브클래스|teachable|kajabi|thinkific|udemy|강의|수강|온라인 ?클래스|course|masterclass|academy|아카데미|챌린지|challenge|부트캠프|bootcamp|기수 ?모집|수강생|사전 ?신청|대기 ?명단|waitlist|waiting list"),
     ("컨설팅·코칭", "own", r"컨설팅|코칭|1:1|1대1|상담 ?신청|consult|coaching|calendly|mentoring|멘토링"),
     ("전자책·자료", "own", r"전자책|ebook|e-book|kmong|크몽|gumroad|탈잉|템플릿|template|노션 ?템플릿|pdf"),
     ("멤버십·커뮤니티", "own", r"멤버십|/join\b|patreon|skool|discord|디스코드|오픈채팅|open\.kakao|네이버 ?카페|cafe\.naver|community|커뮤니티"),
