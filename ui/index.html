@@ -534,7 +534,7 @@ function renderRC(st){const b=$("rcBody");if(!b)return;
   b.innerHTML=R2.roles.map(r=>{if(r.error)return `<div class="rccard"><b>${esc(r.url)}</b> <span class="err">읽지 못했어요</span></div>`;
     const yrs=r.years!=null?`약 ${r.years}년`:"";const vids=r.videos_seen?`${r.videos_capped?r.videos_seen+"편 넘게":r.videos_seen+"편"}`:"";
     const pw=r.per_week!=null?r.per_week:(r.uploads_90d!=null?Math.round(r.uploads_90d/13*10)/10:0);
-    const path=yrs?`<div class="rcpath">첫 영상 ${esc(ym(r.first_upload))} → 지금 구독자 ${fmtN(r.subs)}명까지 <b>${yrs}</b>, 롱폼 ${esc(vids)}. 지금은 <b>주 ${pw}편</b>씩 올려요${r.uploads_4w!=null?` (최근 4주 ${r.uploads_4w}편)`:""}. <b>이 속도로 1~2년 해도 할 수 있을까요?</b></div>`:"";
+    const path=yrs?`<div class="rcpath">공개된 첫 롱폼 ${esc(ym(r.first_upload))} → 지금 구독자 ${fmtN(r.subs)}명까지 <b>${yrs}</b>, 롱폼 ${esc(vids)}. 지금은 <b>주 ${pw}편</b>씩 올려요${r.uploads_4w!=null?` (최근 4주 ${r.uploads_4w}편)`:""}. <b>이 속도로 1~2년 해도 할 수 있을까요?</b>${r.age_note?`<br><small class="hint">${esc(r.age_note)}</small>`:""}</div>`:"";
     const yj=r.yujabs?`<details class="yj"><summary>유잡스가 정리한 이 채널 (추정 포함)</summary><dl>${YJ_KEYS.filter(([k])=>r.yujabs[k]).map(([k,l])=>`<dt>${esc(l)}</dt><dd>${esc(r.yujabs[k])}</dd>`).join("")}</dl></details>`:`<p class="hint">시청자(나이·성별)와 시청자의 문제는 '나의 미래 채널'을 그릴 때 Claude가 댓글 ${(r.comments||[]).length}개와 잘된 영상 제목으로 추정해요.</p>`;
     return `<div class="rccard">
     <div><b>${esc(r.name)}</b> <span class="hint">구독자 ${fmtN(r.subs)} · 평소 조회 ${fmtN(r.avg_views)}</span></div>${path}
