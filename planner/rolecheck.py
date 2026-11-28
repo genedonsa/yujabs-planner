@@ -104,6 +104,8 @@ def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, 
             "avg_views": int(base), "first_upload": first.isoformat() if first else None,
             "years": round((today - first).days / 365, 1) if first else None,
             "videos_seen": total_seen, "videos_capped": capped,
+            "age_note": ("공개된 롱폼은 이때부터예요. 예전 영상을 내렸거나 쇼츠·다른 채널로 컸을 수 있어서 실제 운영 기간은 더 길 수 있어요."
+                         if first and (today - first).days < 550 and (ch.get("subs") or 0) >= 100_000 else ""),
             "top_titles": top_titles, "comments": comments[:20],
             "good": [{"title": v.title, "views": v.views, "ratio": round(v.views / base, 1) if base else None,
                       "url": v.url, "age": (today - v.upload_date).days} for v in good],

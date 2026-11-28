@@ -18,7 +18,7 @@ from pathlib import Path
 from . import net
 from .version import VERSION
 
-REPO = "genedonsa/yujabs-planner"
+REPO = "genedonsa/cornbot-releases"  # 설치 파일만 올리는 공개 저장소 (코드 저장소는 비공개)
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 DL = f"https://github.com/{REPO}/releases/latest/download/"
 
