@@ -93,7 +93,7 @@ def test_engine_criteria_and_keywords():
     base = E.baseline(vids, today, 7)
     # 평소 = 최근 3개월(90일) 롱폼 중 최근 7일을 뺀 평균: 4000회 27편 + 9일 전 2만 회 1편
     assert round(base) == round((27 * 4000 + 20000) / 28)
-    got = E.hits({"name": "A", "id": "A"}, vids, base, today, dict(E.DEFAULT_CRITERIA))
+    got = E.hits({"name": "A", "id": "A"}, vids, base, today, {"days": 7, "min_views": 10000, "ratio": 3.0, "region": "all"})
     assert [h["id"] for h in got] == ["hit"] and got[0]["ratio"] == 3.3
     s = {"kw_removed": ["판매"], "kw_added": ["코스트코"]}
     assert E.merge_keywords(["판매", "유튜브"], s) == ["유튜브", "코스트코"]

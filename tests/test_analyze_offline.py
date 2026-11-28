@@ -77,14 +77,14 @@ def test_analyze_end_to_end(run):
 
 
 def test_series_modes_and_channels(tmp_path, monkeypatch):
-    """회원 시리즈: 시리즈 채널은 그 시리즈의 찾기 방식(숨은 사례 발굴=30일·2배)으로 고른다."""
+    """회원 시리즈: 시리즈 채널은 그 시리즈의 기간(예전 '숨은 사례'=최근 1달)과 같은 유잡스 기준(평소의 3배·조회 3천+)으로 고른다."""
     from planner import series as SR
     monkeypatch.setattr(E, "HOME", tmp_path)
     monkeypatch.setattr(E, "_today", lambda: TODAY)
     monkeypatch.setattr(access, "check_saved", lambda s: True)
     monkeypatch.setattr(SR, "modes", lambda home=None, refresh=False: dict(SR.DEFAULT_MODES))
     vids = _vids("UCcase", "사례채널", ["How I grew my YouTube channel"] * 8, 4000)
-    vids.insert(0, Video("UCcaseOLD20", "He Got 6 Million Subscribers", "UCcase", "사례채널", 10000, TODAY - timedelta(days=20), 900))
+    vids.insert(0, Video("UCcaseOLD20", "He Got 6 Million Subscribers", "UCcase", "사례채널", 13000, TODAY - timedelta(days=20), 900))
     chans = dict(CH, **{"UCcase": ({"id": "UCcase", "name": "사례채널", "subs": 50_000}, vids)})
 
     def channel_videos(url, limit=60, original_titles=True):
@@ -100,8 +100,8 @@ def test_series_modes_and_channels(tmp_path, monkeypatch):
     r = E.analyze(s, log=lambda m: None)
     got = [x for x in r["refs"] if x["id"] == "UCcaseOLD20"]
     assert got and got[0]["format"] == "해외 성공 사례" and got[0]["source"] == "시리즈 채널"
-    assert r["series"][0]["mode_label"].startswith("숨은 사례 발굴")
-    s2 = dict(base, series=[dict(s["series"][0], mode="weekly")])  # 같은 영상도 '이번 주 급상승'이면 20일 전이라 빠짐
+    assert r["series"][0]["days"] == 30 and r["series"][0]["mode_label"].startswith("최근 1달 · 그 채널 평소의 3배")
+    s2 = dict(base, series=[dict(s["series"][0], mode=None, days=7)])  # 같은 영상도 기간이 '최근 1주'면 20일 전이라 빠짐
     assert not [x for x in E.analyze(s2, log=lambda m: None)["refs"] if x["id"] == "UCcaseOLD20"]
     assert [x["name"] for x in SR.load(base)] == ["옛 포맷"]  # 예전 포맷은 시리즈로 옮겨짐
 
@@ -125,7 +125,7 @@ def test_series_examples(tmp_path, monkeypatch):
     ex = _vids("UCex", "예시채널", ["Daily vlog"] * 8, 4000)
     ex.insert(0, Video("EXAMPLE0001", "Failed Small Channel Got 650K Views", "UCex", "예시채널", 15000, TODAY - timedelta(days=10), 900))
     other = _vids("UCfor", "해외채널", ["Farm equipment news"] * 8, 3000)
-    hit = Video("FOREIGNHIT1", "Small channel no editing 1M views", "UCfor", "해외채널", 9000, TODAY - timedelta(days=12), 800)
+    hit = Video("FOREIGNHIT1", "Small channel no editing 1M views", "UCfor", "해외채널", 12000, TODAY - timedelta(days=12), 800)
     other.insert(0, hit)
     chans = dict(CH, UCex=({"id": "UCex", "name": "예시채널", "subs": 30_000}, ex), UCfor=({"id": "UCfor", "name": "해외채널", "subs": 30_000}, other))
 

@@ -176,7 +176,7 @@ def test_feed_offline_uses_cache(tmp_path, monkeypatch):
 
 def test_criteria_fixed(tmp_path, monkeypatch):
     import inspect
-    assert "dict(DEFAULT_CRITERIA)" in inspect.getsource(E.analyze)
+    assert "SR.criteria_for(SR.DEFAULT_DAYS, b)" in inspect.getsource(E.analyze)  # 시리즈 미정도 같은 유잡스 기준
 
 
 def test_keywords_no_duplicates():
@@ -244,12 +244,14 @@ def test_series_tools(srv, monkeypatch):
     R.save_settings({"formats": ["옛 포맷"]})
     err, t = _call(srv, "list_series")
     d = json.loads(t)
-    assert not err and d["series"][0]["name"] == "옛 포맷" and "hidden" in d["modes"]
+    assert not err and d["series"][0]["name"] == "옛 포맷" and d["series"][0]["days"] == 30 and "30" in d["periods"] and "3배" in d["rule"]
     err, t = _call(srv, "save_series", series=[{"name": "해외 성공 사례", "mode": "hidden", "channels": ["https://www.youtube.com/@x"],
-                                                "keywords": ["youtube success story"]}, {"name": "급상승 영상"}, {"name": "이상한 방식", "mode": "zzz"}])
+                                                "keywords": ["youtube success story"]}, {"name": "급상승 영상"}, {"name": "기간 지정", "days": 100},
+                                               {"name": "이상한 방식", "mode": "zzz"}])
     assert not err
     s = R.load_settings()
-    assert s["formats"] == ["해외 성공 사례", "이상한 방식"] and s["series"][1]["mode"] == "weekly"
+    assert s["formats"] == ["해외 성공 사례", "기간 지정", "이상한 방식"]
+    assert [x["days"] for x in s["series"]] == [30, 90, 30] and "mode" not in s["series"][0]
     assert _call(srv, "save_series", series=[])[0]
 
 
