@@ -395,8 +395,26 @@ class Api:
         return {"ok": True, "name": Path(folder).name, "use": [p.name for p in use], "skipped": skipped}
 
     def video_styles(self) -> list:
+        """내가 저장한 편집 스타일(링크로 따라 만든 것)을 먼저, 그다음 기본 스타일. 첫 번째가 기본 선택."""
         from planner import video as V
-        return list(V.STYLES)
+        try:
+            from planner import style as SY
+            mine = [x["name"] for x in SY.list_styles()]
+        except Exception:  # noqa: BLE001
+            mine = []
+        default = (self._settings_or_empty().get("edit_style") or "")
+        names = mine + [x for x in V.STYLES if x not in mine]
+        if default in names:
+            names.remove(default)
+            names.insert(0, default)
+        return names
+
+    def _settings_or_empty(self) -> dict:
+        try:
+            from planner import run as R
+            return R.load_settings()
+        except Exception:  # noqa: BLE001
+            return {}
 
     def start_video(self, folder: str, style: str) -> dict:
         if self.vprog.get("running"):
