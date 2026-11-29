@@ -158,6 +158,21 @@ const fuTabs = await p.locator('#fuBody [data-fu]').count();
 if (fuTabs > 1) { await p.click('#fuBody [data-fu="1"]'); await p.waitForTimeout(200); }
 rec('미래 채널 탭', '롤모델 2개 기준 결과 중 두 번째를 누른다', '두 번째 결과로 바뀐다', fuTabs === 2 && /엑셀 언니|두번째/.test(await txt('#fuBody')), `탭 ${fuTabs}개 / ` + (await txt('#fuBody')).slice(0, 60));
 await shot('role_future');
+// 유튜브 채널 페이지처럼 + '이 길이 나와 맞나요' 세 질문 + 힘든 날 + 답 남기기
+await api('__future', { role: '큰롤모델', calling: '숫자에 막힌 직장인을 돕는 사람',
+  me_channel: { name: '엑셀 언니', handle: '@excel_unni', tagline: '퇴근 1시간 당기는 엑셀', about: '야근에 지친 직장인을 위해 주 2편', subs_goal: '10만명', video_count: '약 200개', when: '주 2편으로 약 3년 뒤',
+    videos: [{ title: '야근 3시간 줄인 함수 하나', thumb: '야근 3시간/삭제', views: '조회수 3.2만회', when: '8개월 뒤', length: '12:40' }, { title: '두번째 영상', thumb: '두번째', views: '조회수 1만회', when: '1년 뒤', length: '9:10' }] },
+  fit: [{ q: '이런 하루를 매일 살 만큼 좋아하는 일인가요?', read: '자료 찾기는 좋아하지만 촬영은 낯설어요', try: '2주 살아 보기' }, { q: '돈이 생각보다 안 벌려도 계속할 이유가 있나요?', read: '첫 1년 광고 수익은 거의 0원', try: '' }, { q: '이 분야에서 힘든 일이 터져도 괜찮나요?', read: '조회수 두 자리가 몇 달', try: '' }],
+  hard_times: [{ event: '석 달째 조회수가 50회예요', evidence: '롤모델도 최근 영상 30%는 평소 절반', ask: '그래도 할 건가요?' }] });
+await waitFor(async () => /야근 3시간 줄인/.test(await txt('#fuBody')), 9000);
+if (await p.locator('#fuBody [data-fu]').count()) { const i = await p.locator('#fuBody [data-fu]').evaluateAll(b => b.findIndex(x => /큰롤모델/.test(x.textContent))); if (i >= 0) { await p.click(`#fuBody [data-fu="${i}"]`); await p.waitForTimeout(200); } }
+const order = await p.evaluate(() => { const s = document.getElementById('s-role'); return [...s.children].map(x => x.id || x.className).join(','); });
+rec('미래 채널 맨 위', '미래 채널이 있으면', '유튜브 채널 페이지가 맨 위, 내 재료·롤모델 점검은 아래', /lhead,fuBox/.test(order) && (await p.locator('#fuBody .ytp .ytv').count()) === 2 && /구독자 10만명/.test(await txt('#fuBody .ytp')), order);
+rec('세 가지 질문', '미래 채널 화면', '하루·돈·힘든 일 질문과 힘든 날 장면이 보인다', (await p.locator('#fuBody .fitq').count()) === 3 && (await p.locator('#fuBody .hard').count()) === 1);
+await p.click('#fuBody [data-ans="h0"][data-v="hard"]'); await p.waitForTimeout(400);
+const fsaved = await api('future_list'); const big = (fsaved || []).find(x => x.role === '큰롤모델') || {};
+rec('답 남기기', "힘든 날에 '힘들 것 같아요'를 누른다", '답이 저장되고 요약에 반영된다', big.answers && big.answers.h0 === 'hard' && /힘들 것 같아요/.test(await txt('#fuSum')), JSON.stringify(big.answers));
+await shot('role_future_yt');
 await p.click('#roleEdit');
 rec('내 정보·롤모델 고치기', '누른다', '입력 화면에 저장한 값 그대로', await screen() === 's-setup' && await p.inputValue('#likes') === '사람들 이야기 듣기' && await p.inputValue('#models .chrow:nth-child(1) input') === 'https://www.youtube.com/@role');
 
