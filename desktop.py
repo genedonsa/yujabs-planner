@@ -601,6 +601,90 @@ class Api:
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True}
 
+    # ---- 배경음악(코드로 연주한 저작권 없는 음악) ----
+    def bgm_list(self) -> dict:
+        from planner import bgm as B
+        cur = (self._settings_or_empty().get("bgm") or {})
+        return {"list": B.names(), "intro": cur.get("intro") or "", "outro": cur.get("outro") or ""}
+
+    def bgm_save(self, intro: str, outro: str) -> dict:
+        from planner import bgm as B
+        for x in (intro, outro):
+            if x and x not in B.CATALOG:
+                return {"ok": False, "error": f"없는 배경음악이에요: {x}"}
+        s = R.load_settings()
+        b = dict(s.get("bgm") or {})
+        b.update(intro=intro or "", outro=outro or "")
+        s["bgm"] = b
+        R.save_settings(s)
+        return {"ok": True}
+
+    def bgm_sample(self, name: str) -> dict:
+        """들어보기: 앞 15초를 작은 소리 파일(m4a)로 만들어 화면에서 바로 재생."""
+        import base64
+        import subprocess
+        import tempfile
+        from planner import bgm as B
+        from planner import video as V
+        try:
+            d = Path(tempfile.gettempdir()) / "cornbot_bgm"
+            wav = B.cached(name, d)
+            m4a = d / (wav.stem + ".m4a")
+            if not m4a.exists():
+                subprocess.run([V.ffmpeg(), "-v", "error", "-y", "-i", str(wav), "-t", "15", "-af", "afade=t=out:st=13:d=2",
+                                "-c:a", "aac", "-b:a", "96k", str(m4a)], check=True, capture_output=True)
+            return {"ok": True, "src": "data:audio/mp4;base64," + base64.b64encode(m4a.read_bytes()).decode()}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"음악을 만들지 못했어요. ({str(e)[:80]})"}
+
+    # ---- 스토리보드: 컷마다 레퍼런스 방식 / 더 개선된 방식 사진을 보고 고른다 ----
+    @staticmethod
+    def _board_view(res: dict) -> dict:
+        from planner import thumbnail as TH
+        cuts = []
+        for c in res.get("cuts") or []:
+            x = {k: c.get(k) for k in ("key", "label", "time", "line", "choice", "why")}
+            for k in ("ref_img", "plus_img"):
+                try:
+                    x[k] = TH.data_url(Path(c[k]), 560)
+                except Exception:  # noqa: BLE001
+                    x[k] = ""
+            cuts.append(x)
+        return {"cuts": cuts, "made": res.get("made", "")}
+
+    def storyboard_get(self, folder: str) -> dict:
+        f = Path(folder) / "작업" / "스토리보드" / "storyboard.json"
+        if not f.exists():
+            return {"ok": True, "cuts": []}
+        try:
+            return {"ok": True, **self._board_view(json.loads(f.read_text(encoding="utf-8")))}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"스토리보드를 읽지 못했어요. ({str(e)[:80]})"}
+
+    def storyboard_make(self, folder: str) -> dict:
+        if self.vprog.get("running"):
+            return {"ok": False, "error": "이미 영상을 만들고 있어요. 끝난 뒤에 눌러 주세요."}
+        self.vprog = {"running": True, "step": "board", "log": [], "error": None, "result": None}
+
+        def work():
+            try:
+                from planner import video as V
+                V.storyboard(folder, log=self.vprog["log"].append)
+                self.vprog["step"] = "board_done"
+            except Exception as e:
+                self.vprog["error"] = str(e)[:300]
+            finally:
+                self.vprog["running"] = False
+        threading.Thread(target=work, daemon=True).start()
+        return {"ok": True}
+
+    def storyboard_choose(self, folder: str, key: str, choice: str) -> dict:
+        from planner import video as V
+        try:
+            return {"ok": True, "board": V.board_choose(folder, key, choice)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:120]}
+
     def video_progress(self) -> dict:
         p = dict(self.vprog)
         p["log"] = p["log"][-4:]
