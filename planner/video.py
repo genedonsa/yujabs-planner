@@ -758,6 +758,11 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
             if not (0 <= i < len(its)):
                 continue
             src_s = its[i]["s"]
+        if (x.get("kind") == "mg") or x.get("mg"):  # 모션그래픽: 파일 없이 틀·데이터로 콘봇이 그린다
+            out.append({"kind": "mg", "mg": x.get("mg"), "data": x.get("data") or {}, "at": round(_remap(src_s, ivs), 2),
+                        "dur": float(x.get("dur") or 5), "file": "", "label": x.get("label") or "",
+                        **{k: x[k] for k in ("x", "y", "pip") if k in x}})
+            continue
         f = Path(str(x.get("file", "")))
         if not f.is_absolute():
             f = next((r / f for r in roots if (r / f).exists()), f)
@@ -838,8 +843,18 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
             if not (a <= t <= b):
                 continue
             fr = dst / f"_ins_{i}.png"
-            fp = Path(it["file"])
-            if fp.suffix.lower() in compose.IMG_EXT:
+            if it.get("kind") == "mg":  # 모션그래픽: 그 순간의 한 장
+                from . import motion
+                st_ = motion.still(str(it.get("mg")), it.get("data") or {}, b - a, at=min(t - a, b - a - 0.05)).convert("RGBA")
+                if motion.KINDS.get(str(it.get("mg")), {}).get("type") == "overlay":
+                    im.alpha_composite(st_, (int(it.get("x", 48)), int(it.get("y", 120))))
+                    continue
+                pic = st_.convert("RGB")
+                it = {**it, "kind": "full"}
+            fp = Path(it["file"]) if it.get("file") else None
+            if it.get("kind") == "mg" or fp is None:
+                pass
+            elif fp.suffix.lower() in compose.IMG_EXT:
                 pic = Image.open(fp).convert("RGB")
             else:
                 _run([ffmpeg(), "-y", "-ss", f"{float(it.get('start') or 0) + (t - a):.2f}", "-i", str(fp), "-frames:v", "1", str(fr)])
@@ -918,7 +933,8 @@ def _fc(ff: str, args_before: list[str], script: Path, args_after: list[str]) ->
 
 
 def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters=None,
-                   log: Callable[[str], None] = print, inserts=None, zoom=None, style: str | None = None) -> dict:
+                   log: Callable[[str], None] = print, inserts=None, zoom=None, style: str | None = None,
+                   render: bool = True) -> dict:
     """자막 줄 번호(1부터)로 한꺼번에 고쳐 다시 만든다. drop: 뺄 줄, fix: {번호: 고친 글},
     emphasis: {번호: 위쪽 강조 문구}, chapters: {번호: 챕터 이름}. 없는 번호는 알려 주고 건너뛴다."""
     d = load_edit(out_folder)
@@ -970,9 +986,34 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
         if style:
             dj["style"] = style
         (work / "edit.json").write_text(json.dumps(dj, ensure_ascii=False, indent=1), encoding="utf-8")
+    if not render:  # 시안·비교판용: 영상은 만들지 않고 고친 내용(강조·챕터·오타)만 저장. 뺄 줄은 영상을 만들 때 반영
+        work = Path(out_folder) / "작업"
+        dj = json.loads((work / "edit.json").read_text(encoding="utf-8"))
+        dj["items"] = [{k: v for k, v in x.items() if k != "keep"} for x in its]
+        dj["pending_drop"] = [str(k) for k in (drop or [])]
+        (work / "edit.json").write_text(json.dumps(dj, ensure_ascii=False, indent=1), encoding="utf-8")
+        return {"saved": True, "rendered": False, "missing": sorted(set(missing)),
+                "next": "compare_board로 비교판을 만들어 회원에게 보여 주세요. 좋다고 하면 edit_video를 render 없이 다시 불러 영상을 만들어요."}
     res = rerender(out_folder, its, log)
     res["missing"] = sorted(set(missing))
     return res
+
+
+def render_mg(inserts: list[dict], work: Path, fps: int, log: Callable[[str], None] = lambda m: None) -> list[dict]:
+    """끼워 넣기 중 모션그래픽(kind 'mg')을 영상 파일로 그려 일반 끼워 넣기로 바꾼다."""
+    from . import motion
+    out = []
+    for k, it in enumerate(inserts):
+        if it.get("kind") != "mg":
+            out.append(it)
+            continue
+        try:
+            log(f"모션그래픽 그리는 중: {it.get('mg')}")
+            f, typ = motion.render(str(it.get("mg")), it.get("data") or {}, float(it["dur"]), work / f"mg_{k}", fps=30, ffmpeg=ffmpeg())
+            out.append({**it, "file": str(f), "kind": "full" if typ == "full" else "overlay", "start": 0})
+        except Exception as e:  # noqa: BLE001
+            log(f"모션그래픽을 못 그렸어요({it.get('mg')}): {str(e)[:80]}")
+    return out
 
 
 def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: Path, work: Path,
@@ -1029,6 +1070,7 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
                 if script is None or "filter_complex" not in str(e) and "Option not found" not in str(e) and "Unrecognized" not in str(e):
                     raise
                 _run([ff, *[("-filter_complex_script" if a == "-/filter_complex" else a) for a in args]])
+        inserts = render_mg(inserts or [], work, fr, log)
         if inserts:
             log(f"자료 {len(inserts)}개 끼워 넣는 중…")
         chs = [(a, re.sub(r"^\s*\d{1,2}\s*", "", re.sub(r"\{[^}]*\}", "", t)).strip()) for a, b, t, k in (extras or []) if k == "chapter"]

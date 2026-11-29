@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 import struct
 import wave
+
+import numpy as np
 from pathlib import Path
 
 IMG_EXT = {".png", ".jpg", ".jpeg", ".webp"}
@@ -214,6 +216,32 @@ def gradient(out: Path, strength: float = 0.55, W: int = 1920, H: int = 1080) ->
     return out
 
 
+def phone_bezel(width: int, out: Path) -> tuple[Path, tuple[int, int, int, int]]:
+    """휴대폰 테두리(가운데 화면 자리는 투명) + 그림자. 돌려주는 값: (그림, 화면 자리 x,y,w,h)."""
+    from PIL import Image, ImageDraw, ImageFilter
+    h = int(width * 2.05)
+    pad = 30
+    bz = max(8, int(width * 0.045))
+    im = Image.new("RGBA", (width + pad * 2, h + pad * 2), (0, 0, 0, 0))
+    sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle((pad, pad + 10, pad + width, pad + h + 10), int(width * 0.17), fill=(0, 0, 0, 150))
+    im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(14)))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((pad, pad, pad + width, pad + h), int(width * 0.17), fill=(20, 20, 22, 255))
+    scr = (pad + bz, pad + bz, width - bz * 2, h - bz * 2)
+    hole = Image.new("L", im.size, 255)
+    ImageDraw.Draw(hole).rounded_rectangle((scr[0], scr[1], scr[0] + scr[2], scr[1] + scr[3]), int(width * 0.13), fill=0)
+    im.putalpha(Image.fromarray(np.minimum(np.array(im.getchannel("A")), np.array(hole))))
+    # 카메라 구멍(다이내믹 아일랜드)
+    di = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    cw = int(width * 0.28)
+    ImageDraw.Draw(di).rounded_rectangle((pad + (width - cw) // 2, scr[1] + int(width * 0.04), pad + (width + cw) // 2,
+                                          scr[1] + int(width * 0.04) + int(width * 0.08)), int(width * 0.04), fill=(8, 8, 8, 255))
+    im = Image.alpha_composite(im, di)
+    im.save(out)
+    return out, scr
+
+
 def rounded_mask(w: int, h: int, r: int, out: Path) -> Path:
     from PIL import Image, ImageDraw
     m = Image.new("L", (w, h), 0)
@@ -319,7 +347,28 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
     for k, it in enumerate(inserts):
         f = Path(it["file"])
         a, d = float(it["at"]), float(it["dur"])
-        if it.get("kind") == "popup":
+        if it.get("kind") == "overlay":  # 투명 배경 모션그래픽(목록·점 판)을 말하는 화면 위에
+            ox, oy = it.get("x", 48), it.get("y", 120)
+            chains.append(f"{_vid(f, 0, d)},format=rgba,setpts=PTS+{a:.3f}/TB[mg{k}]")
+            chains.append(f"{v}[mg{k}]overlay=x={ox}:y={oy}:enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
+        elif it.get("kind") == "popup" and f.suffix.lower() not in IMG_EXT and str(it.get("frame") or "") == "phone":
+            # 휴대폰 목업 안에서 세로 영상이 실제로 재생된다(레퍼런스 방식). 살짝 기울임.
+            pop = look.get("broll", {}).get("popup", {}) if isinstance(look.get("broll"), dict) else {}
+            pw = int(W * float(it.get("scale") or pop.get("phone_scale", 0.2)))
+            bez, (sx, sy, sw, sh) = phone_bezel(pw, work / f"phone_{pw}.png")
+            smask = rounded_mask(sw, sh, max(8, int(sw * 0.11)), work / f"phonescr_{sw}x{sh}.png")
+            ang = float(it.get("tilt", pop.get("phone_tilt", -4)))
+            x = it.get("x", pop.get("phone_x", 70))
+            y = it.get("y", pop.get("phone_y", 110))
+            chains.append(f"{_vid(f, float(it.get('start') or 0), d)},scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
+                          f"fps={fps},format=rgba[pv{k}]")
+            chains.append(f"{_img(smask, d + 0.5, fps)},format=gray[pm{k}]")
+            chains.append(f"[pv{k}][pm{k}]alphamerge[ps{k}]")
+            chains.append(f"{_img(bez, d + 0.5, fps)},format=rgba[pb{k}]")
+            chains.append(f"[pb{k}][ps{k}]overlay=x={sx}:y={sy}:shortest=1,rotate={ang}*PI/180:c=none:ow=rotw(iw):oh=roth(ih),"
+                          f"fade=t=in:st=0:d=0.2:alpha=1,setpts=PTS-STARTPTS+{a:.3f}/TB[ph{k}]")
+            chains.append(f"{v}[ph{k}]overlay=x={x}:y={y}:enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
+        elif it.get("kind") == "popup":
             png = work / f"card_{k}.png"
             src = f
             if f.suffix.lower() not in IMG_EXT:  # 영상이면 첫 장면 한 장으로 카드
