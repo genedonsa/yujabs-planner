@@ -91,7 +91,8 @@ def transcribe(audio: Path, model_size: str, log: Callable[[str], None], languag
             if t:
                 words.append(W(float(w.start), float(w.end), t, i, j == 0 or w.word[:1] == " "))
         if i % 10 == 0:
-            log(f"받아쓰는 중… {int(sg.end // 60)}분 {int(sg.end % 60)}초까지")
+            tot = len(pcm) / 16000
+            log(f"받아쓰는 중… {int(sg.end // 60)}분 {int(sg.end % 60)}초 / 전체 {int(tot // 60)}분 {int(tot % 60)}초 ({min(99, int(sg.end / max(tot, 1) * 100))}%)")
     return words
 
 
@@ -243,8 +244,13 @@ def items(kept: list[W], max_chars: int = 20) -> list[dict]:
         text = _join([(0, 0, x.t, x.sp) for x in cur])
         long_pause = cur and (w.s - kept[i - 1].e) > 0.6
         if cur and (len(text) + 1 + len(w.t) > max_chars or long_pause):
-            flush()
-            cur = []
+            # '거예요'·'합니다'처럼 문장 끝 짧은 꼬리만 다음 줄로 넘어가 0.5초 깜빡이는 걸 막는다: 조금 넘쳐도 붙인다
+            nxt = kept[i + 1] if i + 1 < len(kept) else None
+            tail = (not long_pause and len(w.t) <= 4 and len(text) + 1 + len(w.t) <= max_chars + 4
+                    and (nxt is None or (nxt.s - w.e) > 0.35 or re.search(r"[.?!]$", w.t)))
+            if not tail:
+                flush()
+                cur = []
         cur.append(w)
         if re.search(r"[.?!]$", w.t):
             flush()
@@ -259,8 +265,12 @@ def place(its: list[dict], ivs: list[tuple[float, float]]) -> list[tuple[float, 
     for it in its:
         a, b = _remap(it["s"], ivs), _remap(it["e"], ivs)
         if b - a > 0.05:
-            res.append((a, max(b, a + 0.4), it["t"]))
-    return res
+            res.append([a, max(b, a + 0.4), it["t"]])
+    res.sort(key=lambda x: x[0])
+    for i in range(len(res) - 1):  # 앞 줄이 다음 줄과 겹치면 두 줄이 한꺼번에 보이니 앞 줄을 다음 줄 시작에서 끝낸다
+        if res[i][1] > res[i + 1][0]:
+            res[i][1] = max(res[i][0] + 0.2, res[i + 1][0])
+    return [tuple(x) for x in res]
 
 
 def overlays(its: list[dict], ivs: list[tuple[float, float]]) -> list[tuple[float, float, str, str]]:
@@ -271,7 +281,8 @@ def overlays(its: list[dict], ivs: list[tuple[float, float]]) -> list[tuple[floa
         a, b = _remap(it["s"], ivs), _remap(it["e"], ivs)
         if it.get("chapter"):
             n += 1
-            out.append((a, a + 2.6, f"{{\\c&H0000D2FF&}}{n:02d}{{\\c&H00FFFFFF&}}  {clean(it['chapter'])}", "chapter"))
+            name = re.sub(r"^\s*\d{1,2}\s*[.)·:-]\s*", "", clean(it['chapter'])) or clean(it['chapter'])  # 번호는 콘봇이 붙이니 이름 앞 번호는 뺀다
+            out.append((a, a + 2.6, f"{{\\c&H0000D2FF&}}{n:02d}{{\\c&H00FFFFFF&}}  {name}", "chapter"))
         if it.get("emph"):
             out.append((a, max(b, a + 1.8), clean(it["emph"]), "emph"))
     return out
@@ -344,12 +355,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 # ---------- 4. 전체 ----------
+DONE_WORDS = ("최종", "완성", "전송용", "편집본", "final", "export")
+
+
+def clip_list(src: Path) -> tuple[list[Path], list[str]]:
+    """폴더의 촬영 원본만 고른다. 이름에 '최종·완성·전송용·편집본'이 들어간 영상(이미 편집한 것)은 뺀다."""
+    allv = sorted([p for p in Path(src).iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".")])
+    done = [p for p in allv if any(w in p.stem.lower() for w in DONE_WORDS)]
+    return [p for p in allv if p not in done], [p.name for p in done]
+
+
 def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str = "small",
          log: Callable[[str], None] = print, step: Callable[[str], None] = lambda k: None) -> dict:
     src = Path(src_folder)
-    clips = sorted([p for p in src.iterdir() if p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".")])
+    clips, skipped = clip_list(src)
     if not clips:
-        raise RuntimeError("폴더에 영상 파일(mp4, mov)이 없어요.")
+        raise RuntimeError("폴더에 촬영 원본 영상(mp4, mov)이 없어요." + (f" ('{skipped[0]}'처럼 이미 편집한 영상만 있어요)" if skipped else ""))
+    if skipped:
+        log(f"이미 편집한 영상으로 보여서 뺐어요: {', '.join(skipped[:3])}{' 외' if len(skipped) > 3 else ''}")
     st = STYLES.get(style_name, STYLES["유잡스 기본"])
     out = src / "콘봇_완성"
     work = out / "작업"
