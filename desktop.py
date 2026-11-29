@@ -148,6 +148,59 @@ class Api:
         except (ValueError, OSError) as e:
             return {"ok": False, "error": str(e)}
 
+    # ---- 말로 쓰기(내 이야기) ----
+    def _dict(self):
+        if not hasattr(self, "_dictation"):
+            from planner import dictate as D
+            from planner import video as V
+            self._dictation = D.Dictation(V.ffmpeg())
+        return self._dictation
+
+    def dictate_start(self) -> dict:
+        try:
+            return self._dict().start()
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:200]}
+
+    def dictate_stop(self) -> dict:
+        from planner import dictate as D
+        try:
+            return self._dict().stop(D.text_of)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:200]}
+
+    def dictate_status(self) -> dict:
+        try:
+            return self._dict().status()
+        except Exception as e:  # noqa: BLE001
+            return {"step": "done", "text": "", "error": str(e)[:200]}
+
+    def ref_hide(self, vid: str) -> dict:
+        """영상 고르기에서 ✕: 이 영상을 목록에서 빼고, 다시 찾아도 나오지 않게 기억한다."""
+        try:
+            vid = str(vid or "").strip()
+            if not vid:
+                return {"ok": False, "error": "영상을 찾지 못했어요."}
+            s = R.load_settings()
+            hid = [x for x in (s.get("refs_hidden") or []) if x != vid] + [vid]
+            s["refs_hidden"] = hid[-500:]
+            R.save_settings(s)
+            f = E.HOME / "last_result.json"
+            if f.exists():
+                last = json.loads(f.read_text(encoding="utf-8"))
+                last["refs"] = [r for r in last.get("refs") or [] if r.get("id") != vid]
+                f.write_text(json.dumps(last, ensure_ascii=False, indent=2), encoding="utf-8")
+            return {"ok": True}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:120]}
+
+    def ref_unhide_all(self) -> dict:
+        s = R.load_settings()
+        n = len(s.get("refs_hidden") or [])
+        s["refs_hidden"] = []
+        R.save_settings(s)
+        return {"ok": True, "count": n}
+
     def role_remove(self, key: str) -> dict:
         from planner import rolecheck
         s = R.load_settings()
