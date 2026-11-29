@@ -97,7 +97,7 @@ def test_caption_429_transcript_panel(monkeypatch):
     import io
     import json as _j
     _setup(monkeypatch, 0, 99)
-    page = '<script>{"INNERTUBE_API_KEY":"KEY1","INNERTUBE_CONTEXT_CLIENT_VERSION":"2.2026","getTranscriptEndpoint":{"params":"PARAMS1"}}</script>'
+    page = '<script>{"INNERTUBE_API_KEY":"KEY1","INNERTUBE_CONTEXT_CLIENT_VERSION":"2.2026","VISITOR_DATA":"VIS\\u003d","getTranscriptEndpoint":{"params":"PARAMS1\\u003d"}}</script>'
     panel = {"actions": [{"updateEngagementPanelAction": {"content": {"transcriptRenderer": {"body": {"initialSegments": [
         {"transcriptSegmentRenderer": {"startMs": "62000", "snippet": {"runs": [{"text": "두 번째 줄"}]}}},
         {"transcriptSegmentRenderer": {"startMs": "1000", "snippet": {"runs": [{"text": "첫 줄"}]}}}]}}}}}]}
@@ -114,4 +114,4 @@ def test_caption_429_transcript_panel(monkeypatch):
     monkeypatch.setattr(FakeYDL, "urlopen", urlopen)
     d = collect.video_detail("https://youtu.be/abcdefghijk", 5)
     assert d["transcript"] == [{"start": 1.0, "text": "첫 줄"}, {"start": 62.0, "text": "두 번째 줄"}]
-    assert not d["transcript_error"] and sent["body"]["params"] == "PARAMS1"
+    assert not d["transcript_error"] and sent["body"]["params"] == "PARAMS1=" and sent["body"]["context"]["client"]["visitorData"] == "VIS="
