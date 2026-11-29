@@ -85,8 +85,8 @@ jobs:
             if [ "$mode" = stale ]; then export CORNBOT_TEST_DOCK=1; else unset CORNBOT_TEST_DOCK; fi
             ( printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cornbot_status","arguments":{}}}'; sleep 25 ) | "$A/Contents/MacOS/CornBot" --mcp >/dev/null 2>&1 &
             sleep 12
-            P=$(pgrep -f "MacOS/CornBot --mcp" | head -1)
-            T=$(lsappinfo list | grep -E "pid = ${P:-0}( |$)" | sed -E 's/.*type="([^"]*)".*/\1/' | head -1)
+            P=$(pgrep -f "MacOS/CornBot --mcp" | head -1 || true)
+            T=$(lsappinfo list | grep -E "pid = ${P:-0}( |$)" | sed -E 's/.*type="([^"]*)".*/\1/' | head -1 || true)
             echo "dock_${mode}=${T:-none} pid=${P:-?}" | tee -a res/open_${{ matrix.tag }}.txt
             pkill -f "CornBot.app/Contents/MacOS/CornBot" || true; sleep 2
           done
