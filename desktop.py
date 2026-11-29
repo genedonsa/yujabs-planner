@@ -166,14 +166,70 @@ class Api:
             text, folder = E.plan_material(video, story, R.load_settings())
         except Exception as e:
             return {"ok": False, "error": f"영상 정보를 가져오지 못했어요. ({str(e)[:80]})"}
-        self.copy_text(text)
-        return {"ok": True, "folder": str(folder), "chars": len(text), "partial": "유튜브가 이번엔 영상 페이지를" in text,
+        copied = self.copy_text(text)
+        return {"ok": True, "folder": str(folder), "chars": len(text), "copied": copied,
+                "text": "" if copied else text, "partial": "유튜브가 이번엔 영상 페이지를" in text,
                 "only_subs": "자막을 못 가져왔어요" in text and "영상 페이지를 읽지 못하게" not in text}
 
-    def save_plan(self, folder: str, md: str) -> bool:
-        Path(folder).mkdir(parents=True, exist_ok=True)
-        (Path(folder) / "기획안.md").write_text(md, encoding="utf-8")
-        return True
+    def _plan_dir(self, video: dict) -> Path:
+        """이 영상의 기획 폴더(있으면 그것, 없으면 오늘 날짜로 새로). Claude 앱 저장(save_plan)과 같은 규칙."""
+        root = E.HOME / "기획"
+        vid = str(video.get("id") or "")
+        olds = sorted(root.glob(f"*_{vid}")) if (root.exists() and vid) else []
+        folder = olds[-1] if olds else root / f"{E._today().isoformat()}_{vid or 'video'}"
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / "video.json").exists():
+            (folder / "video.json").write_text(json.dumps(video, ensure_ascii=False, indent=2), encoding="utf-8")
+        return folder
+
+    def save_plan(self, folder: str, md: str, video: dict | None = None) -> dict:
+        """기획안 저장. 저장한 뒤 다시 읽어서 똑같을 때만 ok."""
+        try:
+            f = Path(folder) if folder else self._plan_dir(video or {})
+            f.mkdir(parents=True, exist_ok=True)
+            p = f / "기획안.md"
+            p.write_text(md, encoding="utf-8")
+            ok = p.read_text(encoding="utf-8") == md
+            return {"ok": ok, "folder": str(f), "path": str(p), **({} if ok else {"error": "저장한 파일을 다시 읽어 보니 내용이 달라요."})}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"기획안을 저장하지 못했어요. ({str(e)[:80]})"}
+
+    PLAN_ASK = ("콘봇으로 이 영상 기획안이랑 대본 써 줘.\n영상: {url} ({title})\n\n내 이야기:\n{story}\n\n"
+                "다 쓰면 콘봇에 저장해 줘(save_plan).")
+
+    def ask_claude_plan(self, video: dict, story: str) -> dict:
+        """Claude 앱에 보낼 부탁을 복사하고 Claude 앱을 연다. 기획 폴더도 미리 만들어 둔다."""
+        text = self.PLAN_ASK.format(url=video.get("url", ""), title=video.get("title", ""), story=(story or "").strip())
+        try:
+            folder = str(self._plan_dir(video))
+        except Exception:  # noqa: BLE001
+            folder = ""
+        copied = self.copy_text(text)
+        opened = self.open_claude_app()
+        return {"ok": True, "copied": copied, "opened": opened, "text": "" if copied else text, "folder": folder}
+
+    def plan_for(self, video_id: str) -> dict:
+        """이 영상의 기획안이 저장됐는지(Claude 앱이 저장했는지) 확인."""
+        root = E.HOME / "기획"
+        for d in sorted(root.glob(f"*_{video_id}"), reverse=True) if (root.exists() and video_id) else []:
+            p = d / "기획안.md"
+            if p.exists():
+                return {"plan": p.read_text(encoding="utf-8"), "mtime": p.stat().st_mtime, "folder": str(d)}
+        return {"plan": "", "mtime": 0, "folder": ""}
+
+    def home_status(self) -> dict:
+        """홈 화면: 할 일 3개의 지금 상태."""
+        s = R.load_settings()
+        plans = self.list_plans()
+        try:
+            fu = self.future_list()
+        except Exception:  # noqa: BLE001
+            fu = []
+        return {"has_channel": bool(s.get("my_channel")), "has_models": bool([u for u in s.get("role_models", []) if u.strip()]),
+                "has_likes": bool(s.get("likes") and s.get("strengths")), "series": len(s.get("series") or []),
+                "plans": len(plans), "plans_done": sum(1 for p in plans if p["plan"]), "future": len(fu),
+                "analyzed": (E.HOME / "last_result.json").exists(), "video_running": bool(self.vprog.get("running")),
+                "video_done": bool(self.vprog.get("result"))}
 
     def list_plans(self) -> list:
         root = E.HOME / "기획"
@@ -190,15 +246,15 @@ class Api:
                                 "plan": p.read_text(encoding="utf-8") if p.exists() else ""})
         return out[:30]
 
+    def clipboard_has(self, text: str) -> bool:
+        """화면에서 직접 복사(⌘C)한 뒤 정말 들어갔는지 확인."""
+        from planner import clipboard
+        return clipboard._same(clipboard.read(), text)
+
     def copy_text(self, text: str) -> bool:
-        try:
-            if sys.platform == "darwin":
-                subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True)
-            elif os.name == "nt":
-                subprocess.run(["clip"], input=text.encode("utf-16le"), check=True, creationflags=0x08000000)
-            return True
-        except Exception:
-            return False
+        """복사하고 실제로 다시 읽어 확인. 확인됐을 때만 True."""
+        from planner import clipboard
+        return clipboard.copy(text)
 
     # ---- Claude 앱 연결 (MCP) ----
     def claude_link_status(self) -> dict:
@@ -269,13 +325,14 @@ class Api:
         """Claude 데스크톱 앱 열기 (콘봇 도구가 연결된 곳). 없으면 웹."""
         try:
             if sys.platform == "darwin":
-                return subprocess.run(["open", "-a", "Claude"], capture_output=True).returncode == 0 or bool(webbrowser.open("https://claude.ai/new"))
+                return subprocess.run(["/usr/bin/open", "-a", "Claude"], capture_output=True, timeout=15).returncode == 0 \
+                    or self.open_url("https://claude.ai/new")
             if os.name == "nt":
                 os.startfile("claude://")  # noqa: S606 — Claude 앱이 등록한 주소
                 return True
         except Exception:  # noqa: BLE001
             pass
-        return bool(webbrowser.open("https://claude.ai/new"))
+        return self.open_url("https://claude.ai/new")
 
     # ---- 나의 미래 채널 (롤모델 점검) ----
     FUTURE_PROMPT = "콘봇 롤모델 점검으로 내 미래 채널을 그려 줘. 롤모델마다 지금 수익 구조, 타깃과 타깃의 문제, 내가 줄 가치, 운영자의 하루, 미래의 내 모습을 나에게 대입해서 보여 주고 콘봇에 저장해 줘."
@@ -287,8 +344,8 @@ class Api:
     def ask_claude_future(self) -> dict:
         """Claude 앱에 붙여 넣을 말을 복사하고 Claude 앱을 연다."""
         ok = self.copy_text(self.FUTURE_PROMPT)
-        self.open_claude_app()
-        return {"ok": True, "copied": ok, "text": self.FUTURE_PROMPT}
+        opened = self.open_claude_app()
+        return {"ok": True, "copied": ok, "opened": opened, "text": self.FUTURE_PROMPT}
 
     # ---- 영상 만들기 ----
     def pick_folder(self) -> str:
@@ -367,17 +424,32 @@ class Api:
         return {"ok": True}
 
     # ---- 열기 ----
-    def open_folder(self, folder: str) -> None:
-        Path(folder).mkdir(parents=True, exist_ok=True)
-        if sys.platform == "darwin":
-            subprocess.run(["open", folder])
-        elif os.name == "nt":
-            os.startfile(folder)  # type: ignore[attr-defined]
-        else:
-            subprocess.run(["xdg-open", folder])
+    def open_folder(self, folder: str) -> bool:
+        """폴더 열기. 실제로 열렸는지(명령이 성공했는지) 돌려준다."""
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            if sys.platform == "darwin":
+                return subprocess.run(["/usr/bin/open", folder], capture_output=True, timeout=15).returncode == 0
+            if os.name == "nt":
+                os.startfile(folder)  # type: ignore[attr-defined]
+                return True
+            return subprocess.run(["xdg-open", folder], capture_output=True, timeout=15).returncode == 0
+        except Exception:  # noqa: BLE001
+            return False
 
-    def open_url(self, url: str) -> None:
-        webbrowser.open(url)
+    def open_url(self, url: str) -> bool:
+        """기본 브라우저로 열기. 맥은 'open' 명령(파이썬 기본 방식은 자동화 권한에 막힐 수 있음)."""
+        if not str(url).startswith(("http://", "https://")):
+            return False
+        try:
+            if sys.platform == "darwin":
+                return subprocess.run(["/usr/bin/open", url], capture_output=True, timeout=15).returncode == 0
+            if os.name == "nt":
+                os.startfile(url)  # type: ignore[attr-defined]
+                return True
+            return bool(webbrowser.open(url))
+        except Exception:  # noqa: BLE001
+            return False
 
 
 WEBVIEW2_ID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
@@ -474,6 +546,16 @@ def selftest(out: str) -> None:
         rep["claude_config"] = claude_link.config_paths()[0].as_posix() if claude_link.config_paths() else ""
     except Exception as e:
         rep["mcp"] = f"ERR {type(e).__name__}: {str(e)[:200]}"
+    try:  # 복사 버튼이 실제로 복사하는지: 한글 긴 글을 복사하고 다시 읽어 비교(맥은 LANG 없는 Finder 실행처럼)
+        from planner import clipboard
+        os.environ.pop("LANG", None)
+        os.environ.pop("LC_ALL", None)
+        sample = "콘봇 복사 점검 ✓ 한글·영어 mixed\n" + "가나다라마바사 " * 3000
+        ok = clipboard.copy(sample)
+        back = clipboard.read()
+        rep["clipboard"] = f"ok {len(sample)}자" if ok else f"ERR 다시 읽은 글 {len(back)}자: {back[:40]!r}"
+    except Exception as e:
+        rep["clipboard"] = f"ERR {type(e).__name__}: {str(e)[:200]}"
     Path(out).write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
