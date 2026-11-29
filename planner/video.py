@@ -794,6 +794,7 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
             fonts: str | None = None) -> list[str]:
     """편집 시안: 영상을 다시 만들지 않고, 고른 순간의 완성 화면(색·챕터 탭·끼워 넣기·작은 창·제목 화면·자막)을 사진으로. 몇 초면 끝난다."""
     from . import compose
+    import numpy as np
     from PIL import Image
     out, dst = Path(out_folder), Path(dest)
     dst.mkdir(parents=True, exist_ok=True)
@@ -818,6 +819,13 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
     tdur = float(ch.get("title_sec", 2.4))
     pipc = ((lk.get("broll") or {}).get("pip") or {}) if isinstance(lk.get("broll"), dict) else {}
     tn, files = tone(src), []
+    boxes: dict = {}  # 시안에 실제로 놓인 자료 카드·휴대폰 자리 [x,y,w,h] — 비교판이 레퍼런스와 숫자로 비교
+
+    def _box(img, x, y, i):
+        a = np.asarray(img.getchannel("A"))
+        ys, xs = np.where(a > 200)
+        if len(xs):
+            boxes[str(i)] = [int(x + xs.min()), int(y + ys.min()), int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)]
     for i, t in enumerate(times):
         base = dst / f"_base_{i}.png"
         f = dst / f"시안_{i + 1:02d}.jpg"
@@ -862,10 +870,23 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
             if it.get("kind") == "popup":
                 pop = (lk.get("broll") or {}).get("popup") or {}
                 pic.save(fr)
-                cp = compose.card(fr, dst / f"_card_{i}.png", width=int(1920 * float(it.get("scale") or pop.get("scale", 0.4))),
-                                  border=int(pop.get("border", 6)), radius=int(pop.get("radius", 14)),
-                                  frame=str(it.get("frame") or pop.get("frame") or "white"))
+                frm = str(it.get("frame") or pop.get("frame") or "white")
+                phone = frm == "phone"
+                fx = compose._f(it.get("focus_x"))
+                if fx is None and phone and fp is not None and fp.suffix.lower() not in compose.IMG_EXT:
+                    fx = compose.subject_x(fp)  # 완성본과 같은 방식(사람 쪽)으로 자른다
+                sc = float(it.get("scale") or (pop.get("phone_scale", 0.2) if phone else pop.get("scale", 0.4)))
+                cp = compose.card(fr, dst / f"_card_{i}.png", width=int(1920 * sc),
+                                  border=int(pop.get("border", 6)), radius=int(pop.get("radius", 14)), frame=frm,
+                                  aspect=compose._f(it.get("aspect", None if phone else pop.get("aspect"))), focus_x=fx,
+                                  shadow=pop.get("shadow", True), phone_aspect=float(pop.get("phone_aspect", 2.05)))
                 cim = Image.open(cp).convert("RGBA")
+                if phone:  # 완성본처럼 살짝 기울이고 휴대폰 자리에
+                    cim = cim.rotate(-float(it.get("tilt", pop.get("phone_tilt", -4))), resample=Image.BICUBIC, expand=True)
+                    px_, py_ = int(it.get("x", pop.get("phone_x", 70))), int(it.get("y", pop.get("phone_y", 110)))
+                    im.alpha_composite(cim, (px_, py_))
+                    _box(cim, px_, py_, i)
+                    continue
                 def num(v, dflt, wh, cw):
                     try:
                         return int(float(v))
@@ -876,6 +897,7 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
                 if pop.get("dim", True):
                     im.alpha_composite(Image.new("RGBA", im.size, (0, 0, 0, 90)))
                 im.alpha_composite(cim, (x, y))
+                _box(cim, x, y, i)
             else:
                 cr = it.get("crop")
                 if isinstance(cr, (list, tuple)) and len(cr) == 4:
@@ -911,6 +933,7 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
         _run([ffmpeg(), "-y", "-i", str(base), "-vf", f"setpts=PTS-STARTPTS+{t:.3f}/TB{burn}",
               "-frames:v", "1", "-q:v", "3", str(f)])
         files.append(str(f))
+    (dst / "boxes.json").write_text(json.dumps(boxes), encoding="utf-8")
     for junk in dst.glob("_*.png"):
         try:
             junk.unlink()

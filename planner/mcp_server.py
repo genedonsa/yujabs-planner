@@ -91,11 +91,12 @@ TOOLS = [
     {"name": "video_status", "description": "make_video / edit_video 진행 상황.", "inputSchema": _o({})},
     {"name": "analyze_edit_style", "description": "편집 스타일 따라 하기 1단계: 회원이 준 유튜브 링크(또는 내 컴퓨터 영상 파일)를 받아 1초 2장씩 재서 자막 위치·크기·테두리, 로고 자리, 색감, 확대 빈도, 화면 가득 B롤·작은 창의 빈도와 길이, 효과음을 숫자로 내고, 대표 장면 사진을 돌려준다. 처음 부르면 시작하고(2~5분), 다시 부르면 결과. 결과에는 처음부터 끝까지 1초마다 한 장씩 모은 '전체 흐름' 사진(timeline)도 있다: 한 장도 건너뛰지 말고 모두 보고 편집 요소 목록(inventory)을 만든 뒤, 애매한 순간은 look_at_reference로 프레임 단위로 확대해 본다. 그다음 how_to_use대로 스타일을 정해 save_edit_style로 저장한다.",
      "inputSchema": _o({"url": S, "file": S, "name": {"type": "string", "description": "스타일 이름(예: '인도소년 스타일')"}}, ["name"])},
-    {"name": "compare_board", "description": "작업 전 확인용 '좌·우 비교판': 레퍼런스 요소마다 왼쪽에 레퍼런스 장면(ref_t초), 오른쪽에 회원 영상에 이 스타일을 입힌 시안(our_t초, 완성본 시간)을 나란히 놓은 사진을 만든다. rows: [{what: '강조 자막', ref_t: 103.5, our_t: 76.8, status: '같음'|'비슷'|'못 함', note: '다른 점'}]. 정직하게 status를 적고, 회원에게 줄마다 '좋아요/고쳐 주세요'를 받은 뒤 영상을 만든다. 사진은 스타일 폴더 '비교판'에도 저장돼 회원이 볼 수 있다.",
+    {"name": "compare_board", "description": "작업 전 확인용 '좌·우 비교판': 레퍼런스 요소마다 왼쪽에 레퍼런스 장면(ref_t초), 오른쪽에 회원 영상에 이 스타일을 입힌 시안(our_t초, 완성본 시간)을 나란히 놓은 사진을 만든다. rows: [{what: '강조 자막', ref_t: 103.5, our_t: 76.8, status: '같음'|'비슷'|'다름'|'못 함', note: '다른 점', ref_box: [x,y,w,h], our_box: [x,y,w,h]}]. ref_box(1920×1080 기준, look_at_reference t로 잰 값)를 주면(자료 카드·휴대폰의 our_box는 콘봇이 놓은 자리를 자동으로 씀) 크기·비율·자리 차이를 계산해 적고, 크기·비율이 10% 넘게 또는 자리가 60px 넘게 다르면 '같음/비슷'이라 적어도 '다름'으로 바꾼다. 정직하게 status를 적고, 회원에게 줄마다 '좋아요/고쳐 주세요'를 받은 뒤 영상을 만든다. 사진은 스타일 폴더 '비교판'에도 저장돼 회원이 볼 수 있다.",
      "inputSchema": _o({"name": S, "folder": S, "rows": {"type": "array", "items": {"type": "object"}}}, ["name", "folder", "rows"])},
     {"name": "motion_kinds", "description": "콘봇이 직접 그리는 모션그래픽 틀 목록(이름·화면 가득/얹기·데이터 모양·쓰는 때). edit_video inserts의 kind 'mg'에 쓴다.", "inputSchema": _o({})},
-    {"name": "look_at_reference", "description": "편집 스타일 레퍼런스 영상을 프레임 단위로 본다. page를 주면 '전체 흐름' 사진 그 장(1부터), start·end·every(초, 최소 0.04=프레임 하나)를 주면 그 구간을 촘촘히(최대 24장, 크게). 자막이 어떻게 나타나는지, 모션 그래픽이 어떻게 움직이는지, 컷·확대가 언제 들어가는지 등을 확인할 때.",
-     "inputSchema": _o({"name": S, "page": {"type": "integer"}, "start": {"type": "number"}, "end": {"type": "number"}, "every": {"type": "number"}}, ["name"])},
+    {"name": "look_at_reference", "description": "편집 스타일 레퍼런스 영상을 프레임 단위로 본다. page를 주면 '전체 흐름' 사진 그 장(1부터), start·end·every(초, 최소 0.04=프레임 하나)를 주면 그 구간을 촘촘히(최대 24장, 크게). 자막이 어떻게 나타나는지, 모션 그래픽이 어떻게 움직이는지, 컷·확대가 언제 들어가는지 등을 확인할 때. t(초)만 주면 그 장면 한 장을 1920×1080 좌표 눈금과 함께 — 요소의 자리·크기·비율·테두리를 눈대중 말고 재서 스타일에 넣을 때(zoom [x,y,w,h]로 일부만 크게).",
+     "inputSchema": _o({"name": S, "page": {"type": "integer"}, "start": {"type": "number"}, "end": {"type": "number"}, "every": {"type": "number"},
+                        "t": {"type": "number"}, "zoom": {"type": "array", "items": {"type": "number"}}}, ["name"])},
     {"name": "save_edit_style", "description": "편집 스타일 저장(회원의 '내 편집 스타일'). style: {name, subtitle{font,size,color,outline_color,outline,shadow,y,max_chars,highlight_numbers}, emphasis{mode:'big_sub',size,color}, logo{text 또는 image(회원 로고 파일 경로),x,y,size}, grade{brightness,contrast,saturation,warmth}, zoom{scale}, broll{per_min,avg_sec,popup{scale,x,y,dim}}, sfx{broll,popup,emphasis,chapter: whoosh|pop|hit|ding, gain_db, off}, chapter{mode: card|tabs|title|tabs+title, tabs{x,y,size}, title_sec}, inventory(전체 흐름에서 찾은 편집 요소 목록), notes}. 저장하면 다음 영상부터 이 스타일을 고를 수 있다.",
      "inputSchema": _o({"style": {"type": "object"}, "make_default": {"type": "boolean"}}, ["style"])},
     {"name": "list_edit_styles", "description": "회원이 저장한 편집 스타일 목록과 지금 기본 스타일.", "inputSchema": _o({})},
@@ -116,6 +117,22 @@ TOOLS = [
                         "inserts": {"type": "array", "items": {"type": "object"}}}, ["folder"])},
 ]
 FREE = {"cornbot_status", "open_cornbot_window", "analysis_status", "video_status", "find_folders"}
+
+
+def _box_diff(ref, our) -> dict | None:
+    """레퍼런스와 우리 요소 상자([x,y,w,h], 1920×1080)의 차이. 크기·비율 10%, 자리 60px 넘으면 bad."""
+    try:
+        rx, ry, rw, rh = [float(v) for v in ref]
+        ox, oy, ow, oh = [float(v) for v in our]
+    except (TypeError, ValueError):
+        return None
+    if min(rw, rh, ow, oh) <= 0:
+        return None
+    dw, dh = ow / rw - 1, oh / rh - 1
+    da = (ow / oh) / (rw / rh) - 1
+    dp = ((ox + ow / 2 - rx - rw / 2) ** 2 + (oy + oh / 2 - ry - rh / 2) ** 2) ** 0.5
+    bad = abs(dw) > 0.1 or abs(dh) > 0.1 or abs(da) > 0.1 or dp > 60
+    return {"bad": bad, "text": f"폭 {dw:+.0%} · 높이 {dh:+.0%} · 비율 {da:+.0%} · 자리 {dp:.0f}px"}
 
 
 class Need(Exception):
@@ -606,11 +623,13 @@ class Server:
                  "- 남의 영상 출처 표시 위치: broll.label {x, y, size}(아래 왼쪽이면 y 1050).\n"
                  "- 효과음: 기본으로 켜요(broll·popup·emphasis·chapter 각각 whoosh·pop·hit·ding). 회원이 끄라고 할 때만 sfx.off true. 콘봇이 직접 만든 소리라 저작권 걱정이 없어요.\n"
                  "- 레퍼런스에 로고가 없으면 logo는 null로 두세요(회원 이름을 억지로 넣지 않기). 회원이 원하면 그때 넣기.\n"
+                 "- 눈대중 금지: 레퍼런스에 나오는 요소(자료 카드·휴대폰·작은 창·탭·그래프)마다 look_at_reference(t)로 좌표 눈금 장면을 보고 [x,y,w,h]·그림 비율·테두리 두께·모서리·기울기를 재서 그 숫자를 그대로 저장하세요(popup.scale = w/1920, popup.aspect = 안쪽 그림 w/h, popup.border·radius는 px, 휴대폰은 phone_x·phone_y·phone_scale(=폭/1920)·phone_aspect(=높이/폭)·phone_tilt(도, 위가 왼쪽으로 기울면 -)). 자료 비율이 레퍼런스와 다르면 콘봇이 주인공 쪽으로 잘라 맞춰요.\n"
+                 "- 휴대폰 목업에는 세로 영상(쇼츠)을 넣으세요. list_materials에 세로 자료가 없으면 회원에게 쇼츠 파일(또는 링크)을 달라고 하고, 그때까지 비교판에 '다름'으로 솔직히 표시하세요. 가로 자료를 넣으면 사람 쪽을 세로로 잘라요.\n"
                  "- 숫자로 못 재는 것(모션 그래픽 모양, 손글씨 강조 등)은 notes에 적어 두세요.\n"
                  "- 먼저 '전체 흐름' 사진을 모두(건너뛰지 말고) 보고 inventory를 만드세요: 시간 / 요소(자막·강조 자막·챕터 표시·자료 화면·작은 창·말하는 사람 작은 창·확대·컷·전환·글자 그래픽·효과음 자리) / 모양 / 위치 / 크기 / 움직임. 애매한 순간은 look_at_reference(start, end, every 0.1)로 확대해 보세요.\n"
                  "- inventory에서 콘봇이 아직 못 만드는 요소는 cannot_do에 적고 회원에게 솔직히 말하세요.\n"
                  "- 모션그래픽: 레퍼런스의 모션그래픽 장면마다 motion_kinds의 틀 중 같은 방식(막대 비교·벌어지는 그래프·카운트업·큰 글씨·아이콘 목록·점 판)을 골라 inventory에 적어 두고, 편집할 때 inserts kind 'mg'로 넣어요. 휴대폰 안에서 쇼츠가 재생되는 장면은 popup + frame 'phone'(세로 영상이 실제로 재생돼요).\n"
-                 "저장한 뒤: edit_video로 회원 영상에 넣을 자리를 정하고(아직 만들지 않아도 돼요), compare_board로 레퍼런스(왼쪽)와 시안(오른쪽)을 요소마다 나란히 보여 주고 '같음/비슷/못 함'을 정직하게 표시해요. 회원이 줄마다 좋다고 하면 그때 영상을 만들어요. 콘봇이 못 하는 요소를 다른 것으로 몰래 바꾸지 마세요.")
+                 "저장한 뒤: edit_video로 회원 영상에 넣을 자리를 정하고(아직 만들지 않아도 돼요), compare_board로 레퍼런스(왼쪽)와 시안(오른쪽)을 요소마다 나란히 보여 주고(ref_box·our_box를 꼭 재서 넣기) '같음/비슷/다름/못 함'을 정직하게 표시해요. 회원이 줄마다 좋다고 하면 그때 영상을 만들어요. 콘봇이 못 하는 요소를 다른 것으로 몰래 바꾸지 마세요.")
 
     def t_analyze_edit_style(self, a):
         from . import style as SY
@@ -668,20 +687,37 @@ class Server:
         d = SY.styles_dir() / SY.safe(a["name"])
         rep = json.loads((d / "report.json").read_text(encoding="utf-8")) if (d / "report.json").exists() else {}
         ref = Path(rep.get("source") or d / "ref.mp4")
+        if not ref.exists():  # 분석한 뒤 폴더를 옮겼으면 스타일 폴더 안 사본으로
+            ref = d / "ref.mp4"
         out = self._out(a["folder"])
         dst = d / "비교판"
         ours = V.preview(str(out), look, [float(r.get("our_t") or 0) for r in rows], str(dst / "_ours"))
         fnt = ImageFont.truetype(str(compose.Path(compose.__file__).resolve().parents[1] / "ui" / "fonts" / "Pretendard-Bold.otf"), 30)
         tw, th, head = 800, 450, 64
-        color = {"같음": (60, 170, 90), "비슷": (230, 160, 30), "못 함": (210, 60, 60)}
+        color = {"같음": (60, 170, 90), "비슷": (230, 160, 30), "다름": (220, 100, 40), "못 함": (210, 60, 60)}
+        checked = []
+        try:  # 시안에 콘봇이 실제로 놓은 자리(자료 카드·휴대폰)는 직접 잰 값을 쓴다 — 눈대중보다 정확
+            placed = json.loads((dst / "_ours" / "boxes.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            placed = {}
+        for k, r in enumerate(rows):
+            if r.get("ref_box") and not r.get("our_box") and placed.get(str(k)):
+                r["our_box"] = placed[str(k)]
+            dif = _box_diff(r.get("ref_box"), r.get("our_box"))
+            if dif:
+                r["diff"] = dif["text"]
+                if dif["bad"] and r.get("status") in ("같음", "비슷"):
+                    r["status"] = "다름"
+                checked.append({"what": r.get("what"), "status": r.get("status"), "diff": dif["text"]})
         pages, per = [], 4
         for pi in range(0, len(rows), per):
             chunk = rows[pi:pi + per]
-            page = Image.new("RGB", (tw * 2 + 30, (th + head + 20) * len(chunk) + 70), (24, 24, 24))
+            gap = 44  # 잰 차이 글 자리
+            page = Image.new("RGB", (tw * 2 + 30, (th + head + gap) * len(chunk) + 70), (24, 24, 24))
             dr = ImageDraw.Draw(page)
             dr.text((10, 18), "레퍼런스 (왼쪽)   ·   내 영상에 입힌 시안 (오른쪽)", font=fnt, fill=(255, 210, 0))
             for k, r in enumerate(chunk):
-                y = 70 + k * (th + head + 20)
+                y = 70 + k * (th + head + gap)
                 st = str(r.get("status") or "")
                 dr.rectangle((0, y, page.width, y + head - 8), fill=(40, 40, 40))
                 dr.text((14, y + 12), f"{pi + k + 1}. {r.get('what', '')}", font=fnt, fill=(255, 255, 255))
@@ -693,17 +729,25 @@ class Server:
                     nx = max(420, int(dr.textlength(f"{pi + k + 1}. {r.get('what', '')}", font=fnt)) + 50)
                     dr.text((nx, y + 14), str(r["note"])[:40], font=fnt, fill=(190, 190, 190))
                 try:
-                    fr = dst / f"_ref_{pi + k}.jpg"
+                    fr = Path(tempfile_dir()) / f"_ref_{pi + k}.jpg"  # 회원이 보는 비교판 폴더에 찌꺼기를 남기지 않게
                     subprocess.run([V.ffmpeg(), "-v", "error", "-y", "-ss", f"{float(r.get('ref_t') or 0):.2f}", "-i", str(ref),
                                     "-frames:v", "1", "-vf", f"scale={tw}:{th}", str(fr)], check=True)
                     page.paste(Image.open(fr).convert("RGB").resize((tw, th)), (0, y + head))
                 except Exception:  # noqa: BLE001
                     dr.text((20, y + head + 20), "레퍼런스 장면을 못 꺼냈어요", font=fnt, fill=(200, 80, 80))
                 page.paste(Image.open(ours[pi + k]).convert("RGB").resize((tw, th)), (tw + 30, y + head))
+                for bx, ox in ((r.get("ref_box"), 0), (r.get("our_box"), tw + 30)):  # 잰 자리 표시
+                    if isinstance(bx, (list, tuple)) and len(bx) == 4:
+                        sx = tw / 1920
+                        dr.rectangle((ox + bx[0] * sx, y + head + bx[1] * sx, ox + (bx[0] + bx[2]) * sx, y + head + (bx[1] + bx[3]) * sx),
+                                     outline=(0, 220, 255), width=2)
+                if r.get("diff"):  # 사진 아래 줄에(자막을 가리지 않게)
+                    tf = ImageFont.truetype(fnt.path, 24)
+                    dr.text((tw + 40, y + head + th + 6), "잰 차이: " + str(r["diff"])[:60], font=tf, fill=(0, 220, 255))
             p = dst / f"비교판_{pi // per + 1:02d}.jpg"
             page.save(p, quality=85)
             pages.append(str(p))
-        return {"pages": [Path(p).name for p in pages], "folder": str(dst),
+        return {"pages": [Path(p).name for p in pages], "folder": str(dst), "measured": checked,
                 "next": "회원에게 비교판을 보여 주고 줄마다 '좋아요/고쳐 주세요'를 물어보세요. '못 함'이 남아 있으면 숨기지 말고 그대로 알려요.",
                 "_images": pages}
 
@@ -725,7 +769,16 @@ class Server:
             return {"page": k + 1, "of": len(tl), "_images": [str(d / tl[k])]}
         src = Path(rep.get("source") or d / "ref.mp4")
         if not src.exists():
+            src = d / "ref.mp4"
+        if not src.exists():
             raise Need("레퍼런스 영상이 없어요. analyze_edit_style을 먼저 불러 주세요.")
+        if a.get("t") is not None:  # 한 장면을 원래 크기 + 좌표 눈금으로: 요소의 자리·크기·테두리를 재는 용도
+            out = Path(tempfile_dir()) / f"grid_{abs(hash((str(src), a['t']))) % 10**8}.jpg"
+            compose.grid_frame(src, float(a["t"]), out, ffmpeg=V.ffmpeg(), zoom=a.get("zoom"))
+            return {"t": float(a["t"]), "_images": [str(out)],
+                    "how": "눈금은 1920×1080 기준(굵은 선 100px, 가는 선 50px). 요소마다 [x, y, w, h], 테두리 두께, 모서리 둥글기, 기울기를 재서 "
+                           "스타일 값(popup.x·y·scale(=w/1920)·aspect(=그림 w/h)·border·radius, phone_x·phone_y·phone_scale·phone_tilt 등)에 그대로 넣고, "
+                           "compare_board의 ref_box에도 적으세요. 작은 요소는 zoom [x, y, w, h]로 그 부분만 크게 볼 수 있어요."}
         start = float(a.get("start") or 0)
         every = max(0.04, float(a.get("every") or 0.5))
         end = float(a["end"]) if a.get("end") is not None else start + every * 23

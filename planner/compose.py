@@ -68,37 +68,118 @@ def sfx(kind: str, folder: Path) -> Path | None:
 
 
 # ---------- 작은 창(캡처 카드) ----------
-def card(src: Path, out: Path, width: int = 760, border: int = 6, radius: int = 14, frame: str = "white") -> Path:
+def focus_of(im) -> float:
+    """그림에서 주인공(사람·물건)이 가로 어디쯤 있는지(0~1). 윤곽선이 몰린 곳의 무게 중심 — 가운데로만 자르면 빈 벽이 남는다."""
+    from PIL import ImageFilter
+    g = np.asarray(im.convert("L").resize((160, 90)).filter(ImageFilter.FIND_EDGES), dtype=np.float32)
+    g[:3], g[-3:], g[:, :3], g[:, -3:] = 0, 0, 0, 0
+    col = g.mean(axis=0)
+    col = np.clip(col - np.percentile(col, 50), 0, None)
+    if col.sum() <= 0:
+        return 0.5
+    return float(np.clip((col * (np.arange(160) + 0.5) / 160).sum() / col.sum(), 0.1, 0.9))
+
+
+def crop_aspect(im, aspect: float, focus_x: float | None = None):
+    """그림을 aspect(가로/세로) 비율로 자른다. 가로가 남으면 focus_x(없으면 자동) 쪽으로, 세로가 남으면 위쪽 기준."""
+    if not aspect or aspect <= 0:
+        return im
+    if im.width / im.height > aspect:  # 가로가 넓다 → 좌우를 잘라 냄
+        cw = max(1, int(round(im.height * aspect)))
+        fx = focus_of(im) if focus_x is None else float(focus_x)
+        x0 = int(min(max(fx * im.width - cw / 2, 0), im.width - cw))
+        return im.crop((x0, 0, x0 + cw, im.height))
+    ch = max(1, int(round(im.width / aspect)))
+    y0 = int(min(max((im.height - ch) * 0.3, 0), im.height - ch))
+    return im.crop((0, y0, im.width, y0 + ch))
+
+
+def card(src: Path, out: Path, width: int = 760, border: int = 6, radius: int = 14, frame: str = "white",
+         aspect: float | None = None, focus_x: float | None = None, shadow: bool = True, phone_aspect: float = 2.05) -> Path:
     """캡처 그림을 흰 테두리·둥근 모서리·그림자가 있는 카드로 (유튜브 화면 캡처를 띄우는 방식).
+    width·border·radius는 완성 화면(1920×1080)에서의 픽셀 그대로 — 레퍼런스에서 잰 값을 넣는다.
+    aspect: 카드 안 그림의 가로/세로 비율(레퍼런스가 세로 3:4면 0.75). 자료 비율이 다르면 주인공 쪽으로 잘라 맞춘다.
     frame 'phone': 휴대폰 화면처럼 검은 테두리·크게 둥근 모서리(세로 영상·쇼츠 보여 줄 때), 'none': 테두리 없이 둥근 모서리만."""
     from PIL import Image, ImageDraw, ImageFilter
     if frame == "phone":
-        border, radius = max(border, int(width * 0.045)), max(radius, int(width * 0.16))
+        border, radius = max(border, int(width * 0.035)), max(radius, int(width * 0.16))
+        aspect = aspect or (width - 2 * border) / (width * phone_aspect - 2 * border)  # 바깥 비율(세로/가로)을 레퍼런스에서 잰 값으로
     elif frame == "none":
         border = 0
     im = Image.open(src).convert("RGB")
-    if frame == "phone" and im.width > im.height * 0.6:  # 휴대폰 모양인데 가로 그림이면 가운데를 세로(9:16)로 잘라 넣는다
-        cw = int(im.height * 9 / 16)
-        im = im.crop(((im.width - cw) // 2, 0, (im.width - cw) // 2 + cw, im.height))
-    h = int(im.height * width / im.width)
-    im = im.resize((width, h), Image.LANCZOS)
-    W, H = width + border * 2, h + border * 2
+    if aspect:
+        im = crop_aspect(im, aspect, focus_x)
+    iw = max(1, width - border * 2)  # width는 테두리 포함 바깥 폭
+    h = int(im.height * iw / im.width)
+    im = im.resize((iw, h), Image.LANCZOS)
+    W, H = iw + border * 2, h + border * 2
     pad = 30
     canvas = Image.new("RGBA", (W + pad * 2, H + pad * 2), (0, 0, 0, 0))
-    sh = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    ImageDraw.Draw(sh).rounded_rectangle((pad, pad + 8, pad + W, pad + H + 8), radius, fill=(0, 0, 0, 150))
-    canvas = Image.alpha_composite(canvas, sh.filter(ImageFilter.GaussianBlur(12)))
+    if shadow:
+        sh = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle((pad, pad + 8, pad + W, pad + H + 8), radius, fill=(0, 0, 0, 150))
+        canvas = Image.alpha_composite(canvas, sh.filter(ImageFilter.GaussianBlur(12)))
     body = Image.new("RGBA", (W, H), (16, 16, 18, 255) if frame == "phone" else (255, 255, 255, 255))
-    if frame == "phone":  # 화면 안쪽 모서리도 둥글게
+    if frame == "phone":  # 화면 안쪽 모서리도 둥글게 + 가장자리 금속 테
         im_mask = Image.new("L", im.size, 0)
         ImageDraw.Draw(im_mask).rounded_rectangle((0, 0, im.width - 1, im.height - 1), max(4, radius - border), fill=255)
         body.paste(im, (border, border), im_mask)
+        ImageDraw.Draw(body).rounded_rectangle((0, 0, W - 1, H - 1), radius, outline=(120, 120, 126, 255), width=max(2, border // 4))
+        cw_ = int(W * 0.3)  # 다이내믹 아일랜드
+        ImageDraw.Draw(body).rounded_rectangle(((W - cw_) // 2, border + int(W * 0.035), (W + cw_) // 2, border + int(W * 0.035) + int(W * 0.085)),
+                                               int(W * 0.045), fill=(6, 6, 6, 255))
     else:
         body.paste(im, (border, border))
     mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius, fill=255)
     canvas.paste(body, (pad, pad), mask)
     canvas.save(out)
+    return out
+
+
+def grid_frame(src: Path, t: float, out: Path, ffmpeg: str = "ffmpeg", zoom=None) -> Path:
+    """영상의 t초 장면을 1920×1080으로 꺼내 좌표 눈금(100px 굵게·50px 가늘게, 숫자)을 얹는다.
+    zoom [x,y,w,h]면 그 부분만 잘라 크게(눈금 숫자는 원래 좌표 그대로) — 테두리 두께·모서리 같은 작은 값을 잴 때."""
+    import subprocess
+    import tempfile
+    from PIL import Image, ImageDraw, ImageFont
+    if Path(src).suffix.lower() in IMG_EXT:  # 시안 사진도 같은 눈금으로 잰다
+        im = Image.open(src).convert("RGB").resize((1920, 1080))
+    else:
+        tmp = Path(tempfile.mkdtemp(prefix="cornbot-grid-")) / "f.png"
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1",
+                        "-vf", "scale=1920:1080", str(tmp)], check=True)
+        im = Image.open(tmp).convert("RGB")
+    x0, y0, w, h = 0, 0, 1920, 1080
+    if isinstance(zoom, (list, tuple)) and len(zoom) == 4:
+        x0, y0, w, h = [int(v) for v in zoom]
+        im = im.crop((x0, y0, x0 + w, y0 + h))
+    k = 1920 / max(w, 1) if w < 1920 else 1.0
+    im = im.resize((int(im.width * k), int(im.height * k)), Image.NEAREST if k > 2 else Image.LANCZOS)
+    ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    try:
+        fnt = ImageFont.truetype(str(Path(__file__).resolve().parents[1] / "ui" / "fonts" / "Pretendard-Bold.otf"), 18)
+    except OSError:
+        fnt = ImageFont.load_default()
+    step = 10 if w <= 300 else 50
+    for gx in range((x0 // step) * step, x0 + w + 1, step):
+        if gx < x0:
+            continue
+        big = gx % (step * 2) == 0
+        X = (gx - x0) * k
+        d.line((X, 0, X, im.height), fill=(0, 255, 255, 170 if big else 70), width=2 if big else 1)
+        if big:
+            d.text((X + 3, 3), str(gx), font=fnt, fill=(255, 255, 0, 255), stroke_width=2, stroke_fill=(0, 0, 0, 255))
+    for gy in range((y0 // step) * step, y0 + h + 1, step):
+        if gy < y0:
+            continue
+        big = gy % (step * 2) == 0
+        Y = (gy - y0) * k
+        d.line((0, Y, im.width, Y), fill=(0, 255, 255, 170 if big else 70), width=2 if big else 1)
+        if big:
+            d.text((3, Y + 3), str(gy), font=fnt, fill=(255, 255, 0, 255), stroke_width=2, stroke_fill=(0, 0, 0, 255))
+    Image.alpha_composite(im.convert("RGBA"), ov).convert("RGB").save(out, quality=88)
     return out
 
 
@@ -216,18 +297,19 @@ def gradient(out: Path, strength: float = 0.55, W: int = 1920, H: int = 1080) ->
     return out
 
 
-def phone_bezel(width: int, out: Path) -> tuple[Path, tuple[int, int, int, int]]:
-    """휴대폰 테두리(가운데 화면 자리는 투명) + 그림자. 돌려주는 값: (그림, 화면 자리 x,y,w,h)."""
+def phone_bezel(width: int, out: Path, aspect: float = 2.05) -> tuple[Path, tuple[int, int, int, int]]:
+    """휴대폰 테두리(가운데 화면 자리는 투명) + 그림자. aspect = 바깥 세로/가로(레퍼런스에서 잰 값). 돌려주는 값: (그림, 화면 자리 x,y,w,h)."""
     from PIL import Image, ImageDraw, ImageFilter
-    h = int(width * 2.05)
+    h = int(width * aspect)
     pad = 30
-    bz = max(8, int(width * 0.045))
+    bz = max(6, int(width * 0.035))
     im = Image.new("RGBA", (width + pad * 2, h + pad * 2), (0, 0, 0, 0))
     sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
     ImageDraw.Draw(sh).rounded_rectangle((pad, pad + 10, pad + width, pad + h + 10), int(width * 0.17), fill=(0, 0, 0, 150))
     im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(14)))
     d = ImageDraw.Draw(im)
-    d.rounded_rectangle((pad, pad, pad + width, pad + h), int(width * 0.17), fill=(20, 20, 22, 255))
+    d.rounded_rectangle((pad, pad, pad + width, pad + h), int(width * 0.17), fill=(20, 20, 22, 255),
+                        outline=(120, 120, 126, 255), width=max(2, bz // 4))  # 가장자리 금속 테
     scr = (pad + bz, pad + bz, width - bz * 2, h - bz * 2)
     hole = Image.new("L", im.size, 255)
     ImageDraw.Draw(hole).rounded_rectangle((scr[0], scr[1], scr[0] + scr[2], scr[1] + scr[3]), int(width * 0.13), fill=0)
@@ -283,6 +365,13 @@ def subject_x(path: Path, ff: str | None = None) -> float:
     if col.sum() <= 0:
         return 0.5
     return float(np.clip((col * (np.arange(w) + 0.5) / w).sum() / col.sum(), 0.12, 0.88))
+
+
+def _f(v):
+    try:
+        return float(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _img(path: Path, dur: float, fps: int) -> str:
@@ -355,12 +444,16 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
             # 휴대폰 목업 안에서 세로 영상이 실제로 재생된다(레퍼런스 방식). 살짝 기울임.
             pop = look.get("broll", {}).get("popup", {}) if isinstance(look.get("broll"), dict) else {}
             pw = int(W * float(it.get("scale") or pop.get("phone_scale", 0.2)))
-            bez, (sx, sy, sw, sh) = phone_bezel(pw, work / f"phone_{pw}.png")
+            pa = float(pop.get("phone_aspect", 2.05))
+            bez, (sx, sy, sw, sh) = phone_bezel(pw, work / f"phone_{pw}_{pa}.png", pa)
             smask = rounded_mask(sw, sh, max(8, int(sw * 0.11)), work / f"phonescr_{sw}x{sh}.png")
             ang = float(it.get("tilt", pop.get("phone_tilt", -4)))
             x = it.get("x", pop.get("phone_x", 70))
             y = it.get("y", pop.get("phone_y", 110))
-            chains.append(f"{_vid(f, float(it.get('start') or 0), d)},scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
+            # 가로 자료면 가운데가 아니라 사람·움직임이 있는 쪽을 세로로 잘라 낸다(가운데 자르기는 노트북 화면 조각만 남았다)
+            fx = float(it["focus_x"]) if it.get("focus_x") is not None else subject_x(f)
+            chains.append(f"{_vid(f, float(it.get('start') or 0), d)},crop='min(iw,ih*{sw}/{sh})':ih:'(iw-ow)*{fx:.3f}':0,"
+                          f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
                           f"fps={fps},format=rgba[pv{k}]")
             chains.append(f"{_img(smask, d + 0.5, fps)},format=gray[pm{k}]")
             chains.append(f"[pv{k}][pm{k}]alphamerge[ps{k}]")
@@ -376,7 +469,8 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 run(["-y", "-ss", str(float(it.get("start") or 0)), "-i", str(f), "-frames:v", "1", str(src)])
             pop = look.get("broll", {}).get("popup", {}) if isinstance(look.get("broll"), dict) else {}
             card(src, png, width=int(W * float(it.get("scale") or pop.get("scale", 0.4))), border=int(pop.get("border", 6)),
-                 radius=int(pop.get("radius", 14)), frame=str(it.get("frame") or pop.get("frame") or "white"))
+                 radius=int(pop.get("radius", 14)), frame=str(it.get("frame") or pop.get("frame") or "white"),
+                 aspect=_f(it.get("aspect", pop.get("aspect"))), focus_x=_f(it.get("focus_x")), shadow=pop.get("shadow", True))
             x = it.get("x", pop.get("x", "(W-w)/2"))
             y = it.get("y", pop.get("y", "(H-h)/2-60"))
             # 뒤를 살짝 어둡게 + 카드가 살짝 커지며 등장
