@@ -1,0 +1,464 @@
+"""편집 스타일 따라 하기: 레퍼런스 영상(회원이 준 링크)을 프레임 단위로 재서 '편집 스타일'로 만든다.
+
+재는 것 (숫자로, 영상마다 같은 방법)
+- 화면 구성: 말하는 장면(A롤)과 끼워 넣은 장면(B롤: 화면 가득 / 작은 창), 분당 횟수·길이
+- 자막: 위치(y)·글자 높이·색·테두리 두께, 크게 띄우는 강조 자막
+- 로고: 구석에 계속 떠 있는 작은 그림(위치·크기). 그 '역할'만 가져오고 그림은 회원 로고로 바꾼다.
+- 색감: 말하는 장면의 밝기·대비·채도·색온도
+- 확대: 말하는 장면이 순간 확대(펀치 인)되는 빈도와 배율
+- 효과음: 장면이 바뀌거나 그래픽이 뜨는 순간의 짧은 소리
+숫자로 못 재는 것(글꼴 느낌, 모션 그래픽 모양, 문구 쓰는 법)은 대표 장면 사진을 Claude가 보고 정한다.
+결과는 '유잡스 기획/편집 스타일/<이름>/' 에 style.json + 장면 사진.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+SW, SH = 320, 180  # 재는 해상도
+FPS = 2  # 1초에 2장
+
+DEFAULT = {
+    "name": "기본",
+    "subtitle": {"font": "Black Han Sans", "size": 64, "color": "#FFFFFF", "outline_color": "#000000", "outline": 5,
+                 "y": 950, "max_chars": 20, "box": False, "highlight_numbers": "#FFD200"},
+    "emphasis": {"enabled": True, "size": 96, "color": "#FFFFFF", "outline": 8, "y": 950, "per_min": 0.6},
+    "logo": None,  # {"x","y","w","h","opacity"} — 1920x1080 기준
+    "grade": {"brightness": 0.0, "contrast": 1.0, "saturation": 1.0, "warmth": 0.0},
+    "zoom": {"per_min": 0.0, "scale": 1.0},
+    "broll": {"per_min": 0.0, "full_ratio": 1.0, "avg_sec": 4.0,
+              "label": {"enabled": True, "size": 26, "x": 40, "y": 36},
+              "popup": {"scale": 0.36, "x": 0.03, "y": 0.06, "border": 6}},
+    "chapter": {"enabled": True},
+    "sfx": {"broll": "whoosh", "popup": "pop", "emphasis": "hit", "gain_db": -4},
+}
+
+
+def ffmpeg() -> str:
+    from .video import ffmpeg as f
+    return f()
+
+
+def probe(path: Path) -> dict:
+    out = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(path)], capture_output=True, text=True).stderr
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out)
+    dur = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else 0.0
+    m = re.search(r"Video: .*?(\d{3,5})x(\d{3,5})", out)
+    w, h = (int(m[1]), int(m[2])) if m else (1920, 1080)
+    return {"duration": dur, "w": w, "h": h}
+
+
+def frames(path: Path, fps: float = FPS, w: int = SW, h: int = SH, start: float = 0, dur: float | None = None):
+    """영상을 작은 RGB 프레임으로 하나씩 꺼낸다 (메모리를 적게 쓰게 스트림으로)."""
+    args = [ffmpeg(), "-v", "error", "-ss", str(start), "-i", str(path)]
+    if dur:
+        args += ["-t", str(dur)]
+    args += ["-vf", f"fps={fps},scale={w}:{h}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    p = subprocess.Popen(args, stdout=subprocess.PIPE)
+    n = w * h * 3
+    try:
+        while True:
+            b = p.stdout.read(n)
+            if len(b) < n:
+                break
+            yield np.frombuffer(b, np.uint8).reshape(h, w, 3)
+    finally:
+        p.stdout.close()
+        p.wait()
+
+
+def grab(path: Path, t: float, out: Path, w: int = 1920) -> Path:
+    subprocess.run([ffmpeg(), "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(path), "-frames:v", "1",
+                    "-vf", f"scale={w}:-2", str(out)], check=True)
+    return out
+
+
+def audio(path: Path, sr: int = 16000) -> np.ndarray:
+    b = subprocess.run([ffmpeg(), "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                       capture_output=True).stdout
+    return np.frombuffer(b, np.int16).astype(np.float32) / 32768
+
+
+# ---------- 재기 ----------
+def _gray(f):
+    return f.mean(axis=2)
+
+
+def _sig(f):
+    """장면 비교용 작은 얼굴: 위쪽 70%(자막 자리 빼고) 32x14 흑백."""
+    g = _gray(f[: int(SH * 0.7)])
+    return g.reshape(14, g.shape[0] // 14, 32, SW // 32).mean(axis=(1, 3)) if g.shape[0] % 14 == 0 else \
+        np.array(_resize(g, 32, 14))
+
+
+def _resize(a, w, h):
+    from PIL import Image
+    return np.asarray(Image.fromarray(a.astype(np.uint8)).resize((w, h), Image.BILINEAR), np.float32)
+
+
+def scenes(fs: list[np.ndarray]) -> dict:
+    """말하는 장면(A롤) 기준 그림을 찾고, 프레임마다 A롤인지·B롤(화면 가득/작은 창)인지 가른다."""
+    sig = np.stack([_resize(_gray(f[: int(SH * 0.75)]), 32, 14) for f in fs])
+    med = np.median(sig, axis=0)
+    d = np.abs(sig - med).mean(axis=(1, 2))
+    thr = max(14.0, float(np.percentile(d, 40)) * 2.2)
+    a_roll = d < thr
+    # 다시 기준: A롤로 본 프레임들의 중앙값(처음 기준이 B롤에 끌려가지 않게)
+    if a_roll.sum() > 10:
+        med = np.median(sig[a_roll], axis=0)
+        d = np.abs(sig - med).mean(axis=(1, 2))
+        thr = max(14.0, float(np.percentile(d[a_roll], 90)) * 1.8)
+        a_roll = d < thr
+    # 작은 창(팝업): A롤 기준과 다른 곳이 화면의 일부(5~55%)에만 있는 프레임
+    big = np.stack([_gray(f[: int(SH * 0.75)]) for f in fs])
+    base = np.median(big[a_roll], axis=0) if a_roll.sum() > 10 else np.median(big, axis=0)
+    diff = np.abs(big - base) > 40
+    frac = diff.mean(axis=(1, 2))
+    kind = np.where(a_roll, "a", "full")
+
+    def rect(m):  # 다른 곳이 '네모 하나'로 모여 있으면 작은 창(손·몸 움직임은 모양이 들쭉날쭉)
+        ys, xs = np.nonzero(m)
+        if len(ys) < 30:
+            return False
+        y0, y1, x0, x1 = np.percentile(ys, 2), np.percentile(ys, 98), np.percentile(xs, 2), np.percentile(xs, 98)
+        area = (y1 - y0 + 1) * (x1 - x0 + 1)
+        inside = m[int(y0):int(y1) + 1, int(x0):int(x1) + 1].mean() if area > 0 else 0
+        return 0.03 < area / m.size < 0.6 and inside > 0.72 and (m.sum() - m[int(y0):int(y1) + 1, int(x0):int(x1) + 1].sum()) / m.size < 0.03
+    for i in range(len(fs)):
+        if 0.03 < frac[i] < 0.6 and rect(diff[i]):
+            kind[i] = "popup"
+    return {"kind": kind.tolist(), "dist": d.round(1).tolist(), "base": base, "diff": diff}
+
+
+def segments(kind: list[str], fps: float = FPS) -> list[dict]:
+    out, cur, s = [], None, 0
+    for i, k in enumerate(kind + ["end"]):
+        if k != cur:
+            if cur and cur != "a":
+                out.append({"kind": cur, "start": round(s / fps, 2), "end": round(i / fps, 2)})
+            cur, s = k, i
+    # 0.5초짜리 깜빡임은 버린다
+    return [x for x in out if x["end"] - x["start"] >= 1.0 / fps + 0.01]
+
+
+def logo(fs: list[np.ndarray], kind: list[str]) -> dict | None:
+    """구석에 계속 떠 있는 작은 그림: 여러 장면(A롤·B롤 모두)에서 변하지 않는 윤곽이 있는 곳."""
+    pick = fs[:: max(1, len(fs) // 120)]
+    g = np.stack([_gray(f) for f in pick]).astype(np.float32)
+    gx = np.abs(np.diff(g, axis=2))[:, :-1, :]
+    gy = np.abs(np.diff(g, axis=1))[:, :, :-1]
+    edge = (gx + gy)
+    mean_e, std_g = edge.mean(axis=0), g[:, :-1, :-1].std(axis=0)
+    keep = (mean_e > 10) & (std_g < 18)  # 늘 윤곽이 있고 밝기가 거의 안 변함
+    best = None
+    for name, ys, xs in (("왼쪽 위", slice(0, SH // 4), slice(0, SW // 4)), ("오른쪽 위", slice(0, SH // 4), slice(SW * 3 // 4, SW - 1)),
+                         ("왼쪽 아래", slice(SH * 3 // 4, SH - 1), slice(0, SW // 4)), ("오른쪽 아래", slice(SH * 3 // 4, SH - 1), slice(SW * 3 // 4, SW - 1))):
+        m = keep[ys, xs]
+        if m.sum() < 6:
+            continue
+        yy, xx = np.nonzero(m)
+        y0, y1, x0, x1 = yy.min() + ys.start, yy.max() + ys.start, xx.min() + xs.start, xx.max() + xs.start
+        if (y1 - y0) < 2 or (x1 - x0) < 4:
+            continue
+        sc = 1920 / SW
+        box = {"corner": name, "x": int(x0 * sc) - 6, "y": int(y0 * sc) - 6, "w": int((x1 - x0 + 1) * sc) + 12,
+               "h": int((y1 - y0 + 1) * sc) + 12, "pixels": int(m.sum())}
+        if not best or box["pixels"] > best["pixels"]:
+            best = box
+    return best
+
+
+def logo_full(ims: list[np.ndarray]) -> dict | None:
+    """원본 해상도 사진 여러 장에서, 구석에 늘 같은 자리에 있는 흰 글씨(그림자·테두리 있는)를 찾는다."""
+    if len(ims) < 6:
+        return None
+    H, W = ims[0].shape[:2]
+    best = None
+    for name, ys, xs in (("왼쪽 위", slice(0, H // 6), slice(0, W // 4)), ("오른쪽 위", slice(0, H // 6), slice(W * 3 // 4, W)),
+                         ("왼쪽 아래", slice(H * 5 // 6, H), slice(0, W // 4)), ("오른쪽 아래", slice(H * 5 // 6, H), slice(W * 3 // 4, W))):
+        hits = []
+        for im in ims:
+            c = im[ys, xs]
+            white = c.min(axis=2) > 205
+            dark = c.max(axis=2) < 90
+            near = np.zeros_like(white)
+            for dy in (-2, 0, 2):
+                for dx in (-2, 0, 2):
+                    near |= np.roll(np.roll(dark, dy, 0), dx, 1)
+            hits.append(white & near)
+        stay = np.mean(hits, axis=0) > 0.7
+        if stay.sum() < 25:
+            continue
+        yy, xx = np.nonzero(stay)
+        box = {"corner": name, "x": int(xx.min() + xs.start) - 4, "y": int(yy.min() + ys.start) - 4,
+               "w": int(xx.max() - xx.min()) + 8, "h": int(yy.max() - yy.min()) + 8, "pixels": int(stay.sum())}
+        if not best or box["pixels"] > best["pixels"]:
+            best = box
+    return best
+
+
+def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[float], work: Path, keep: list | None = None) -> dict:
+    """A롤 프레임 아래쪽의 흰 글씨(검은 테두리)를 찾아 위치·글자 높이·테두리를 잰다. 정확히 재려고 원본 해상도로 몇 장 더 본다."""
+    idx = [i for i, k in enumerate(kind) if k == "a"]
+    if not idx:
+        idx = list(range(len(kind)))
+    pick = [idx[int(j)] for j in np.linspace(0, len(idx) - 1, min(24, len(idx)))]
+    rows, heights, strokes, ys, colors = [], [], [], [], []
+    from PIL import Image
+    for i in pick:
+        p = grab(src, starts[i], work / "_sub.png")
+        im = np.asarray(Image.open(p).convert("RGB")).astype(np.int16)
+        if keep is not None:
+            keep.append(im)
+        H = im.shape[0]
+        band = im[int(H * 0.62):]
+        white = (band.min(axis=2) > 215)
+        dark = (band.max(axis=2) < 50)
+        # 흰 픽셀 가까이에 검은 픽셀(테두리)이 있는 줄만
+        near = np.zeros_like(white)
+        for dy in (-3, 0, 3):
+            for dx in (-3, 0, 3):
+                near |= np.roll(np.roll(dark, dy, 0), dx, 1)
+        txt = white & near
+        r = txt.sum(axis=1)
+        on = np.nonzero(r > max(6, r.max() * 0.15))[0] if r.max() > 0 else []
+        if len(on) < 8:
+            continue
+        # 가장 긴 연속 덩어리 = 자막 한 줄
+        groups = np.split(on, np.nonzero(np.diff(on) > 4)[0] + 1)
+        g = max(groups, key=len)
+        y0, y1 = int(g[0] + H * 0.62), int(g[-1] + H * 0.62)
+        heights.append(y1 - y0)
+        ys.append((y0 + y1) / 2)
+        cols = np.nonzero(txt[g[0]:g[-1] + 1].any(axis=0))[0]
+        rows.append((int(cols.min()), int(cols.max())) if len(cols) else (0, 0))
+        # 테두리 두께: 글씨 가로줄 가운데에서 흰 → 검은 → 배경 길이
+        mid = band[(g[0] + g[-1]) // 2]
+        wr = np.nonzero(mid.min(axis=1) > 215)[0]
+        if len(wr):
+            x = wr[0]
+            k = 0
+            while x - k - 1 >= 0 and mid[x - k - 1].max() < 60:
+                k += 1
+            strokes.append(k)
+        wm = white[g[0]:g[-1] + 1]
+        colors.append(band[g[0]:g[-1] + 1][wm].mean(axis=0) if wm.any() else [255, 255, 255])
+    if not heights:
+        return {"found": False}
+    h = float(np.median(heights))
+    big = [x for x in heights if x > h * 1.45]
+    return {"found": True, "y": int(np.median(ys)), "text_height": int(h), "size": int(round(h * 1.32)),
+            "outline": int(np.median(strokes)) if strokes else 0,
+            "color": "#%02X%02X%02X" % tuple(int(c) for c in np.median(np.array(colors), axis=0)),
+            "width_ratio": round(float(np.median([b - a for a, b in rows])) / 1920, 2) if rows else None,
+            "big_share": round(len(big) / len(heights), 2), "samples": len(heights)}
+
+
+def grade(fs: list[np.ndarray], kind: list[str]) -> dict:
+    a = [f[: int(SH * 0.75)] for f, k in zip(fs, kind) if k == "a"] or fs
+    x = np.stack(a[:: max(1, len(a) // 80)]).astype(np.float32)
+    y = 0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]
+    mx, mn = x.max(axis=-1), x.min(axis=-1)
+    sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1), 0)
+    return {"luma": round(float(y.mean()), 1), "contrast": round(float(y.std()), 1), "saturation": round(float(sat.mean()), 3),
+            "warmth": round(float((x[..., 0] - x[..., 2]).mean()), 1)}
+
+
+def zooms(fs: list[np.ndarray], kind: list[str]) -> dict:
+    """A롤끼리 비교해 확대된 프레임(펀치 인)을 센다: 기준 그림을 1.05~1.3배 키웠을 때 더 비슷하면 확대."""
+    idx = [i for i, k in enumerate(kind) if k == "a"]
+    if len(idx) < 20:
+        return {"per_min": 0.0, "scale": 1.0, "share": 0.0}
+    g = [_gray(fs[i][: int(SH * 0.7)]) for i in idx]
+    base = np.median(np.stack(g[:: max(1, len(g) // 60)]), axis=0)
+    hh, ww = base.shape
+    cand = {}
+    for s in (1.08, 1.15, 1.22, 1.3):
+        cw, ch = int(ww / s), int(hh / s)
+        x0, y0 = (ww - cw) // 2, (hh - ch) // 2
+        cand[s] = _resize(base[y0:y0 + ch, x0:x0 + cw], ww, hh)
+    hit, scales = [], []
+    for j, f in enumerate(g):
+        d1 = np.abs(f - base).mean()
+        ds = {s: np.abs(f - c).mean() for s, c in cand.items()}
+        s, dz = min(ds.items(), key=lambda kv: kv[1])
+        z = dz < d1 * 0.8
+        hit.append(z)
+        if z:
+            scales.append(s)
+    hit = np.array(hit)
+    starts = int(((hit[1:].astype(int) - hit[:-1].astype(int)) == 1).sum() + (1 if hit[0] else 0))
+    mins = len(fs) / FPS / 60
+    return {"per_min": round(starts / mins, 2) if mins else 0.0, "share": round(float(hit.mean()), 2),
+            "scale": float(np.median(scales)) if scales else 1.0}
+
+
+def sfx(wav: np.ndarray, events: list[float], sr: int = 16000) -> dict:
+    """장면이 바뀌는 순간 ±0.25초에 '말소리가 아닌 짧고 센 소리'(고음 에너지 급증)가 있는지."""
+    if not len(wav) or not events:
+        return {"checked": 0, "with_sound": 0}
+    hop = sr // 100
+    n = len(wav) // hop
+    fr = wav[: n * hop].reshape(n, hop)
+    hi = np.abs(np.diff(fr, axis=1)).mean(axis=1)  # 고음 성분(차분) 크기
+    base = np.median(hi) + 1e-6
+    hits = 0
+    for t in events:
+        i = int(t * 100)
+        win = hi[max(0, i - 25): i + 25]
+        if len(win) and win.max() > base * 6:
+            hits += 1
+    return {"checked": len(events), "with_sound": hits}
+
+
+def _rm(p: Path) -> None:
+    try:
+        p.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = print) -> dict:
+    """레퍼런스 영상 하나를 재서 report.json + 대표 장면 사진을 남긴다."""
+    src, out = Path(src), Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    info = probe(src)
+    log(f"영상 길이 {int(info['duration'] // 60)}분 {int(info['duration'] % 60)}초 — 장면을 1초에 {FPS}장씩 보는 중…")
+    fs = list(frames(src))
+    starts = [i / FPS for i in range(len(fs))]
+    log(f"프레임 {len(fs)}장 — 말하는 장면과 끼워 넣은 장면 가르는 중…")
+    sc = scenes(fs)
+    kind = sc["kind"]
+    segs = segments(kind)
+    mins = info["duration"] / 60 or 1
+    full = [s for s in segs if s["kind"] == "full"]
+    pops = [s for s in segs if s["kind"] == "popup"]
+    log("자막·로고·색감·확대 재는 중…")
+    full_ims: list = []
+    sub = subtitle(fs, kind, src, starts, out, keep=full_ims)
+    lg = logo_full(full_ims) or logo(fs, kind)  # 사진은 모두 가로 1920으로 뽑아서 1920x1080 기준 값
+    gr = grade(fs, kind)
+    zm = zooms(fs, kind)
+    log("효과음 찾는 중…")
+    try:
+        sx = sfx(audio(src), [s["start"] for s in segs])
+    except Exception:  # noqa: BLE001
+        sx = {"checked": 0, "with_sound": 0}
+    # 대표 장면 사진: A롤(자막) 2장, 화면 가득 B롤 최대 6장, 작은 창 최대 4장, 로고 확대
+    shots = []
+
+    def take(t, name):
+        p = grab(src, t, out / f"{name}.jpg", 1280)
+        shots.append({"file": p.name, "t": round(t, 1), "what": name.split("_")[0]})
+
+    a_idx = [i for i, k in enumerate(kind) if k == "a"]
+    for j in (len(a_idx) // 3, 2 * len(a_idx) // 3):
+        if a_idx:
+            take(starts[a_idx[j]], f"말하는장면_{j}")
+    for n, s in enumerate(sorted(full, key=lambda s: -(s["end"] - s["start"]))[:6]):
+        take((s["start"] + s["end"]) / 2, f"화면가득_{n}")
+    for n, s in enumerate(pops[:4]):
+        take((s["start"] + s["end"]) / 2, f"작은창_{n}")
+    if lg:
+        from PIL import Image
+        p = grab(src, starts[a_idx[len(a_idx) // 2]] if a_idx else 1, out / "_logo_full.png")
+        im = Image.open(p)
+        im.crop((max(0, lg["x"]), max(0, lg["y"]), lg["x"] + lg["w"], lg["y"] + lg["h"])).resize(
+            (lg["w"] * 3, lg["h"] * 3)).save(out / "로고_확대.png")
+        _rm(p)
+        shots.append({"file": "로고_확대.png", "what": "로고"})
+    _rm(out / "_sub.png")
+    rep = {"source": str(src), "duration": round(info["duration"], 1), "size": [info["w"], info["h"]],
+           "a_roll_share": round(kind.count("a") / len(kind), 2) if kind else 0,
+           "broll": {"full_per_min": round(len(full) / mins, 2), "popup_per_min": round(len(pops) / mins, 2),
+                     "full_avg_sec": round(float(np.mean([s["end"] - s["start"] for s in full])), 1) if full else 0,
+                     "popup_avg_sec": round(float(np.mean([s["end"] - s["start"] for s in pops])), 1) if pops else 0,
+                     "segments": segs[:200]},
+           "subtitle": sub, "logo": lg, "grade": gr, "zoom": zm, "sfx": sx, "shots": shots}
+    (out / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    log("다 쟀어요.")
+    return rep
+
+
+def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
+    """잰 숫자로 스타일 초안을 만든다. Claude가 사진을 보고 다듬는다."""
+    st = json.loads(json.dumps(DEFAULT))
+    st["name"] = name
+    sub = rep.get("subtitle") or {}
+    if sub.get("found"):
+        st["subtitle"].update({"size": sub["size"], "y": sub["y"], "outline": max(2, sub["outline"]), "color": sub["color"]})
+        st["emphasis"]["size"] = int(sub["size"] * 1.5)
+        st["emphasis"]["y"] = sub["y"]
+    if rep.get("logo"):
+        st["logo"] = {k: rep["logo"][k] for k in ("x", "y", "w", "h")} | {"opacity": 1.0, "corner": rep["logo"]["corner"]}
+    b = rep.get("broll") or {}
+    tot = (b.get("full_per_min") or 0) + (b.get("popup_per_min") or 0)
+    st["broll"].update({"per_min": round(tot, 2), "full_ratio": round((b.get("full_per_min") or 0) / tot, 2) if tot else 1.0,
+                        "avg_sec": b.get("full_avg_sec") or 4.0})
+    z = rep.get("zoom") or {}
+    st["zoom"] = {"per_min": z.get("per_min", 0), "scale": z.get("scale", 1.0)}
+    if my_grade and rep.get("grade"):
+        st["grade"] = match_grade(my_grade, rep["grade"])
+    sx = rep.get("sfx") or {}
+    if sx.get("checked") and sx["with_sound"] / sx["checked"] < 0.25:
+        st["sfx"] = {"broll": None, "popup": None, "emphasis": None, "gain_db": -4}
+    return st
+
+
+def match_grade(mine: dict, ref: dict) -> dict:
+    """내 촬영본 색감을 레퍼런스 쪽으로: 밝기 차이, 대비 비율, 채도 비율, 색온도 차이(ffmpeg eq·colorbalance 값)."""
+    return {"brightness": round(max(-0.25, min(0.25, (ref["luma"] - mine["luma"]) / 255)), 3),
+            "contrast": round(max(0.7, min(1.4, ref["contrast"] / max(mine["contrast"], 1))), 3),
+            "saturation": round(max(0.5, min(1.6, ref["saturation"] / max(mine["saturation"], 1e-3))), 3),
+            "warmth": round(max(-0.2, min(0.2, (ref["warmth"] - mine["warmth"]) / 255)), 3)}
+
+
+# ---------- 저장 ----------
+def styles_dir() -> Path:
+    from .engine import HOME
+    d = HOME / "편집 스타일"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def safe(name: str) -> str:
+    return re.sub(r'[\\/:*?"<>|]+', " ", str(name)).strip()[:40] or "내 스타일"
+
+
+def save(st: dict) -> Path:
+    d = styles_dir() / safe(st.get("name"))
+    d.mkdir(parents=True, exist_ok=True)
+    merged = json.loads(json.dumps(DEFAULT))
+    for k, v in st.items():
+        if isinstance(v, dict) and isinstance(merged.get(k), dict):
+            merged[k].update(v)
+        else:
+            merged[k] = v
+    merged["name"] = safe(st.get("name"))
+    (d / "style.json").write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
+    return d / "style.json"
+
+
+def load(name: str) -> dict | None:
+    p = styles_dir() / safe(name) / "style.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def list_styles() -> list[dict]:
+    out = []
+    for p in sorted(styles_dir().glob("*/style.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            out.append({"name": d.get("name") or p.parent.name, "source": d.get("source_url", ""),
+                        "folder": str(p.parent), "updated": int(p.stat().st_mtime)})
+        except (OSError, ValueError):
+            continue
+    return out

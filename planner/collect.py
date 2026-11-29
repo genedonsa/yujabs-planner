@@ -448,3 +448,33 @@ def audio_transcript(url: str, max_sec: int = 1500, log=lambda m: None) -> list[
         return out
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def download_video(url: str, dest: Path, max_height: int = 1080, log=lambda m: None) -> Path:
+    """편집 스타일 따라 하기용: 레퍼런스 영상을 화질 그대로(최대 1080p) 받는다. 자막 크기·위치를 재려면 원래 해상도가 필요하다."""
+    import subprocess
+    from . import video as V
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    last = None
+    for pc in ([], ["tv", "web_safari"], ["mweb"]):
+        opts = {**BASE_OPTS, "skip_download": False, "noplaylist": True,
+                "format": f"bv*[height<={max_height}][ext=mp4]+ba[ext=m4a]/bv*[height<={max_height}]+ba/b[height<={max_height}]/b",
+                "merge_output_format": "mp4", "ffmpeg_location": V.ffmpeg(), "outtmpl": str(dest / "ref.%(ext)s")}
+        if pc:
+            opts["extractor_args"] = {"youtube": {"player_client": pc}}
+        try:
+            log("레퍼런스 영상 받는 중…")
+            with YoutubeDL(opts) as ydl:
+                ydl.extract_info(url, download=True)
+            got = [f for f in dest.iterdir() if f.name.startswith("ref.") and not f.name.endswith((".part", ".ytdl"))]
+            if got:
+                f = got[0]
+                if f.suffix.lower() != ".mp4":  # 합치기가 안 된 경우 mp4로
+                    mp4 = dest / "ref.mp4"
+                    subprocess.run([V.ffmpeg(), "-y", "-loglevel", "error", "-i", str(f), "-c", "copy", str(mp4)], check=True)
+                    f = mp4
+                return f
+        except Exception as e:  # noqa: BLE001
+            last = e
+    raise RuntimeError(f"레퍼런스 영상을 받지 못했어요 ({str(last)[:150]})")

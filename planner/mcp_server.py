@@ -88,13 +88,24 @@ TOOLS = [
     {"name": "make_video", "description": "촬영본 폴더의 영상(mp4·mov)을 이어 붙여 받아쓰기 → 무음·추임새·NG 컷 → 자막·음량 맞춘 최종본을 만들기 시작한다. 결과는 그 폴더 안 '콘봇_완성'.",
      "inputSchema": _o({"folder": S, "style": {"type": "string", "description": "'유잡스 기본'(기본) 또는 '깔끔 자막'"}}, ["folder"])},
     {"name": "video_status", "description": "make_video / edit_video 진행 상황.", "inputSchema": _o({})},
+    {"name": "analyze_edit_style", "description": "편집 스타일 따라 하기 1단계: 회원이 준 유튜브 링크(또는 내 컴퓨터 영상 파일)를 받아 1초 2장씩 재서 자막 위치·크기·테두리, 로고 자리, 색감, 확대 빈도, 화면 가득 B롤·작은 창의 빈도와 길이, 효과음을 숫자로 내고, 대표 장면 사진을 돌려준다. 처음 부르면 시작하고(2~5분), 다시 부르면 결과. 결과 사진을 직접 보고 how_to_use대로 스타일을 다듬어 save_edit_style로 저장한다.",
+     "inputSchema": _o({"url": S, "file": S, "name": {"type": "string", "description": "스타일 이름(예: '인도소년 스타일')"}}, ["name"])},
+    {"name": "save_edit_style", "description": "편집 스타일 저장(회원의 '내 편집 스타일'). style: {name, subtitle{font,size,color,outline_color,outline,shadow,y,max_chars,highlight_numbers}, emphasis{mode:'big_sub',size,color}, logo{text 또는 image(회원 로고 파일 경로),x,y,size}, grade{brightness,contrast,saturation,warmth}, zoom{scale}, broll{per_min,avg_sec,popup{scale,x,y}}, sfx{broll,popup,emphasis: whoosh|pop|hit|ding|null, gain_db}, notes}. 저장하면 다음 영상부터 이 스타일을 고를 수 있다.",
+     "inputSchema": _o({"style": {"type": "object"}, "make_default": {"type": "boolean"}}, ["style"])},
+    {"name": "list_edit_styles", "description": "회원이 저장한 편집 스타일 목록과 지금 기본 스타일.", "inputSchema": _o({})},
+    {"name": "preview_edit_style", "description": "편집 시안: 영상을 다시 만들기 전에, 이 스타일을 회원의 완성본 장면에 입힌 사진(자막·로고·색감·강조·확대)을 만들어 돌려준다(몇 초). 회원에게 항목별(자막 글꼴·크기·위치 / 강조·확대 / 로고 / 색감 / 효과음 / 끼워 넣기)로 보여 주고 피드백을 받아 save_edit_style로 고친다.",
+     "inputSchema": _o({"name": S, "folder": S, "times": {"type": "array", "items": {"type": "number"}}}, ["name", "folder"])},
+    {"name": "list_materials", "description": "촬영 폴더와 그 안 '자료' 폴더의 끼워 넣을 자료(영상·사진) 목록과 길이. edit_video의 inserts에 이름 그대로 쓴다.",
+     "inputSchema": _o({"folder": S}, ["folder"])},
     {"name": "get_video_lines", "description": "만든 영상의 자막 줄 목록(번호·시간·글·강조·챕터). folder는 촬영 폴더 또는 그 안 '콘봇_완성'.",
      "inputSchema": _o({"folder": S}, ["folder"])},
-    {"name": "edit_video", "description": "자막 줄 번호로 한꺼번에 고쳐 다시 만든다(받아쓰기는 다시 안 해서 빠름). drop: 뺄 줄 번호들, fix/emphasis/chapters: {\"줄번호\": \"글\"}.",
+    {"name": "edit_video", "description": "자막 줄 번호로 한꺼번에 고쳐 다시 만든다(받아쓰기는 다시 안 해서 빠름). drop: 뺄 줄 번호들, fix/emphasis/chapters: {\"줄번호\": \"글\"}. style: 입힐 편집 스타일 이름. zoom: 순간 확대할 줄 번호들. inserts: 끼워 넣기 [{line: 시작 줄 번호, file: list_materials의 이름, kind: 'full'(화면 가득)|'popup'(작은 창), dur: 초, start: 자료 영상의 시작 초, label: '출처: 채널 · 제목'(남의 영상이면 꼭), subs: [[자료 안 시작 초, 길이, 한국어 번역]]}].",
      "inputSchema": _o({"folder": S, "drop": {"type": "array", "items": {"type": "integer"}},
                         "fix": {"type": "object", "additionalProperties": S},
                         "emphasis": {"type": "object", "additionalProperties": S},
-                        "chapters": {"type": "object", "additionalProperties": S}}, ["folder"])},
+                        "chapters": {"type": "object", "additionalProperties": S},
+                        "style": S, "zoom": {"type": "array", "items": {"type": "integer"}},
+                        "inserts": {"type": "array", "items": {"type": "object"}}}, ["folder"])},
 ]
 FREE = {"cornbot_status", "open_cornbot_window", "analysis_status", "video_status", "find_folders"}
 
@@ -215,7 +226,8 @@ class Server:
                 "last_analysis": last.get("date"), "references": len(last.get("refs") or []),
                 "weekly_post_date": self._weekly().get("date"), "weekly_videos": len(self._weekly().get("items") or []),
                 "saved_plans": plans, "data_folder": str(HOME),
-                "analysis_running": self.job["running"], "video_running": self.vjob["running"]}
+                "analysis_running": self.job["running"], "video_running": self.vjob["running"],
+                "helper": {"pid": os.getpid(), "dock": _dock_type()} if sys.platform == "darwin" else None}
 
     def t_check_role_models(self, a):
         from . import rolecheck
@@ -503,7 +515,7 @@ class Server:
         if self.vjob["running"]:
             return "이미 영상을 만들고 있어요. video_status로 확인하세요."
         folder = self._folder(a["folder"])
-        style = a.get("style") or "유잡스 기본"
+        style = a.get("style") or self._settings().get("edit_style") or "유잡스 기본"
         self.vjob = {"running": True, "log": [], "error": None, "result": None, "folder": str(folder), "started": time.time()}
 
         def work():
@@ -553,11 +565,120 @@ class Server:
                 "minutes_after": round(d["after"] / 60, 1), "lines": lines,
                 "note": "time은 원본 촬영 기준 시간이에요. 설명란 챕터 시간은 edit_video 결과의 chapters_at을 쓰세요."}
 
+    STYLE_HOW = ("사진을 직접 보고 아래를 정해 save_edit_style로 저장하세요. 숫자(measured)는 출발점이에요.\n"
+                 "- 자막: 글꼴 느낌(굵은 고딕이면 'Pretendard Black', 둥근 글씨면 'Jua', 두꺼운 제목체면 'Black Han Sans'), 크기(size≈글자 높이×1.3), 색, 테두리·그림자, 위치 y(1080 기준 가운데).\n"
+                 "- 강조: 핵심 숫자·결론 줄을 자막 자체를 크게 하는지(mode 'big_sub'), 크기, 색. 그때 화면이 살짝 커지면 zoom.scale(1.05~1.15).\n"
+                 "- 로고: 레퍼런스의 로고·채널 이름은 절대 가져오지 마세요. 자리(x,y)와 크기만 쓰고, 내용은 회원 것(logo.text = 회원 채널 이름, 회원이 로고 파일을 주면 logo.image = 파일 경로).\n"
+                 "- 끼워 넣기: 화면 가득 B롤·작은 창 빈도와 길이(broll.per_min, avg_sec), 작은 창 크기·자리, 남의 영상일 때 출처 표시.\n"
+                 "- 효과음: 장면 전환·작은 창·강조에 쓰는지(whoosh·pop·hit·ding 중, 안 쓰면 null). 콘봇이 직접 만든 소리라 저작권 걱정이 없어요.\n"
+                 "- 숫자로 못 재는 것(모션 그래픽 모양, 손글씨 강조 등)은 notes에 적어 두세요.\n"
+                 "저장한 뒤 preview_edit_style로 시안을 만들어 회원에게 항목별로 보여 주고, 피드백을 받아 고친 다음 영상을 만드세요.")
+
+    def t_analyze_edit_style(self, a):
+        from . import style as SY
+        name = SY.safe(a.get("name") or "내 스타일")
+        d = SY.styles_dir() / name
+        job = getattr(self, "_sjob", None)
+        if job and job["name"] == name and job["running"]:
+            return {"status": "재는 중", "recent_log": job["log"][-3:], "next": "1분쯤 뒤 다시 부르세요."}
+        if job and job["name"] == name and job.get("error"):
+            err = job["error"]
+            self._sjob = None
+            raise Need(err)
+        rep_p = d / "report.json"
+        if rep_p.exists() and not (a.get("url") or a.get("file")) or (job and job["name"] == name and job.get("done")):
+            rep = json.loads(rep_p.read_text(encoding="utf-8"))
+            draft = SY.draft_style(rep, name)
+            draft["source_url"] = a.get("url") or rep.get("source")
+            if not draft.get("logo"):
+                draft["logo"] = {"x": 48, "y": 40, "size": 30}
+            draft["logo"]["text"] = (self._me().get("name") or "")
+            self._sjob = None
+            shots = [str(d / x["file"]) for x in rep.get("shots", [])][:10]
+            return {"status": "다 쟀어요", "measured": {k: rep.get(k) for k in ("duration", "a_roll_share", "subtitle", "logo", "grade", "zoom", "sfx")},
+                    "broll": {k: v for k, v in (rep.get("broll") or {}).items() if k != "segments"},
+                    "draft_style": draft, "photos": [Path(p).name for p in shots], "how_to_use": self.STYLE_HOW, "_images": shots}
+        if not (a.get("url") or a.get("file")):
+            raise Need("레퍼런스 영상 링크(url)나 파일(file)을 주세요.")
+        self._sjob = {"name": name, "running": True, "log": [], "error": None, "done": False}
+
+        def work():
+            from . import collect
+            try:
+                src = Path(a["file"]).expanduser() if a.get("file") else collect.download_video(a["url"], d, log=self._sjob["log"].append)
+                SY.analyze(src, d, log=self._sjob["log"].append)
+                self._sjob["done"] = True
+            except Exception as e:  # noqa: BLE001
+                self._sjob["error"] = f"스타일을 재지 못했어요: {str(e)[:200]}"
+            finally:
+                self._sjob["running"] = False
+        threading.Thread(target=work, daemon=True).start()
+        return {"status": "시작", "next": "2~5분 걸려요. 1분쯤 뒤 같은 이름으로 다시 부르세요(url 없이)."}
+
+    def t_save_edit_style(self, a):
+        from . import style as SY
+        st = a.get("style")
+        if isinstance(st, str):
+            try:
+                st = json.loads(st)
+            except ValueError:
+                raise Need("style은 JSON 객체로 보내 주세요.")
+        if not isinstance(st, dict) or not st.get("name"):
+            raise Need("style.name(스타일 이름)이 필요해요.")
+        p = SY.save(st)
+        if a.get("make_default", True):
+            from . import run as R
+            s = R.load_settings()
+            s["edit_style"] = SY.safe(st["name"])
+            R.save_settings(s)
+        return {"saved": SY.safe(st["name"]), "file": str(p), "next": "preview_edit_style로 시안을 만들어 회원에게 보여 주세요."}
+
+    def t_list_edit_styles(self, a):
+        from . import style as SY
+        return {"styles": SY.list_styles(), "default": self._settings().get("edit_style") or "유잡스 기본",
+                "built_in": ["유잡스 기본", "깔끔 자막"]}
+
+    def t_preview_edit_style(self, a):
+        from . import style as SY
+        from . import video as V
+        look = SY.load(a["name"])
+        if not look:
+            raise Need(f"'{a['name']}' 스타일이 없어요. list_edit_styles로 이름을 확인하세요.")
+        out = self._out(a["folder"])
+        d = json.loads((Path(out) / "작업" / "edit.json").read_text(encoding="utf-8"))
+        times = a.get("times")
+        if not times:  # 보통 줄 · 강조 줄 · 긴 줄을 골라 4장
+            ivs = [tuple(x) for x in d["intervals"]]
+            its = d["items"]
+            pick = [its[len(its) // 5], its[len(its) // 2], its[(len(its) * 4) // 5]] if its else []
+            pick += [x for x in its if x.get("emph")][:1]
+            times = [round((V._remap(x["s"], ivs) + V._remap(x["e"], ivs)) / 2, 2) for x in pick]
+        files = V.preview(str(out), look, [float(t) for t in times][:6], str(SY.styles_dir() / SY.safe(a["name"]) / "시안"))
+        return {"times": times, "note": "회원에게 사진과 함께 항목별로 물어보세요: 자막 글꼴·크기·위치, 강조 방식, 로고, 색감, 효과음, 끼워 넣기.",
+                "_images": files}
+
+    def t_list_materials(self, a):
+        from . import video as V
+        folder = self._folder(a["folder"])
+        out = []
+        for root in (folder, folder / "자료"):
+            if not root.is_dir():
+                continue
+            for p in sorted(root.rglob("*")):
+                if p.is_file() and not p.name.startswith(".") and "콘봇_완성" not in p.parts and \
+                        p.suffix.lower() in V.VIDEO_EXT | {".png", ".jpg", ".jpeg", ".webp"}:
+                    item = {"file": str(p.relative_to(folder)), "kind": "사진" if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} else "영상"}
+                    if item["kind"] == "영상":
+                        item["seconds"] = round(V._duration(p), 1)
+                    out.append(item)
+        return {"folder": str(folder), "materials": out[:120],
+                "note": "촬영 원본(IMG_…)은 넣지 마세요. 남의 영상이면 label에 출처를, 외국어면 subs에 한국어 번역을 넣어요."}
+
     def t_edit_video(self, a):
         if self.vjob["running"]:
             return "이미 영상을 만들고 있어요. video_status로 확인하세요."
         out = self._out(a["folder"])
-        args = {k: a.get(k) for k in ("drop", "fix", "emphasis", "chapters")}
+        args = {k: a.get(k) for k in ("drop", "fix", "emphasis", "chapters", "inserts", "zoom", "style")}
         self.vjob = {"running": True, "log": [], "error": None, "result": None, "folder": str(out), "started": time.time()}
 
         def work():
@@ -698,6 +819,10 @@ def _leave_dock() -> None:
     _DOCK_SEEN = time.time()
     t0 = _dock_type()
     if t0 in (None, "BackgroundOnly"):
+        if not getattr(_leave_dock, "said", False) and sys.platform == "darwin":
+            _leave_dock.said = True
+            lst = _lsinfo()
+            _dock_log(f"시작: 등록 {t0} (목록 {len(lst)}자, 내 pid 줄 {'있음' if f'pid = {os.getpid()}' in lst else '없음'}, 부모 {os.getppid()})")
         return
     _dock_log(f"등록 종류 {t0}")
     if t0 == "Foreground" or t0 == "Unknown":
@@ -833,6 +958,21 @@ def serve() -> None:
             threading.Thread(target=handle, args=(r,), daemon=True).start()
 
 
+def _image(path) -> dict | None:
+    """Claude가 직접 볼 수 있게 사진을 대화에 넣는다(긴 변 1280px JPEG)."""
+    try:
+        import base64
+        import io
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+        im.thumbnail((1280, 1280))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=82)
+        return {"type": "image", "data": base64.b64encode(b.getvalue()).decode(), "mimeType": "image/jpeg"}
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def call(srv: Server, name: str, args: dict) -> dict:
     fn = getattr(srv, f"t_{name}", None)
     if fn is None:
@@ -841,8 +981,9 @@ def call(srv: Server, name: str, args: dict) -> dict:
         if name not in FREE:
             srv._check()
         out = fn(args)
+        imgs = out.pop("_images", []) if isinstance(out, dict) else []
         text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, indent=1)
-        return {"content": [{"type": "text", "text": text}]}
+        return {"content": [{"type": "text", "text": text}] + [_image(p) for p in imgs if _image(p)]}
     except Need as e:
         return {"isError": True, "content": [{"type": "text", "text": str(e)}]}
     except Exception as e:
