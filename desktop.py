@@ -355,11 +355,20 @@ class Api:
         return self.open_url("https://claude.ai/new")
 
     # ---- 나의 미래 채널 (롤모델 점검) ----
-    FUTURE_PROMPT = "콘봇 롤모델 점검으로 내 미래 채널을 그려 줘. 롤모델마다 지금 수익 구조, 타깃과 타깃의 문제, 내가 줄 가치, 운영자의 하루, 미래의 내 모습을 나에게 대입해서 보여 주고 콘봇에 저장해 줘."
+    FUTURE_PROMPT = ("콘봇 롤모델 점검으로 내 미래 채널을 그려 줘. 롤모델마다 지금 수익 구조, 타깃과 타깃의 문제, 내가 줄 가치, "
+                     "운영자의 하루, 미래의 내 모습을 나에게 대입하고, 이 하루를 살 만큼 좋아하는 일인지, 돈이 생각보다 안 벌려도 괜찮은지, "
+                     "이 분야에서 힘든 일이 터져도 괜찮은지 솔직하게 짚어서 콘봇에 저장해 줘.")
 
     def future_list(self) -> list:
         from planner import rolecheck
         return rolecheck.load_future(E.HOME)
+
+    def future_answer(self, role: str, key: str, value: str) -> dict:
+        from planner import rolecheck
+        try:
+            return {"ok": True, "answers": rolecheck.answer_future(E.HOME, role, key, value)}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
 
     def ask_claude_future(self) -> dict:
         """Claude 앱에 붙여 넣을 말을 복사하고 Claude 앱을 연다."""
