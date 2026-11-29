@@ -42,6 +42,28 @@ def kind_of(name: str) -> str:
     return next(k for n, k, _ in _RX if n == name)
 
 
+CRITICAL = ("광고", "실망", "별로", "사기", "거짓", "팔이", "돈벌이", "뻔한", "구독 취소", "구취", "변했", "예전이 낫", "지겹", "노잼", "어그로", "과장")
+
+
+def hard_signals(longs: list, base: float, comments: list[dict], today: date) -> dict:
+    """이 분야의 '힘든 일'을 상상할 재료: 쉬었던 기간, 평소 절반도 안 나온 영상 비율, 의심·불만 댓글."""
+    ds = sorted({v.upload_date for v in longs if v.upload_date})
+    gap, gap_end = 0, None
+    for a, b in zip(ds, ds[1:]):
+        if (b - a).days > gap:
+            gap, gap_end = (b - a).days, b
+    gap_end = gap_end or (ds[-1] if ds else None)
+    if ds and (today - ds[-1]).days > gap:  # 지금 쉬고 있는 중
+        gap, gap_end = (today - ds[-1]).days, today
+    flops = [v for v in longs if base and v.views and v.views < base * 0.5 and (today - v.upload_date).days >= 14]
+    seen = [v for v in longs if v.upload_date and (today - v.upload_date).days >= 14]
+    crit = [c for c in comments if any(w in c.get("text", "") for w in CRITICAL)]
+    return {"longest_gap_days": gap, "gap_until": gap_end.isoformat() if gap_end else None,
+            "flop_share": round(len(flops) / len(seen), 2) if seen else None, "flops_of": len(seen),
+            "flop_examples": [{"title": v.title, "views": v.views} for v in sorted(flops, key=lambda v: v.views)[:3]],
+            "critical_comments": crit[:5]}
+
+
 def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, today: date | None = None,
           s: dict | None = None, deep: bool = True, prev: dict | None = None) -> dict:
     """롤모델마다: 구독자·운영 기간·최근 4주 롱폼(주 몇 편)·평소 조회수·잘된 영상·설명란 수익 구조·댓글·유잡스 정리."""
@@ -115,6 +137,7 @@ def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, 
             comments += [{"video": v.title, "text": c["text"][:200], "likes": c["likes"]}
                          for c in d.get("comments", []) if not c.get("by_uploader")][:10]
         top_titles = [v.title for v in sorted(recent or longs, key=lambda v: -(v.views or 0))[:10]]
+        hard = hard_signals(longs, base, comments, today)
         out.append({
             "url": url, "name": ch.get("name"), "handle": ch.get("handle"), "avatar": ch.get("avatar"), "subs": ch.get("subs"),
             "uploads_90d": len(recent), "uploads_4w": len(recent4), "per_week": round(len(recent4) / 4, 1),
@@ -126,7 +149,7 @@ def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, 
             "top_titles": top_titles, "comments": comments[:20],
             "good": [{"title": v.title, "views": v.views, "ratio": round(v.views / base, 1) if base else None,
                       "url": v.url, "age": (today - v.upload_date).days} for v in good],
-            "money": money, "desc_checked": checked,
+            "money": money, "desc_checked": checked, "hard": hard,
         })
     if s is not None:  # 유잡스가 정리해 둔 롤모델이면 그 내용(문지기에서, 회원 확인 뒤)
         from . import gate
@@ -193,7 +216,8 @@ class Job:
 
 
 # ---------- 나의 미래 채널 (Claude가 점검 재료 + 회원 정보로 그려서 남김) ----------
-FUTURE_KEYS = ("role", "me_channel", "target", "problems", "value", "money", "day", "calling", "roadmap", "questions", "basis")
+FUTURE_KEYS = ("role", "me_channel", "target", "problems", "value", "money", "day", "calling", "roadmap", "questions", "basis",
+               "fit", "hard_times")
 
 
 def save_future(report: dict, home: Path, today: date | None = None) -> dict:
@@ -202,11 +226,25 @@ def save_future(report: dict, home: Path, today: date | None = None) -> dict:
         raise ValueError("report.role(어느 롤모델 기준인지)이 필요해요.")
     r = {k: report[k] for k in FUTURE_KEYS if k in report}
     r["date"] = (today or date.today()).isoformat()
+    old = next((x for x in load_future(home) if x.get("role") == r["role"]), {})
+    if old.get("answers"):  # 회원이 '그래도 괜찮은지' 골라 둔 답은 다시 그려도 남긴다
+        r["answers"] = old["answers"]
     cur = [x for x in load_future(home) if x.get("role") != r["role"]]
     cur = [r] + cur
     home.mkdir(parents=True, exist_ok=True)
     (home / "future_me.json").write_text(json.dumps(cur[:5], ensure_ascii=False, indent=1), encoding="utf-8")
     return r
+
+
+def answer_future(home: Path, role: str, key: str, value: str) -> dict:
+    """회원이 '이 길이 나와 맞나요' 질문마다 고른 답(괜찮아요/모르겠어요/힘들어요)을 남긴다."""
+    cur = load_future(home)
+    for x in cur:
+        if x.get("role") == role:
+            x.setdefault("answers", {})[str(key)[:40]] = str(value)[:20]
+            (home / "future_me.json").write_text(json.dumps(cur, ensure_ascii=False, indent=1), encoding="utf-8")
+            return x["answers"]
+    raise ValueError("그 롤모델로 그린 미래 채널이 없어요.")
 
 
 def load_future(home: Path) -> list[dict]:

@@ -635,33 +635,84 @@ def _hide_from_dock() -> None:
         pass  # 못 숨겨도 기능에는 지장 없다
 
 
-def _in_dock(pid: int | None = None, listing: str | None = None) -> bool:
-    """맥: 이 프로세스가 '실행 중인 앱'(Dock에 보이는 것)으로 등록돼 있는지. AppKit을 건드리지 않고 lsappinfo로만 본다."""
+def _lsinfo() -> str:
+    try:
+        return subprocess.run(["/usr/bin/lsappinfo", "list"], capture_output=True, text=True, timeout=5).stdout
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _dock_type(pid: int | None = None, listing: str | None = None) -> str | None:
+    """맥: 이 프로세스가 '실행 중인 앱'으로 등록된 종류. Foreground = Dock에 보임, UIElement·BackgroundOnly = 안 보임, None = 등록 안 됨.
+    AppKit을 건드리지 않고 lsappinfo로만 본다. 한 프로세스가 두 번 등록된 경우(옛 버전에서 이어진 경우)엔 Foreground를 먼저 알려 준다."""
+    import re
     if listing is None:
         if sys.platform != "darwin" or not getattr(sys, "frozen", False):
-            return False
-        try:
-            listing = subprocess.run(["lsappinfo", "list"], capture_output=True, text=True, timeout=5).stdout
-        except Exception:
-            return False
-    import re
-    return re.search(rf"\bpid\s*=\s*{pid or os.getpid()}\b", listing or "") is not None
+            return None
+        listing = _lsinfo()
+    types = re.findall(rf"\bpid\s*=\s*{pid or os.getpid()}\b[^\n]*?type=\"?([A-Za-z]+)", listing or "")
+    if not types:
+        return "Unknown" if re.search(rf"\bpid\s*=\s*{pid or os.getpid()}\b", listing or "") else None
+    return "Foreground" if "Foreground" in types else types[0]
+
+
+def _in_dock(pid: int | None = None, listing: str | None = None) -> bool:
+    return _dock_type(pid, listing) is not None
+
+
+def _transform_background() -> int:
+    """옛 방식(Carbon) TransformProcessType: 지금 프로세스의 등록을 '백그라운드'로 바꾼다. 다른 실행본이 남긴 등록에도 먹는다."""
+    import ctypes
+    import ctypes.util
+
+    class PSN(ctypes.Structure):
+        _fields_ = [("high", ctypes.c_uint32), ("low", ctypes.c_uint32)]
+    lib = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+    psn = PSN(0, 2)  # kCurrentProcess
+    lib.TransformProcessType.argtypes = [ctypes.POINTER(PSN), ctypes.c_uint32]
+    lib.TransformProcessType.restype = ctypes.c_int32
+    return int(lib.TransformProcessType(ctypes.byref(psn), 2))  # kProcessTransformToBackgroundApplication
 
 
 _DOCK_FIXED = False
 _DOCK_SEEN = 0.0
 
 
+def _dock_log(msg: str) -> None:
+    """무엇을 해 봤는지 남긴다 (회원 컴퓨터에서 Dock에 남는 문제를 확인하려고). ~/유잡스 기획/dock.txt"""
+    try:
+        from .engine import HOME
+        with open(HOME / "dock.txt", "a", encoding="utf-8") as f:
+            f.write(time.strftime("%m-%d %H:%M:%S ") + f"pid {os.getpid()} " + msg + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _leave_dock() -> None:
     """옛 버전에서 이어져 온 도구용 콘봇이 Dock에 '두 번째 콘봇'으로 보이면 숨긴다.
-    이미 등록된 경우에만 숨긴다(등록 안 된 깨끗한 프로세스는 AppKit을 건드리지 않아야 아이콘 열기를 막지 않는다)."""
+    등록돼 있을 때만 손댄다(등록 안 된 깨끗한 프로세스는 AppKit을 건드리지 않아야 아이콘 열기를 막지 않는다).
+    1) NSApplication 숨김 정책 2) 그래도 Dock에 있으면 TransformProcessType(백그라운드)."""
     global _DOCK_FIXED, _DOCK_SEEN
     if _DOCK_FIXED or time.time() - _DOCK_SEEN < 30:
         return
     _DOCK_SEEN = time.time()
-    if _in_dock():
+    t0 = _dock_type()
+    if t0 in (None, "BackgroundOnly"):
+        return
+    _dock_log(f"등록 종류 {t0}")
+    if t0 == "Foreground" or t0 == "Unknown":
         _hide_from_dock()
-        _DOCK_FIXED = True
+        time.sleep(0.5)
+        t1 = _dock_type()
+        _dock_log(f"숨김 정책 뒤 {t1}")
+        if t1 == "Foreground":
+            try:
+                rc = _transform_background()
+            except Exception as e:  # noqa: BLE001
+                rc = f"오류 {e}"
+            time.sleep(0.5)
+            _dock_log(f"TransformProcessType {rc} 뒤 {_dock_type()}")
+    _DOCK_FIXED = _dock_type() != "Foreground"
 
 
 def _exe_sig():
@@ -711,12 +762,20 @@ def serve() -> None:
     except Exception:
         pass
     srv = Server()
-    if os.environ.pop("CORNBOT_TEST_DOCK", "") and sys.platform == "darwin":  # 점검용: 옛 버전처럼 Dock에 올라온 상태를 만든다
+    test = os.environ.pop("CORNBOT_TEST_DOCK", "")
+    if test and sys.platform == "darwin":  # 점검용: 옛 버전처럼 Dock에 올라온 상태를 만든다
         try:
+            if test == "old":  # 옛 버전 흉내: 숨김 정책으로 등록한 뒤 업데이트된 새 실행본으로 갈아탄다(exec)
+                _set_policy(2)
+                time.sleep(1.5)
+                os.environ["CORNBOT_TEST_DOCK_EXECED"] = "1"
+                os.execv(sys.executable, [sys.executable, "--mcp"])
             _set_policy(0)
             time.sleep(1.5)  # 등록이 lsappinfo에 보일 때까지
         except Exception:
             pass
+    if os.environ.pop("CORNBOT_TEST_DOCK_EXECED", ""):
+        _dock_log(f"점검: 갈아탄 뒤 처음 {_dock_type()}")
     _leave_dock()  # AppKit은 메인 스레드에서만
 
     def send(msg: dict):
