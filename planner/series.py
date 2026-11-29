@@ -117,7 +117,7 @@ def normalize(items, mode_keys=None) -> list[dict]:
             continue
         names.add(name)
         out.append({"name": name, "desc": str(it.get("desc") or "").strip()[:200], "days": snap_days(it),
-                    "examples": [u for u in _clean_list(it.get("examples"), 3) if re.search(r"youtu\.?be", u)],
+                    "examples": [u for u in _clean_list(it.get("examples"), 10) if re.search(r"youtu\.?be", u)],
                     "channels": _clean_list(it.get("channels"), 8),
                     "keywords": _clean_list(it.get("keywords"), 8)})
         if len(out) >= MAX_SERIES:

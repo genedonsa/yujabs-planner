@@ -447,6 +447,28 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
             per[r.get("channel_id") or r["channel"]] += 1
             capped.append(r)
     refs = capped
+    # 다시 찾아도 지난번에 찾은 영상은 그대로 둔다(회원이 ✕로 지운 것만 빠짐). 이번에 다시 걸린 영상은 새 숫자로.
+    hidden = set(s.get("refs_hidden") or [])
+    refs = [r for r in refs if r["id"] not in hidden]
+    try:
+        prev_all = json.loads((HOME / "last_result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        prev_all = {}
+    prev = prev_all.get("refs") or []
+    prev_days = {x.get("name"): x.get("days") for x in prev_all.get("series") or [] if isinstance(x, dict)}
+    have = {r["id"] for r in refs}
+    fmt_names = {x["name"] for x in ser}
+    for r in prev:
+        if not isinstance(r, dict) or not r.get("id") or r["id"] in have or r["id"] in hidden or r["id"] in example_ids:
+            continue
+        if r.get("format") and fmt_names and r["format"] not in fmt_names and r["format"] not in ("롤모델 채널", "시리즈 미정"):
+            continue  # 지운 시리즈의 영상은 다시 넣지 않는다
+        f_ = r.get("format")
+        if f_ in crit_of and prev_days.get(f_) and crit_of[f_]["days"] < prev_days[f_] and (r.get("age") or 0) > crit_of[f_]["days"]:
+            continue  # 회원이 기간을 줄였으면 새 기간 밖 영상은 다시 넣지 않는다
+        r = dict(r, seen_before=True)
+        refs.append(r)
+        have.add(r["id"])
 
     out_dir = HOME / today.isoformat()
     out_dir.mkdir(parents=True, exist_ok=True)

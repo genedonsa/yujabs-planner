@@ -546,8 +546,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ass = folder / "자막.ass"
     big_at = [(a, b, t) for a, b, t, kind in (extras or []) if kind == "emph"] if big_sub else []
     lines_ = []
+    # 모션그래픽(화면 가득)이 떠 있는 동안 강조 줄을 크게 띄우면 그래프 이름표와 겹친다(실사용 점검에서 발견) → 그때는 보통 자막 + 핵심어 색만
+    try:
+        from . import motion as _M
+        mg_win = [(float(x["at"]), float(x["at"]) + float(x["dur"])) for x in inserts or []
+                  if x.get("kind") == "mg" and _M.KINDS.get(str(x.get("mg")), {}).get("type") != "overlay"]
+    except Exception:  # noqa: BLE001
+        mg_win = []
     for a, b, t in subs:
         hit = [et for ea, eb, et in big_at if a < eb and b > ea]
+        over_mg = bool(hit) and any(a < y and b > x for x, y in mg_win)
         txt = em(t)
         if hit and em_hl:  # 강조 문구가 그 줄 안에 있으면 그 말만 강조색(애드 스타일: 노란 핵심어)
             for et in hit:
@@ -555,6 +563,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if key and key in txt:
                     txt = txt.replace(key, "{\\c" + em_hl + "&\\3c" + em_hl + "&\\3a&H70&\\bord5\\blur6}" + key
                                       + "{\\c" + em_col + "&\\3a&HFF&\\bord0\\blur0}", 1)
+        if over_mg:
+            lines_.append(f"Dialogue: 0,{_ts_ass(a)},{_ts_ass(b)},Default,,0,0,0,,{txt}")
+            continue
         if hit and look and emo.get("reveal") == "word":  # 강조 줄: 낱말이 말하는 속도에 맞춰 하나씩 나타남
             txt = _reveal(t, [str(x).strip() for x in hit], b - a, em_hl, em_col, glow=emo.get("glow", True) is not False,
                           max_chars=int(emo.get("max_chars") or 22), pop=bool(emo.get("pop_keys")))

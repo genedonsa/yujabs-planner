@@ -58,7 +58,7 @@ TOOLS = [
                         "hours": {"type": "string", "description": "일주일에 유튜브에 쓸 수 있는 시간 (예: 주 10시간)"}})},
     {"name": "list_series", "description": "회원의 시리즈(이름·한 줄 설명·영상 기간·예시 영상·소재 채널·검색어)와 고를 수 있는 기간, 모든 시리즈에 같은 유잡스 찾는 기준.",
      "inputSchema": _o({})},
-    {"name": "edit_series", "description": "시리즈 하나만 더하기·고치기·지우기(회원이 '시리즈 추가해 줘', '이 시리즈에 이 영상도 참고해 줘', '시리즈 이름 바꿔 줘', '시리즈 지워 줘'라고 할 때). action 'add'|'update'|'delete'. add·update는 series {name, desc, days(7|30|90), examples:[유튜브 영상 주소 1~3], keywords:[]}, update·delete는 name(지금 이름). update로 이름을 바꾸면 지난 분석에서 찾은 영상도 새 이름으로 옮겨요. 지우면 그 시리즈로 찾은 영상도 목록에서 빠지고 기획안은 남아요. 지우기 전에 회원에게 한 번 확인하세요. 더하거나 참고 영상을 바꿨으면 start_analysis로 다시 찾아야 새 레퍼런스가 나와요.",
+    {"name": "edit_series", "description": "시리즈 하나만 더하기·고치기·지우기(회원이 '시리즈 추가해 줘', '이 시리즈에 이 영상도 참고해 줘', '시리즈 이름 바꿔 줘', '시리즈 지워 줘'라고 할 때). action 'add'|'update'|'delete'. add·update는 series {name, desc, days(7|30|90), examples:[유튜브 영상 주소 1~10], keywords:[]}, update·delete는 name(지금 이름). update로 이름을 바꾸면 지난 분석에서 찾은 영상도 새 이름으로 옮겨요. 지우면 그 시리즈로 찾은 영상도 목록에서 빠지고 기획안은 남아요. 지우기 전에 회원에게 한 번 확인하세요. 더하거나 참고 영상을 바꿨으면 start_analysis로 다시 찾아야 새 레퍼런스가 나와요.",
      "inputSchema": _o({"action": S, "name": S, "series": {"type": "object"}}, ["action"])},
     {"name": "manage_edit_style", "description": "편집 스타일 이름 바꾸기·지우기. action 'rename'(name→new_name) | 'delete'(name, 회원에게 먼저 확인. 폴더는 휴지통으로 가서 되살릴 수 있어요). 기본 스타일('유잡스 기본'·'깔끔 자막')은 못 바꿔요.",
      "inputSchema": _o({"action": S, "name": S, "new_name": S}, ["action", "name"])},
@@ -68,7 +68,7 @@ TOOLS = [
      "inputSchema": _o({"series": {"type": "array", "items": _o({
          "name": S, "desc": {"type": "string", "description": "한 줄 설명"},
          "days": {"type": "integer", "description": "찾을 영상이 올라온 기간: 7(최근 1주)·30(최근 1달)·90(최근 3달). 예시 영상이 오래됐으면 90"},
-         "examples": {"type": "array", "items": S, "description": "소재로 쓰고 싶은 원본 영상 주소 1~3개(회원이 만든 영상 말고 재료가 될 영상). 콘봇이 이런 영상을 더 찾는다"},
+         "examples": {"type": "array", "items": S, "description": "소재로 쓰고 싶은 원본 영상 주소 1~10개(많을수록 더 많이 찾아요)(회원이 만든 영상 말고 재료가 될 영상). 콘봇이 이런 영상을 더 찾는다"},
          "channels": {"type": "array", "items": S, "description": "이 시리즈 소재가 자주 나오는 유튜브 채널 주소"},
          "keywords": {"type": "array", "items": S, "description": "검색어. 해외 소재면 영어"}}, ["name"])}}, ["series"])},
     {"name": "check_role_models", "description": "롤모델 점검: 롤모델마다 운영 기간·최근 4주 업로드(주 몇 편)·평소 조회수·잘된 영상·설명란으로 본 수익 구조·시청자 댓글·유잡스 정리 내용, 그리고 회원의 좋아하는 일·잘하는 일·주당 시간·경험. how_to_use대로 회원에게 대입한 '나의 미래 채널'을 그려 save_future_me로 저장한다. 처음엔 1~3분 걸려서 '점검 중'이 오면 1분 뒤 다시 부른다.",
