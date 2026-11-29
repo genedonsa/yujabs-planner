@@ -1,6 +1,7 @@
 """새 버전을 회원에게 내보내도 되는지 판정한다 (video-test에서 사용).
 영상 만들기 점검 결과와, 실제로 내려받은 앱의 자체 점검(selftest) 결과가 모두 좋아야 통과."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -42,5 +43,9 @@ if need_app:
         t = f.read_text(encoding="utf-8")
         if "open_with_helper=ok" not in t:
             bad.append(f"{f.name}: 콘봇 아이콘을 눌러도 창이 안 떠요 ({t.strip()[:120]})")
+        for mode in ("plain", "stale"):  # Claude 도구용 콘봇이 Dock에 '두 번째 콘봇'으로 남지 않는지
+            m = re.search(rf"dock_{mode}=(\S+)", t)
+            if not m or m.group(1) == "Foreground":
+                bad.append(f"{f.name}: 도구용 콘봇이 Dock에 보여요 (dock_{mode}={m.group(1) if m else '기록 없음'})")
 print("\n".join(bad) or "통과")
 sys.exit(1 if bad else 0)
