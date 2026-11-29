@@ -360,7 +360,9 @@ DONE_WORDS = ("최종", "완성", "전송용", "편집본", "final", "export")
 
 def clip_list(src: Path) -> tuple[list[Path], list[str]]:
     """폴더의 촬영 원본만 고른다. 이름에 '최종·완성·전송용·편집본'이 들어간 영상(이미 편집한 것)은 뺀다."""
-    allv = sorted([p for p in Path(src).iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".")])
+    # 이름 순(대소문자 무시 — 맥·윈도우에서 같은 순서로 이어 붙게)
+    allv = sorted([p for p in Path(src).iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".")],
+                  key=lambda p: p.name.lower())
     done = [p for p in allv if any(w in p.stem.lower() for w in DONE_WORDS)]
     return [p for p in allv if p not in done], [p.name for p in done]
 
