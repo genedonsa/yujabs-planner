@@ -689,7 +689,7 @@ function fuHue(t){let h=0;for(const ch of String(t||""))h=(h*31+ch.charCodeAt(0)
 const ANS=[["ok","괜찮아요"],["unsure","잘 모르겠어요"],["hard","힘들 것 같아요"]];
 function ansRow(f,key){const cur=(f.answers||{})[key];return `<div class="ans" role="group" aria-label="나의 답">${ANS.map(([k,l])=>`<button class="pill" data-ans="${esc(key)}" data-v="${k}" aria-pressed="${cur===k}">${l}</button>`).join("")}</div>`;}
 function fuVideo(x,i){const v=typeof x==="string"?{title:x}:(x||{});const th=String(v.thumb||v.title||"").split("/").map(t=>t.trim()).filter(Boolean);
-  const pal=FU_PAL[(i*2+1)%FU_PAL.length];const l1=th[0]||"",l2=th.length>1?th.slice(1).join(" "):"";
+  const pal=FU_PAL[(i+2)%FU_PAL.length];const l1=th[0]||"",l2=th.length>1?th.slice(1).join(" "):"";
   return `<div class="ytv"><div class="th" style="background:linear-gradient(150deg,${pal[0]},${pal[1]})">${esc(l1)}${l2?`<em>${esc(l2)}</em>`:""}${v.length?`<span class="len">${esc(v.length)}</span>`:""}</div>
    <div class="tt">${esc(v.title||"")}</div><div class="vm">${esc([v.views,v.when].filter(Boolean).join(" · "))}</div></div>`;}
 function renderFuture(){const b=$("fuBody");const box=$("fuBox"),sec=$("s-role");
@@ -712,7 +712,7 @@ function renderFuture(){const b=$("fuBody");const box=$("fuBox"),sec=$("s-role")
       <span class="sub" aria-hidden="true">구독</span>${c.when?`<span class="when">${esc(c.when)}의 내 채널</span>`:""}</div></div>
     <div class="tabs" aria-hidden="true"><span>홈</span><span class="on">동영상</span><span>Shorts</span><span>게시물</span></div>
     ${vids.length?`<div class="grid">${vids.map(fuVideo).join("")}</div>`:""}
-    <p class="note">${esc(f.role)}의 길을 나에게 대입해 그려 본 가상의 채널이에요${c.basis?` · ${esc(c.basis)}`:""}. 조회수·구독자는 약속이 아니라 가능성이에요.</p></div>`
+    <p class="note">${esc(f.role)}의 길을 나에게 대입해 그려 본 가상의 채널이에요${c.basis?` · ${esc(String(c.basis).replace(/[.。\s]+$/,""))}`:""}. 조회수·구독자는 약속이 아니라 가능성이에요.</p></div>`
    +(fit.length?`<div class="sthead" style="margin-top:8px"><h3>이 길이 나와 맞나요?</h3></div><p class="hint">솔직하게 짚어 봤어요. 질문마다 지금 마음에 가까운 답을 골라 보세요. 답은 이 컴퓨터에만 남아요.</p>
     <div class="fitbox">${fit.map((q,i)=>`<div class="fitq"><h4>${esc(q.q||"")}</h4>${q.read?`<p class="read">${esc(q.read)}</p>`:""}${q.try?`<div class="try">직접 확인해 보기: ${esc(q.try)}</div>`:""}${ansRow(f,"f"+i)}</div>`).join("")}</div>`:"")
    +(hard.length?`<div class="sthead" style="margin-top:8px"><h3>이런 날이 와도 괜찮을까요?</h3></div><p class="hint">이 분야에서 실제로 일어나는 일을 장면으로 그려 봤어요.</p>
