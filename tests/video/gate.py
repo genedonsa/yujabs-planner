@@ -43,9 +43,9 @@ if need_app:
         t = f.read_text(encoding="utf-8")
         if "open_with_helper=ok" not in t:
             bad.append(f"{f.name}: 콘봇 아이콘을 눌러도 창이 안 떠요 ({t.strip()[:120]})")
-        for mode in ("plain", "stale"):  # Claude 도구용 콘봇이 Dock에 '두 번째 콘봇'으로 남지 않는지
+        for mode in ("plain", "stale", "old"):  # Claude 도구용 콘봇이 Dock에 '두 번째 콘봇'으로 남지 않는지
             m = re.search(rf"dock_{mode}=(\S+)", t)
-            if not m or m.group(1) == "Foreground":
+            if not m or "Foreground" in m.group(1):
                 bad.append(f"{f.name}: 도구용 콘봇이 Dock에 보여요 (dock_{mode}={m.group(1) if m else '기록 없음'})")
 print("\n".join(bad) or "통과")
 sys.exit(1 if bad else 0)
