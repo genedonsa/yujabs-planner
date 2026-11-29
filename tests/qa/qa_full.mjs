@@ -45,7 +45,7 @@ await p.fill('#code', 'YJ-NOPE-0000'); await p.click('#codeBtn'); await p.waitFo
 rec('시작하기', '틀린 코드', '코드가 맞지 않다는 안내', /맞지 않/.test(await txt('#codeErr')), await txt('#codeErr'));
 await p.fill('#code', 'yj-test-0001'); await p.press('#code', 'Enter'); await p.waitForTimeout(1200);
 rec('코드 칸 Enter', '맞는 코드(소문자)를 넣고 Enter', '입력 화면으로 넘어간다', await screen() === 's-setup', await screen());
-rec('상단 메뉴', '코드 확인 뒤', '메뉴 6개(홈·영상 고르기·내 기획안·영상 편집·나의 미래 채널·설정)', (await p.locator('.nav:visible').count()) === 6, await p.locator('.nav:visible').count());
+rec('상단 메뉴', '처음 입력 중', '메뉴를 숨겨 입력에만 집중(중간에 딴 데로 새지 않음)', (await p.locator('.nav:visible').count()) === 0, await p.locator('.nav:visible').count());
 rec('입력 단계', '처음 입력 화면', '1단계(내 채널·롤모델)만 보인다', await curStep() === '1' && !(await vis('#runBtn')), await curStep());
 
 // ── 입력 화면 ──
@@ -123,6 +123,8 @@ rec('채우기', '빈 항목의 채우기를 누른다', '그 단계의 입력 �
 await p.click('.nav[data-nav="home"]'); await p.waitForTimeout(300);
 await p.click('#tRole .btn');
 rec('미래 채널 보기', '홈에서 누른다', '나의 미래 채널 화면', await screen() === 's-role');
+rec('상단 메뉴', '처음 저장한 뒤', '메뉴 6개(홈·영상 고르기·내 기획안·영상 편집·나의 미래 채널·설정)', (await p.locator('.nav:visible').count()) === 6, await p.locator('.nav:visible').count());
+rec('점검하기 강조', '점검 전', "'점검하기'가 노란 큰 버튼, 'Claude로 그리기'는 아직 보조 버튼", /go/.test(await p.getAttribute('#rcBtn', 'class')) && !/go/.test(await p.getAttribute('#fuBtn', 'class')));
 const st1 = await api('get_state');
 rec('저장 내용', '저장 뒤 앱 설정 확인', '좋아하는 일·잘하는 일·시간·소개·시청자·링크·시리즈 기간이 저장됨',
   st1.settings.likes === '사람들 이야기 듣기' && st1.settings.strengths === '회계 10년' && st1.settings.hours === '주 10시간' && st1.settings.audience === '30~40대 직장인' && st1.settings.links[0] === 'https://class101.net/me' && st1.series[0].days === 30,
@@ -401,7 +403,8 @@ await p.waitForTimeout(1800);
 const plansAfter = await api('list_plans');
 rec('초기화하기 (기본)', '누른다', '회원 코드 화면부터 다시, 만든 기획안은 남는다', await screen() === 's-lock' && plansAfter.length === 2, `${await screen()} / 기획안 ${plansAfter.length}개`);
 await p.fill('#code', 'YJ-TEST-0001'); await p.click('#codeBtn'); await p.waitForTimeout(1200);
-rec('초기화 뒤 다시 시작', '코드를 다시 넣는다', '빈 입력 화면', await screen() === 's-setup' && await p.inputValue('#likes') === '');
+rec('초기화 뒤 다시 시작', '코드를 다시 넣는다', '빈 입력 화면(메뉴 숨김)', await screen() === 's-setup' && await p.inputValue('#likes') === '' && (await p.locator('.nav:visible').count()) === 0);
+await p.fill('#models .chrow:nth-child(1) input', 'https://www.youtube.com/@role'); await p.click('#saveOnly'); await p.waitForTimeout(800);
 await p.click('.nav[data-nav="settings"]'); await p.waitForTimeout(300);
 await p.click('#resetBtn'); await p.check('#resetAll'); await p.click('#resetGo'); await p.waitForTimeout(1800);
 rec('초기화하기 (만든 자료까지)', '체크하고 누른다', '회원 코드 화면, 기획안·자료 폴더도 휴지통으로', await screen() === 's-lock' && (await api('list_plans')).length === 0, `${await screen()}`);
