@@ -45,6 +45,36 @@ def kind_of(name: str) -> str:
 CRITICAL = ("광고", "실망", "별로", "사기", "거짓", "팔이", "돈벌이", "뻔한", "구독 취소", "구취", "변했", "예전이 낫", "지겹", "노잼", "어그로", "과장")
 
 
+INTERVIEW = re.compile(r"인터뷰|게스트|초대|대담|만나|만났|님과|님이|님의|대표[^님]|ft\.|feat|with |편\)|\bvs\b|토크|썰|모셨", re.I)
+URL = re.compile(r"https?://[^\s)>\]]+")
+MONEY_SENT = re.compile(r"(\d[\d,.]*\s*(?:억|천만|백만|만\s?원|만원|만 명|만명|%|배)|자산|매출|순이익|영업이익|연봉|월급|직원|법인|회사를|사업을|창업|투자)")
+
+
+def format_mix(longs: list) -> dict:
+    """최근 롱폼 30편 제목으로 '인터뷰·게스트' 대 '혼자 말하기' 비율(제목만 보고 하는 추정 — samples로 확인할 것)."""
+    xs = longs[:30]
+    iv = [v.title for v in xs if INTERVIEW.search(v.title or "")]
+    durs = sorted(v.duration for v in xs if v.duration)
+    return {"checked": len(xs), "interview_like": len(iv), "interview_examples": iv[:4],
+            "median_min": round(durs[len(durs) // 2] / 60, 1) if durs else None}
+
+
+def sample_of(d: dict, v) -> dict:
+    """대표 영상 1편: 앞부분 자막(형식 판단용), 고정 댓글, 설명란 링크, 본인이 밝힌 숫자 문장(사업 단서)."""
+    tr = d.get("transcript") or []
+    head = " ".join(x["text"] for x in tr if x.get("start", 0) <= 90)[:700]
+    pinned = next((c["text"][:300] for c in d.get("comments") or [] if c.get("pinned")), "")
+    links = list(dict.fromkeys(URL.findall(d.get("description") or "")))[:6]
+    said = []
+    for x in tr:
+        t = (x.get("text") or "").strip()
+        if MONEY_SENT.search(t) and len(said) < 6:
+            m = int(x.get("start", 0))
+            said.append(f"[{m // 60}:{m % 60:02d}] {t[:140]}")
+    return {"title": v.title, "url": v.url, "views": v.views, "min": round((d.get("duration") or v.duration or 0) / 60, 1),
+            "opening": head or "(자막 없음)", "pinned_comment": pinned, "links": links, "said_numbers": said}
+
+
 def hard_signals(longs: list, base: float, comments: list[dict], today: date) -> dict:
     """이 분야의 '힘든 일'을 상상할 재료: 쉬었던 기간, 평소 절반도 안 나온 영상 비율, 의심·불만 댓글."""
     ds = sorted({v.upload_date for v in longs if v.upload_date})
@@ -120,22 +150,27 @@ def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, 
                     total_seen, capped = len(allv), len(allv) >= DEEP_LIMIT
             except Exception:  # noqa: BLE001 — 못 읽으면 최근 목록 기준
                 pass
-        comments = []
-        cands, seen_ids = [], set()  # 잘된 영상부터, 댓글이 막혔거나 꺼진 영상이면 다음 영상으로 (최대 4편)
-        for v in list(good) + sorted(recent or longs, key=lambda v: -(v.views or 0)):
-            if v.id not in seen_ids:
-                seen_ids.add(v.id)
-                cands.append(v)
-        for v in cands[:4]:
-            if len(comments) >= 10:
+        comments, samples = [], []
+        # 대표 영상 3편(잘된 영상 · 가장 최근 · 평소 조회수에 가까운 영상): 제목만 보고 형식을 판단하면 틀린다
+        # (주언규 채널을 '인터뷰 채널'로 잘못 본 일 — 대표 점검에서 발견). 앞부분 자막·고정 댓글·링크·본인이 밝힌 숫자를 본다.
+        pool = recent or longs
+        picks = []
+        for v in [good[0] if good else None, pool[0] if pool else None,
+                  min(pool, key=lambda v: abs((v.views or 0) - base)) if pool and base else None] + sorted(pool, key=lambda v: -(v.views or 0)):
+            if v is not None and v.id not in {p.id for p in picks}:
+                picks.append(v)
+            if len(picks) >= 3:
                 break
-            log(f"  시청자 반응 읽는 중: {v.title[:30]}")
+        for v in picks:
+            log(f"  대표 영상 읽는 중: {v.title[:30]}")
             try:
                 d = collect.video_detail(v.url, 15)
             except Exception:  # noqa: BLE001
                 continue
-            comments += [{"video": v.title, "text": c["text"][:200], "likes": c["likes"]}
-                         for c in d.get("comments", []) if not c.get("by_uploader")][:10]
+            samples.append(sample_of(d, v))
+            if len(comments) < 10:
+                comments += [{"video": v.title, "text": c["text"][:200], "likes": c["likes"]}
+                             for c in d.get("comments", []) if not c.get("by_uploader")][:10]
         top_titles = [v.title for v in sorted(recent or longs, key=lambda v: -(v.views or 0))[:10]]
         hard = hard_signals(longs, base, comments, today)
         out.append({
@@ -150,6 +185,10 @@ def check(urls: list[str], log: Callable[[str], None] = print, n_desc: int = 6, 
             "good": [{"title": v.title, "views": v.views, "ratio": round(v.views / base, 1) if base else None,
                       "url": v.url, "age": (today - v.upload_date).days} for v in good],
             "money": money, "desc_checked": checked, "hard": hard,
+            "samples": samples, "format_mix": format_mix(longs),
+            "about_links": list(dict.fromkeys(URL.findall(ch.get("desc") or "")))[:6],
+            "research": {"queries": [f"{ch.get('name')} 사업", f"{ch.get('name')} 회사 대표 매출", f"{ch.get('name')} 자산 인터뷰 기사"],
+                         "rule": "웹 검색은 롤모델마다 최대 3번. samples의 pinned_comment·links·said_numbers와 about_links에서 본 사업 이름으로 검색하고, 출처(기사·공식 사이트·영상 시간)를 붙여요."},
         })
     if s is not None:  # 유잡스가 정리해 둔 롤모델이면 그 내용(문지기에서, 회원 확인 뒤)
         from . import gate

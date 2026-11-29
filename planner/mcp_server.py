@@ -81,8 +81,8 @@ TOOLS = [
     {"name": "list_weekly_videos", "description": "이번 주 학원월드 '급상승 영상' 목록(W1, W2…)과 대표가 쓴 분석. 모든 회원에게 같은 목록.", "inputSchema": _o({})},
     {"name": "get_planning_material", "description": "영상 1편의 기획 자료(기획안 작성 지시문 + 내 채널·경험 + 원본 자막·댓글 + 게시글 분석). video는 'R3', 'W2' 또는 유튜브 주소.",
      "inputSchema": _o({"video": S, "my_story": {"type": "string", "description": "이 주제에 대한 회원 본인의 이야기"}}, ["video"])},
-    {"name": "save_plan", "description": "완성한 기획안·대본(마크다운)을 콘봇 '내 기획안'에 저장한다.",
-     "inputSchema": _o({"video": S, "plan_markdown": S}, ["video", "plan_markdown"])},
+    {"name": "save_plan", "description": "완성한 기획안·대본(마크다운)을 콘봇 '내 기획안'에 저장한다. thumb_top·thumb_bottom(원본 썸네일 문구의 한국어판 윗줄·아랫줄)을 주면 회원 썸네일 템플릿으로 '우리 썸네일 시안'을 만들어 화면에 원본과 나란히 보여 주고 사진을 돌려준다.",
+     "inputSchema": _o({"video": S, "plan_markdown": S, "thumb_top": S, "thumb_bottom": S}, ["video", "plan_markdown"])},
     {"name": "list_plans", "description": "저장된 기획안 목록(최근 순).", "inputSchema": _o({"read": {"type": "integer", "description": "이 번호의 기획안 전문을 함께 돌려줌(1부터)"}})},
     {"name": "find_folders", "description": "회원 컴퓨터에서 이름으로 폴더를 찾는다(바탕화면·다운로드·문서·동영상·영상편집 등). 예: '촬영'.",
      "inputSchema": _o({"name": S}, ["name"])},
@@ -243,7 +243,8 @@ class Server:
         if st["running"]:
             return {"status": "점검 중", "recent_log": st["log"], "next": "1분쯤 뒤 check_role_models를 다시 부르세요."}
         res = st.get("result") or {}
-        fresh = res.get("date") and (datetime.now().date() - datetime.fromisoformat(res["date"]).date()).days <= 7
+        fresh = res.get("date") and (datetime.now().date() - datetime.fromisoformat(res["date"]).date()).days <= 7 \
+            and all("samples" in r for r in res.get("roles") or [] if not r.get("error"))  # 대표 영상 3편 분석 전 결과면 다시
         if a.get("refresh") or not fresh:
             urls = [u for u in self._settings().get("role_models", []) if str(u).strip()]
             if not urls:
@@ -444,7 +445,11 @@ class Server:
         from . import engine as E
         v = self._video(a["video"])
         text, folder = E.plan_material(v, a.get("my_story") or "", self._settings())
-        return text + f"\n\n(콘봇 메모: 자료 폴더 {folder}. 기획안을 다 쓰면 save_plan(video='{a['video']}')으로 저장할 것)"
+        th = folder / "원본썸네일.jpg"
+        memo = (f"\n\n(콘봇 메모: 자료 폴더 {folder}. 원본 썸네일 이미지를 아래에 함께 보냈어요 — 이미지에 적힌 문구를 직접 읽고 한국어로 옮기세요(비워 두지 말 것). "
+                f"기획안을 다 쓰면 save_plan(video='{a['video']}', plan_markdown, thumb_top=윗줄, thumb_bottom=아랫줄(강조))으로 저장하세요. "
+                "콘봇이 회원의 썸네일 템플릿으로 '우리 썸네일 시안'을 만들어 화면에 원본과 나란히 보여 주고, 시안 사진을 돌려줘요.)")
+        return {"_text": text + memo, "_images": [str(th)] if th.exists() else []}
 
     def t_save_plan(self, a):
         from .engine import HOME, _today
@@ -456,7 +461,21 @@ class Server:
         if not (folder / "video.json").exists():
             (folder / "video.json").write_text(json.dumps(v, ensure_ascii=False, indent=2), encoding="utf-8")
         (folder / "기획안.md").write_text(a["plan_markdown"], encoding="utf-8")
-        return {"saved": str(folder / "기획안.md"), "note": "콘봇 창의 '내 기획안'에서도 볼 수 있어요."}
+        out = {"saved": str(folder / "기획안.md"), "note": "콘봇 창의 '내 기획안'에서도 볼 수 있어요."}
+        top, bot = str(a.get("thumb_top") or "").strip(), str(a.get("thumb_bottom") or "").strip()
+        from . import thumbnail as TH
+        if not (top or bot):
+            top, bot = TH.lines_from_plan(a["plan_markdown"])
+        if top or bot:
+            try:
+                p = TH.make_plan_thumb(folder, v["id"], top, bot, self._settings())
+                out.update(thumbnail=str(p), _images=[str(p)],
+                           thumb_note="회원 썸네일 템플릿으로 만든 시안이에요. 직접 보고 글씨가 잘리거나 어색하면 문구를 고쳐 다시 save_plan 하세요.")
+            except Exception as e:  # noqa: BLE001
+                out["thumb_error"] = f"썸네일 시안을 못 만들었어요: {str(e)[:120]}"
+        else:
+            out["thumb_note"] = "썸네일 문구(thumb_top·thumb_bottom)가 없어서 시안을 못 만들었어요. 원본 썸네일 문구를 옮겨 다시 저장하세요."
+        return out
 
     def t_list_plans(self, a):
         from .engine import HOME
@@ -1064,6 +1083,8 @@ def call(srv: Server, name: str, args: dict) -> dict:
             srv._check()
         out = fn(args)
         imgs = out.pop("_images", []) if isinstance(out, dict) else []
+        if isinstance(out, dict) and "_text" in out:  # 긴 글(마크다운)은 JSON으로 감싸지 않고 그대로
+            out = out["_text"]
         text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, indent=1)
         return {"content": [{"type": "text", "text": text}] + [_image(p) for p in imgs if _image(p)]}
     except Need as e:

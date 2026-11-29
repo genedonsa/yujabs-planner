@@ -585,4 +585,9 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "기획자료.md").write_text(text, encoding="utf-8")
     (folder / "video.json").write_text(json.dumps(video, ensure_ascii=False, indent=2), encoding="utf-8")
+    if video.get("id") and not (folder / "원본썸네일.jpg").exists():  # Claude가 썸네일 문구를 직접 읽게(이미지로 보냄)
+        try:
+            collect.save_thumbnail(video["id"], folder / "원본썸네일.jpg")
+        except Exception:  # noqa: BLE001
+            pass
     return text, folder
