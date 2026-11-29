@@ -36,6 +36,8 @@ def test_style_rename_delete(tmp_path, monkeypatch):
     monkeypatch.setattr(R, "load_settings", lambda: dict(store))
     monkeypatch.setattr(R, "save_settings", lambda s: store.update(s) or [store.pop(k) for k in list(store) if k not in s])
     monkeypatch.setattr(SY.Path, "home", lambda: tmp_path)  # 테스트에서 진짜 휴지통을 건드리지 않게
+    import sys
+    monkeypatch.setattr(sys, "platform", "linux")  # 맥·윈도우 CI에서도 진짜 휴지통 대신 HOME/휴지통으로
     (tmp_path / "st" / "애드 스타일").mkdir(parents=True)
     (tmp_path / "st" / "애드 스타일" / "style.json").write_text(json.dumps({"name": "애드 스타일"}), encoding="utf-8")
     assert SY.rename("애드 스타일", "내 애드") == "내 애드"
