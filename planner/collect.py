@@ -260,13 +260,25 @@ def _transcript_panel(video_url: str, ydl) -> list[dict]:
         return []
     key = re.search(r'"INNERTUBE_API_KEY":"([^"]+)"', page)
     ver = re.search(r'"INNERTUBE_CONTEXT_CLIENT_VERSION":"([^"]+)"', page)
-    body = {"context": {"client": {"clientName": "WEB", "clientVersion": ver.group(1) if ver else "2.20250101.00.00",
-                                   "hl": "ko", "gl": "KR"}},
-            "params": pm.group(1)}
-    url = "https://www.youtube.com/youtubei/v1/get_transcript?prettyPrint=false" + (f"&key={key.group(1)}" if key else "")
-    res = ydl.urlopen(Request(url, data=json.dumps(body).encode("utf-8"),
-                              headers={"Content-Type": "application/json", "Origin": "https://www.youtube.com",
-                                       "Referer": f"https://www.youtube.com/watch?v={vid}"})).read()
+    visitor = re.search(r'"VISITOR_DATA":"([^"]+)"', page)
+
+    def unesc(x: str) -> str:  # 페이지 안 값은 '='가 \u003d처럼 적혀 있다
+        try:
+            return json.loads(f'"{x}"')
+        except ValueError:
+            return x
+    version = unesc(ver.group(1)) if ver else "2.20251120.00.00"
+    client = {"clientName": "WEB", "clientVersion": version, "hl": "ko", "gl": "KR"}
+    if visitor:
+        client["visitorData"] = unesc(visitor.group(1))
+    body = {"context": {"client": client}, "params": unesc(pm.group(1))}
+    url = "https://www.youtube.com/youtubei/v1/get_transcript?prettyPrint=false" + (f"&key={unesc(key.group(1))}" if key else "")
+    headers = {"Content-Type": "application/json", "Origin": "https://www.youtube.com",
+               "Referer": f"https://www.youtube.com/watch?v={vid}",
+               "X-Youtube-Client-Name": "1", "X-Youtube-Client-Version": version}
+    if visitor:
+        headers["X-Goog-Visitor-Id"] = client["visitorData"]
+    res = ydl.urlopen(Request(url, data=json.dumps(body).encode("utf-8"), headers=headers)).read()
     return _segments(json.loads(res.decode("utf-8")))
 
 
@@ -280,7 +292,12 @@ def _transcript_other_clients(video_url: str, err: str) -> tuple[list[dict], str
             return tr, ""
         errs.append("스크립트 창: 없음")
     except Exception as e:  # noqa: BLE001
-        errs.append(f"스크립트 창: {str(e)[-60:]}")
+        why = str(e)
+        try:  # 유튜브가 돌려준 이유(진단용)
+            why += " " + e.response.read(300).decode("utf-8", "ignore").replace("\n", " ")  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            pass
+        errs.append(f"스크립트 창: {why[:140]}")
     for pc in CAPTION_CLIENTS:  # 2) 다른 접속 방식(TV·모바일 앱)이 주는 자막 주소
         try:
             # 이 방식들은 영상 파일 주소를 안 줄 때가 많다 → '형식 없음' 오류를 무시하고 자막 정보만 쓴다
@@ -293,7 +310,7 @@ def _transcript_other_clients(video_url: str, err: str) -> tuple[list[dict], str
             errs.append(f"{pc[0]}: 자막 없음")
         except Exception as e:  # noqa: BLE001
             errs.append(f"{pc[0]}: {str(e)[-60:]}")
-    return [], (err[:60] + " / " + " / ".join(errs))[:240]
+    return [], (err[:60] + " / " + " / ".join(errs))[:400]
 
 
 def video_detail(video_url: str, max_comments: int = 40) -> dict:

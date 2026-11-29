@@ -455,7 +455,7 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
         partial = ""
         if d.get("transcript_error"):  # 설명란·댓글은 받았고 자막만 막힘
             partial = ("(유튜브가 이번엔 영상 페이지를 일부만 읽게 해서 자막을 못 가져왔어요: "
-                       f"{d['transcript_error'][:60]}. 설명란·댓글은 위에 있어요)")
+                       f"{d['transcript_error'][:300]}. 설명란·댓글은 위에 있어요)")
     except Exception as e:  # 유튜브가 영상 페이지 읽기를 막는 경우: 아는 정보만으로 자료를 만든다
         d = {"id": video.get("id"), "title": video.get("title"), "channel": video.get("channel"),
              "duration": video.get("duration"), "views": video.get("views"),
