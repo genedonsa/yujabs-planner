@@ -678,7 +678,7 @@ class Server:
         if self.vjob["running"]:
             return "이미 영상을 만들고 있어요. video_status로 확인하세요."
         out = self._out(a["folder"])
-        args = {k: a.get(k) for k in ("drop", "fix", "emphasis", "chapters", "inserts", "zoom", "style")}
+        args = {k: _jsonish(a.get(k)) for k in ("drop", "fix", "emphasis", "chapters", "inserts", "zoom", "style")}
         self.vjob = {"running": True, "log": [], "error": None, "result": None, "folder": str(out), "started": time.time()}
 
         def work():
@@ -956,6 +956,16 @@ def serve() -> None:
         for r in req if isinstance(req, list) else [req]:
             # 오래 걸리는 도구(자료 만들기 등)가 ping을 막지 않도록 요청마다 스레드
             threading.Thread(target=handle, args=(r,), daemon=True).start()
+
+
+def _jsonish(v):
+    """Claude 앱(또는 중간 연결)이 목록·객체를 글자로 보내는 경우가 있다('[35, 54]'). JSON이면 풀어서 쓴다."""
+    if isinstance(v, str) and v.strip()[:1] in ("[", "{"):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    return v
 
 
 def _image(path) -> dict | None:
