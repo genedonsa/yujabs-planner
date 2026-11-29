@@ -222,10 +222,66 @@ def transcript(info: dict, ydl=None, waits=(0, 3, 8)) -> list[dict]:
 CAPTION_CLIENTS = (["tv"], ["android_vr"], ["mweb"], ["ios"])
 
 
+def _segments(node) -> list[dict]:
+    """유튜브 '스크립트 보기' 응답에서 대사 조각(시작 ms·글)을 모두 찾는다(응답 모양이 바뀌어도 찾도록 전체를 뒤짐)."""
+    out = []
+    stack = [node]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            seg = x.get("transcriptSegmentRenderer")
+            if isinstance(seg, dict):
+                runs = ((seg.get("snippet") or {}).get("runs")) or []
+                text = "".join(r.get("text", "") for r in runs if isinstance(r, dict)).strip()
+                if not text:
+                    text = ((seg.get("snippet") or {}).get("simpleText") or "").strip()
+                if text:
+                    out.append({"start": int(seg.get("startMs") or 0) / 1000, "text": text})
+                continue
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+    return sorted(out, key=lambda t: t["start"])
+
+
+def _transcript_panel(video_url: str, ydl) -> list[dict]:
+    """유튜브 영상 화면의 '스크립트 보기' 창이 쓰는 길(get_transcript)로 대사를 받는다.
+    자막 파일 주소(timedtext)가 '요청이 너무 많다(429)'로 막힐 때 쓰는 다른 길."""
+    import re
+    from yt_dlp.networking import Request
+    m = re.search(r"(?:v=|youtu\.be/|/shorts/|/live/)([A-Za-z0-9_-]{11})", video_url)
+    if not m:
+        return []
+    vid = m.group(1)
+    page = ydl.urlopen(Request(f"https://www.youtube.com/watch?v={vid}&hl=ko",
+                               headers={"Accept-Language": "ko-KR,ko;q=0.9"})).read().decode("utf-8", "ignore")
+    pm = re.search(r'"getTranscriptEndpoint":\{"params":"([^"]+)"', page)
+    if not pm:
+        return []
+    key = re.search(r'"INNERTUBE_API_KEY":"([^"]+)"', page)
+    ver = re.search(r'"INNERTUBE_CONTEXT_CLIENT_VERSION":"([^"]+)"', page)
+    body = {"context": {"client": {"clientName": "WEB", "clientVersion": ver.group(1) if ver else "2.20250101.00.00",
+                                   "hl": "ko", "gl": "KR"}},
+            "params": pm.group(1)}
+    url = "https://www.youtube.com/youtubei/v1/get_transcript?prettyPrint=false" + (f"&key={key.group(1)}" if key else "")
+    res = ydl.urlopen(Request(url, data=json.dumps(body).encode("utf-8"),
+                              headers={"Content-Type": "application/json", "Origin": "https://www.youtube.com",
+                                       "Referer": f"https://www.youtube.com/watch?v={vid}"})).read()
+    return _segments(json.loads(res.decode("utf-8")))
+
+
 def _transcript_other_clients(video_url: str, err: str) -> tuple[list[dict], str]:
     """웹 방식 자막 주소가 '요청이 너무 많다(429)'로 막힐 때, 다른 접속 방식(TV·모바일 앱 등)이 주는 자막 주소로 다시 받는다."""
     errs = []
-    for pc in CAPTION_CLIENTS:
+    try:  # 1) 유튜브 '스크립트 보기' 창이 쓰는 길
+        with YoutubeDL({**BASE_OPTS}) as ydl:
+            tr = _transcript_panel(video_url, ydl)
+        if tr:
+            return tr, ""
+        errs.append("스크립트 창: 없음")
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"스크립트 창: {str(e)[-60:]}")
+    for pc in CAPTION_CLIENTS:  # 2) 다른 접속 방식(TV·모바일 앱)이 주는 자막 주소
         try:
             # 이 방식들은 영상 파일 주소를 안 줄 때가 많다 → '형식 없음' 오류를 무시하고 자막 정보만 쓴다
             opts = {**BASE_OPTS, "ignore_no_formats_error": True, "extractor_args": {"youtube": {"player_client": pc}}}
