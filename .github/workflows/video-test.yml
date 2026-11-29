@@ -67,6 +67,19 @@ jobs:
             powershell -Command "Expand-Archive app.zip appx; Start-Process -Wait -FilePath appx\CornBot.exe -ArgumentList '--selftest=$(cygpath -w $PWD)\res\selftest_${{ matrix.tag }}.json'"
           fi
           cat res/selftest_${{ matrix.tag }}.json || true
+      - name: Open by icon while Claude's helper runs (mac)
+        if: ${{ github.event_name == 'workflow_run' && runner.os == 'macOS' }}
+        shell: bash
+        run: |
+          # Claude 앱은 콘봇을 '--mcp'로 늘 띄워 둔다. 그 상태에서 회원이 콘봇 아이콘을 눌렀을 때 창이 정말 뜨는지.
+          A="$PWD/appx/CornBot.app"; M="$HOME/유잡스 기획/window.json"
+          (sleep 240 | "$A/Contents/MacOS/CornBot" --mcp >/dev/null 2>&1 &)
+          sleep 8; rm -f "$M"
+          echo "helper_in_dock=$(lsappinfo list | grep -c 'CornBot' || true)" | tee res/open_${{ matrix.tag }}.txt
+          open "$A" || true
+          for i in $(seq 1 60); do [ -f "$M" ] && break; sleep 1; done
+          if [ -f "$M" ]; then echo "open_with_helper=ok ${i}s" | tee -a res/open_${{ matrix.tag }}.txt; else echo "open_with_helper=FAIL" | tee -a res/open_${{ matrix.tag }}.txt; fi
+          pkill -f "CornBot.app/Contents/MacOS/CornBot" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
