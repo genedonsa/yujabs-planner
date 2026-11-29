@@ -104,6 +104,15 @@ def test_series_modes_and_channels(tmp_path, monkeypatch):
     s2 = dict(base, series=[dict(s["series"][0], mode=None, days=7)])  # 같은 영상도 기간이 '최근 1주'면 20일 전이라 빠짐
     assert not [x for x in E.analyze(s2, log=lambda m: None)["refs"] if x["id"] == "UCcaseOLD20"]
     assert [x["name"] for x in SR.load(base)] == ["옛 포맷"]  # 예전 포맷은 시리즈로 옮겨짐
+    # 다시 찾아도 지난번 영상은 남고(뒤로, '지난번에도 나온 영상'), ✕로 뺀 영상만 사라진다(회원 요청)
+    r1 = E.analyze(s, log=lambda m: None)
+    assert [x for x in r1["refs"] if x["id"] == "UCcaseOLD20"]
+    chans["UCcase"] = (chans["UCcase"][0], [v for v in chans["UCcase"][1] if v.id != "UCcaseOLD20"])  # 이번엔 안 걸림
+    r2 = E.analyze(s, log=lambda m: None)
+    kept = [x for x in r2["refs"] if x["id"] == "UCcaseOLD20"]
+    assert kept and kept[0]["seen_before"]
+    r3 = E.analyze(dict(s, refs_hidden=["UCcaseOLD20"]), log=lambda m: None)
+    assert not [x for x in r3["refs"] if x["id"] == "UCcaseOLD20"]
 
 
 def test_parse_modes_guards():

@@ -27,3 +27,15 @@ def test_why_and_choose(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         V.board_choose(str(tmp_path), "emph", "old")
+
+
+def test_emphasis_over_mg_is_plain(tmp_path):
+    st = V.STYLES["유잡스 기본"]
+    look = {"emphasis": {"mode": "big_sub", "highlight": "#F7C933", "reveal": "word"}, "subtitle": {}}
+    subs = [(1.0, 3.0, "그래서 결국 진정성이 없으면"), (10.0, 12.0, "핵심은 가치예요")]
+    extras = [(1.0, 3.0, "진정성", "emph"), (10.0, 12.0, "가치", "emph")]
+    ins = [{"at": 0.5, "dur": 4.0, "kind": "mg", "mg": "lines"}]
+    _, ass = V.write_subs(subs, tmp_path, st, extras=extras, look=look, inserts=ins)
+    txt = (tmp_path / "자막.ass").read_text(encoding="utf-8")
+    lines = [l for l in txt.splitlines() if l.startswith("Dialogue: 0,")]
+    assert ",Default," in lines[0] and ",Big," in lines[1]
