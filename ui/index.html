@@ -78,21 +78,46 @@ label{font-weight:800;font-size:14px;display:block}
 .yj dl{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;margin:8px 0 0;font-size:14px}.yj dt{color:var(--muted)}.yj dd{margin:0}
 .mefacts{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:14.5px}.mefacts dt{color:var(--muted)}.mefacts dd{margin:0}
 .fu-tabs{display:flex;gap:6px;flex-wrap:wrap}
-.vch{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
-.vch .ban{background:var(--ink);color:var(--yellow);font-family:var(--display);font-size:22px;line-height:1.35;padding:22px 24px}
-.vch .vhead{display:flex;gap:14px;align-items:center;padding:16px 24px 12px}
-.vch .vav{width:64px;height:64px;border-radius:50%;background:var(--yellow);display:grid;place-items:center;font-family:var(--display);font-size:28px;flex:none}
-.vch .vname{font-family:var(--display);font-size:24px;line-height:1.2}
-.vch .vids{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:4px 24px 20px}
-.vth{aspect-ratio:16/9;background:linear-gradient(160deg,#3a3633,#1f1d1b);color:#fff;border-radius:6px;display:flex;align-items:flex-end;padding:10px 12px;font-family:var(--thumb);font-size:15px;line-height:1.3}
-.vth b{color:var(--yellow);font-weight:400}
+/* 나의 미래 채널 — 유튜브 채널 페이지처럼 */
+.ytp{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 20px 22px}
+.ytp .ban{border-radius:12px;aspect-ratio:6.2/1;min-height:92px;display:flex;align-items:center;padding:0 6%;color:#fff;font-family:var(--display);font-size:clamp(17px,2.4vw,26px);line-height:1.3;position:relative;overflow:hidden}
+.ytp .ban::after{content:"";position:absolute;right:-6%;top:-40%;width:42%;aspect-ratio:1;border-radius:50%;background:rgba(255,255,255,.08)}
+.ytp .head{display:flex;gap:22px;align-items:center;margin:18px 0 6px}
+.ytp .av{width:112px;height:112px;border-radius:50%;flex:none;display:grid;place-items:center;font-family:var(--display);font-size:46px;color:var(--ink);background:var(--yellow);overflow:hidden}
+.ytp .av img{width:100%;height:100%;object-fit:cover}
+.ytp .nm{font-size:30px;font-weight:800;letter-spacing:-.03em;line-height:1.2}
+.ytp .meta{color:#606060;font-size:14px;margin-top:4px}.ytp .meta b{color:var(--ink);font-weight:600}
+.ytp .about{color:#606060;font-size:14px;margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:620px}
+.ytp .about.open{-webkit-line-clamp:unset}
+.ytp .sub{display:inline-block;margin-top:12px;background:#0f0f0f;color:#fff;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:600}
+.ytp .when{display:inline-block;margin:12px 0 0 8px;background:var(--yellow-soft);color:var(--usink);border-radius:999px;padding:8px 14px;font-size:13.5px;font-weight:600}
+.ytp .tabs{display:flex;gap:26px;border-bottom:1px solid #e5e5e5;margin:18px 0 16px;font-size:15px;font-weight:600;color:#606060}
+.ytp .tabs span{padding:10px 0}.ytp .tabs .on{color:var(--ink);border-bottom:2px solid var(--ink)}
+.ytp .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 14px}
+.ytv .th{aspect-ratio:16/9;border-radius:10px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:9% 8%;font-family:var(--thumb);font-size:clamp(15px,1.9vw,22px);line-height:1.15;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.ytv .th em{font-style:normal;color:var(--yellow)}
+.ytv .th .len{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.8);color:#fff;font:600 12px/1 var(--font);padding:3px 5px;border-radius:4px;text-shadow:none}
+.ytv .tt{font-weight:700;font-size:14.5px;line-height:1.4;margin-top:9px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ytv .vm{color:#606060;font-size:13px;margin-top:2px}
+.ytp .note{color:var(--muted);font-size:13px;margin-top:14px}
+.fitbox{display:grid;gap:12px}
+.fitq{border:1px solid var(--line);border-radius:12px;background:#fff;padding:16px 18px}
+.fitq h4{margin:0 0 6px;font-size:16.5px;letter-spacing:-.02em}
+.fitq .read{margin:0 0 8px}.fitq .try{font-size:14px;color:var(--usink);background:var(--yellow-soft);border-radius:8px;padding:8px 12px}
+.ans{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.ans .pill{font-size:13.5px}
+.hardl{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hard{border:1px solid var(--line);border-left:4px solid var(--err);border-radius:10px;background:#fff;padding:14px 16px}
+.hard .ev{font-family:var(--display);font-size:17px;line-height:1.45}
+.hard .evd{font-size:13px;color:var(--muted);margin-top:6px}.hard .ask{font-weight:700;margin-top:6px}
+.fusum{background:var(--soft);border-radius:10px;padding:12px 16px;font-size:14.5px}
+@media (max-width:760px){.ytp .grid{grid-template-columns:1fr 1fr}.ytp .head{gap:14px}.ytp .av{width:72px;height:72px;font-size:30px}.ytp .nm{font-size:22px}.hardl{grid-template-columns:1fr}}
 .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .fcell{border:1px solid var(--line);border-radius:8px;padding:14px 16px;background:#fff}
 .fcell h4{margin:0 0 6px;font-size:14.5px}.fcell ul,.fcell ol{margin:0;padding-left:20px}.fcell li{margin:2px 0}
 .fcell.wide{grid-column:1/-1}
 .calling{font-family:var(--display);font-size:20px;line-height:1.45;background:var(--yellow-soft);border-radius:8px;padding:16px 20px}
 .rmap{width:100%;border-collapse:collapse;font-size:14px}.rmap th,.rmap td{border-top:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}.rmap th{color:var(--muted);font-weight:700}
-@media (max-width:760px){.fgrid{grid-template-columns:1fr}.vch .vids{grid-template-columns:1fr}.yj dl,.mefacts{grid-template-columns:1fr}}
+@media (max-width:760px){.fgrid{grid-template-columns:1fr}.yj dl,.mefacts{grid-template-columns:1fr}}
 .mpick{display:flex;flex-wrap:wrap;gap:6px}.exinfo{margin:-2px 0 2px 4px}.exinfo:empty{display:none}
 .sercard details summary{cursor:pointer;list-style:revert}.mpick .pill{font-size:13.5px}
 /* 진행 */
@@ -348,7 +373,7 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><div class="sthead"><span class="num">2</span><h3>롤모델이 간 길 보기</h3></div><span class="hint">운영 기간, 지금 업로드 속도, 평소 조회수, 무엇으로 돈을 버는지(최근 영상 설명란), 시청자 반응</span></div><button class="btn go" id="rcBtn" style="flex:none">점검하기</button></div>
     <div id="rcBody"></div></div>
   <div class="panel stack" id="fuBox" style="gap:12px">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><div class="sthead"><span class="num">3</span><h3>Claude로 미래 채널 그리기</h3></div><span class="hint">롤모델의 길을 내 좋아하는 일·잘하는 일·경험에 대입해서 Claude가 그려요. 결정은 내가 해요</span></div><button class="btn" id="fuBtn" style="flex:none">Claude로 그리기</button></div>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><div class="sthead"><span class="num" id="fuNum">3</span><h3 id="fuH">Claude로 미래 채널 그리기</h3></div><span class="hint">롤모델의 길을 내 좋아하는 일·잘하는 일·경험에 대입해서 Claude가 그려요. 결정은 내가 해요</span></div><button class="btn" id="fuBtn" style="flex:none">Claude로 그리기</button></div>
     <div id="fuBody"></div></div>
 </section>
 
@@ -658,19 +683,42 @@ function renderMe(){const s=state.settings||{};const miss=[!s.likes&&"좋아하�
   const mf=$("meFill");if(mf)mf.onclick=()=>{fillSetup(2);show("setup");};}
 let FU=[],fuCur=0,fuPoll=0,fuTick=null;
 const li=a=>(a||[]).map(x=>`<li>${esc(typeof x==="string"?x:JSON.stringify(x))}</li>`).join("");
-function renderFuture(){const b=$("fuBody");
-  if(!FU.length){b.innerHTML=`<p class="hint">아직 그린 미래 채널이 없어요. ① 위에서 '점검하기' → ② '<b>Claude로 그리기</b>'를 누르면 할 말이 복사되고 Claude 앱이 열려요 → ③ 붙여 넣고 보내면, Claude가 롤모델마다 <b>지금의 수익 구조 · 롤모델의 타깃(나이·성별)과 그들이 겪는 문제 · 내가 콘텐츠로 줄 가치 · 운영자의 하루 · 미래의 나와 직업적 소명</b>을 나에게 대입해 그려서 여기에 저장해요.</p>`;return;}
+const FU_PAL=[["#1f3a5f","#3d6fa8"],["#3b2a4d","#7a4f9e"],["#173f35","#2f8a6a"],["#4a2a1c","#b0603a"],["#2b2927","#5b524a"],["#1d3557","#e07a5f"]];
+function fuHue(t){let h=0;for(const ch of String(t||""))h=(h*31+ch.charCodeAt(0))>>>0;return FU_PAL[h%FU_PAL.length];}
+const ANS=[["ok","괜찮아요"],["unsure","잘 모르겠어요"],["hard","힘들 것 같아요"]];
+function ansRow(f,key){const cur=(f.answers||{})[key];return `<div class="ans" role="group" aria-label="나의 답">${ANS.map(([k,l])=>`<button class="pill" data-ans="${esc(key)}" data-v="${k}" aria-pressed="${cur===k}">${l}</button>`).join("")}</div>`;}
+function fuVideo(x,i){const v=typeof x==="string"?{title:x}:(x||{});const th=String(v.thumb||v.title||"").split("/").map(t=>t.trim()).filter(Boolean);
+  const pal=FU_PAL[(i*2+1)%FU_PAL.length];const l1=th[0]||"",l2=th.length>1?th.slice(1).join(" "):"";
+  return `<div class="ytv"><div class="th" style="background:linear-gradient(150deg,${pal[0]},${pal[1]})">${esc(l1)}${l2?`<em>${esc(l2)}</em>`:""}${v.length?`<span class="len">${esc(v.length)}</span>`:""}</div>
+   <div class="tt">${esc(v.title||"")}</div><div class="vm">${esc([v.views,v.when].filter(Boolean).join(" · "))}</div></div>`;}
+function renderFuture(){const b=$("fuBody");const box=$("fuBox"),sec=$("s-role");
+  $("fuNum").hidden=!!FU.length;$("fuH").textContent=FU.length?"롤모델의 길로 그려 본 내 채널":"Claude로 미래 채널 그리기";$("fuBtn").textContent=FU.length?"다시 그리기":"Claude로 그리기";
+  if(!FU.length){if(box&&sec&&box!==sec.lastElementChild)sec.appendChild(box);
+    b.innerHTML=`<p class="hint">아직 그린 미래 채널이 없어요. ① 위에서 '점검하기' → ② '<b>Claude로 그리기</b>'를 누르면 할 말이 복사되고 Claude 앱이 열려요 → ③ 붙여 넣고 보내면, Claude가 롤모델의 길을 나에게 대입해 <b>유튜브 채널 페이지처럼 생긴 나의 미래 채널</b>과, <b>이 하루를 살 만큼 좋아하는 일인지 · 돈이 안 벌려도 괜찮은지 · 힘든 일이 터져도 괜찮은지</b>를 솔직하게 짚어 여기에 저장해요.</p>`;return;}
+  // 미래 채널이 있으면 맨 위로, 내 재료·롤모델 점검은 아래로
+  const head=sec&&sec.querySelector(".lhead");if(head&&head.nextElementSibling!==box)head.after(box);
   if(fuCur>=FU.length)fuCur=0;const f=FU[fuCur],c=f.me_channel||{},t=f.target||{};
-  const vids=(c.videos||[]).slice(0,3);
+  const vids=(c.videos||[]).slice(0,6),pal=fuHue(c.name||f.role),av=(typeof R!=="undefined"&&R&&R.me&&R.me.avatar)?R.me.avatar:"";
+  const fit=Array.isArray(f.fit)?f.fit:[],hard=Array.isArray(f.hard_times)?f.hard_times:[];
+  const ans=f.answers||{},nAns=Object.keys(ans).length,nHard=Object.values(ans).filter(v=>v==="hard").length,nQ=fit.length+hard.length;
   b.innerHTML=(FU.length>1?`<div class="fu-tabs">${FU.map((x,i)=>`<button class="pill" aria-pressed="${i===fuCur}" data-fu="${i}">${esc(x.role)} 기준</button>`).join("")}</div>`:"")
-   +`<p class="hint">${esc(f.role)}의 길을 나에게 대입한 가상의 채널이에요 · ${esc(f.date||"")}</p>
-   <div class="vch"><div class="ban">${esc(c.tagline||"")}</div>
-    <div class="vhead"><span class="vav">${esc((c.name||"나").slice(0,1))}</span><div><div class="vname">${esc(c.name||"나의 채널")}</div>
-     <div class="hint">${esc(c.handle||"")}${c.subs_goal?` · 구독자 ${esc(c.subs_goal)}`:""}${c.when?` · ${esc(c.when)}`:""}</div></div></div>
-    ${vids.length?`<div class="vids">${vids.map(x=>`<div class="vth">${esc(x)}</div>`).join("")}</div>`:""}</div>
-   ${c.basis?`<p class="hint">이렇게 본 근거: ${esc(c.basis)}</p>`:""}
-   ${f.calling?`<div class="calling">${esc(f.calling)}</div>`:""}
-   <div class="fgrid">
+   +`<div class="ytp">
+    <div class="ban" style="background:linear-gradient(120deg,${pal[0]},${pal[1]})">${esc(c.tagline||"")}</div>
+    <div class="head"><div class="av">${av?`<img src="${esc(av)}" alt="">`:esc((c.name||"나").slice(0,1))}</div>
+     <div><div class="nm">${esc(c.name||"나의 채널")}</div>
+      <div class="meta"><b>${esc(c.handle||"")}</b>${c.subs_goal?` · 구독자 ${esc(c.subs_goal)}`:""}${c.video_count?` · 동영상 ${esc(c.video_count)}`:""}</div>
+      ${c.about||f.calling?`<div class="about" id="fuAbout">${esc(c.about||f.calling)}</div>`:""}
+      <span class="sub" aria-hidden="true">구독</span>${c.when?`<span class="when">${esc(c.when)}의 내 채널</span>`:""}</div></div>
+    <div class="tabs" aria-hidden="true"><span>홈</span><span class="on">동영상</span><span>Shorts</span><span>게시물</span></div>
+    ${vids.length?`<div class="grid">${vids.map(fuVideo).join("")}</div>`:""}
+    <p class="note">${esc(f.role)}의 길을 나에게 대입해 그려 본 가상의 채널이에요${c.basis?` · ${esc(c.basis)}`:""}. 조회수·구독자는 약속이 아니라 가능성이에요.</p></div>`
+   +(fit.length?`<div class="sthead" style="margin-top:8px"><h3>이 길이 나와 맞나요?</h3></div><p class="hint">솔직하게 짚어 봤어요. 질문마다 지금 마음에 가까운 답을 골라 보세요. 답은 이 컴퓨터에만 남아요.</p>
+    <div class="fitbox">${fit.map((q,i)=>`<div class="fitq"><h4>${esc(q.q||"")}</h4>${q.read?`<p class="read">${esc(q.read)}</p>`:""}${q.try?`<div class="try">직접 확인해 보기: ${esc(q.try)}</div>`:""}${ansRow(f,"f"+i)}</div>`).join("")}</div>`:"")
+   +(hard.length?`<div class="sthead" style="margin-top:8px"><h3>이런 날이 와도 괜찮을까요?</h3></div><p class="hint">이 분야에서 실제로 일어나는 일을 장면으로 그려 봤어요.</p>
+    <div class="hardl">${hard.map((h,i)=>`<div class="hard"><div class="ev">${esc(h.event||"")}</div>${h.evidence?`<div class="evd">근거: ${esc(h.evidence)}</div>`:""}${h.ask?`<div class="ask">${esc(h.ask)}</div>`:""}${ansRow(f,"h"+i)}</div>`).join("")}</div>`:"")
+   +(nQ?`<div class="fusum" id="fuSum">${nAns?`${nQ}개 중 ${nAns}개에 답했어요.${nHard?` '힘들 것 같아요'가 ${nHard}개예요 — 그 부분을 Claude와 더 이야기해 보거나 다른 롤모델의 길과 비교해 보세요.`:" 지금까지는 이 길을 견딜 수 있다고 느끼고 있어요."}`:"답을 고르면 여기에 정리돼요."}</div>`:"")
+   +`<details class="yj" open style="margin-top:4px"><summary>자세히 — 타깃·문제·가치·수익 구조·하루·가는 길</summary><div class="fgrid" style="margin-top:10px">
+    ${f.calling?`<div class="fcell wide calling">${esc(f.calling)}</div>`:""}
     <div class="fcell"><h4>롤모델의 타깃 → 나의 타깃</h4><p>${esc([t.age,t.gender].filter(Boolean).join(" · "))}</p>${t.who?`<p>${esc(t.who)}</p>`:""}${t.basis?`<p class="hint">${esc(t.basis)}</p>`:""}</div>
     <div class="fcell"><h4>타깃이 겪는 문제</h4><ul>${li(f.problems)}</ul></div>
     <div class="fcell"><h4>내가 콘텐츠로 줄 가치</h4><ul>${li(f.value)}</ul></div>
@@ -678,9 +726,12 @@ function renderFuture(){const b=$("fuBody");
     <div class="fcell wide"><h4>미래의 내 하루</h4><p class="hint">실제 운영자의 일과가 아니라, 이 채널이 만들어지는 방식대로 그려 본 하루예요</p><ul>${li(f.day)}</ul></div>
     ${(f.roadmap||[]).length?`<div class="fcell wide"><h4>거기까지 가는 길</h4><table class="rmap"><tr><th>기간</th><th>할 일</th><th>확인할 숫자</th></tr>${f.roadmap.map(r=>`<tr><td>${esc(r.period||"")}</td><td>${esc(r.do||"")}</td><td>${esc(r.metric||"")}</td></tr>`).join("")}</table></div>`:""}
     ${(f.questions||[]).length?`<div class="fcell wide"><h4>스스로 물어볼 것</h4><ul>${li(f.questions)}</ul></div>`:""}
-   </div>${f.basis?`<p class="hint">숫자 근거: ${esc(f.basis)}</p>`:""}
-   <p class="hint">롤모델의 숫자는 공개된 영상·설명란으로 추정한 것이고, 미래의 모습은 가능성을 그려 본 것이에요. 수익을 약속하지 않아요.</p>`;
-  b.querySelectorAll("[data-fu]").forEach(x=>x.onclick=()=>{fuCur=+x.dataset.fu;renderFuture();});}
+   </div>${f.basis?`<p class="hint" style="margin-top:8px">숫자 근거: ${esc(f.basis)}</p>`:""}</details>
+   <p class="hint">롤모델의 숫자는 공개된 영상·설명란으로 추정한 것이고, 미래의 모습은 가능성을 그려 본 것이에요. 수익을 약속하지 않아요. ${esc(f.date||"")}</p>`;
+  const ab=$("fuAbout");if(ab)ab.onclick=()=>ab.classList.toggle("open");
+  b.querySelectorAll("[data-fu]").forEach(x=>x.onclick=()=>{fuCur=+x.dataset.fu;renderFuture();});
+  b.querySelectorAll("[data-ans]").forEach(x=>x.onclick=async()=>{const k=x.dataset.ans,v=x.dataset.v;f.answers=Object.assign({},f.answers,{[k]:v});renderFuture();
+    try{const r=await api.future_answer(f.role,k,v);if(!r||!r.ok)toast("답을 저장하지 못했어요");}catch(e){toast("답을 저장하지 못했어요");}});}
 async function futureLoad(){try{FU=await api.future_list()||[];}catch(e){FU=[];}renderFuture();}
 function renderRole(){renderMe();rcLoad();futureLoad();}
 $("roleEdit").onclick=()=>{fillSetup();show("setup");};
