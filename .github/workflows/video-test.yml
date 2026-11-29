@@ -81,16 +81,18 @@ jobs:
           if [ -f "$M" ]; then echo "open_with_helper=ok ${i}s" | tee -a res/open_${{ matrix.tag }}.txt; else echo "open_with_helper=FAIL" | tee -a res/open_${{ matrix.tag }}.txt; fi
           pkill -f "CornBot.app/Contents/MacOS/CornBot" || true; sleep 2
           # 도구용 콘봇이 Dock에 '두 번째 콘봇'으로 남지 않는지: 실제 도구를 부른 뒤(plain), 옛 버전처럼 Dock에 올라온 채 시작했을 때(stale)
-          for mode in plain stale; do
-            if [ "$mode" = stale ]; then export CORNBOT_TEST_DOCK=1; else unset CORNBOT_TEST_DOCK; fi
+          rm -f "$HOME/유잡스 기획/dock.txt"
+          for mode in plain stale old; do
+            case "$mode" in stale) export CORNBOT_TEST_DOCK=1;; old) export CORNBOT_TEST_DOCK=old;; *) unset CORNBOT_TEST_DOCK;; esac
             ( printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cornbot_status","arguments":{}}}'; sleep 25 ) | "$A/Contents/MacOS/CornBot" --mcp >/dev/null 2>&1 &
             sleep 12
             P=$(pgrep -f "MacOS/CornBot --mcp" | head -1 || true)
-            T=$(lsappinfo list | grep -E "pid = ${P:-0}( |$)" | sed -E 's/.*type="([^"]*)".*/\1/' | head -1 || true)
+            T=$(lsappinfo list | grep -E "pid = ${P:-0}( |$)" | sed -E 's/.*type="([^"]*)".*/\1/' | tr '\n' '+' || true)
             echo "dock_${mode}=${T:-none} pid=${P:-?}" | tee -a res/open_${{ matrix.tag }}.txt
             pkill -f "CornBot.app/Contents/MacOS/CornBot" || true; sleep 2
           done
           unset CORNBOT_TEST_DOCK
+          cat "$HOME/유잡스 기획/dock.txt" 2>/dev/null | tee -a res/open_${{ matrix.tag }}.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
