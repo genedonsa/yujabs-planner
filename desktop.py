@@ -168,7 +168,7 @@ class Api:
             return {"ok": False, "error": f"영상 정보를 가져오지 못했어요. ({str(e)[:80]})"}
         copied = self.copy_text(text)
         return {"ok": True, "folder": str(folder), "chars": len(text), "copied": copied,
-                "text": "" if copied else text, "partial": "유튜브가 이번엔 영상 페이지를" in text,
+                "text": "" if copied else text, "partial": "유튜브가 이번엔 영상 페이지를" in text, "hearing": E.HEAR_MSG in text,
                 "only_subs": "자막을 못 가져왔어요" in text and "영상 페이지를 읽지 못하게" not in text}
 
     def _plan_dir(self, video: dict) -> Path:
@@ -207,6 +207,11 @@ class Api:
         copied = self.copy_text(text)
         opened = self.open_claude_app()
         return {"ok": True, "copied": copied, "opened": opened, "text": "" if copied else text, "folder": folder}
+
+    def hearing_status(self, video_id: str) -> dict:
+        """자막이 막혀 원본 소리를 받아쓰는 중인지 / 끝났는지."""
+        h = E.hearing(video_id)
+        return {"running": bool(h.get("running")), "done": bool(h.get("tr")), "error": (h.get("error") or "")[:120]}
 
     def plan_for(self, video_id: str) -> dict:
         """이 영상의 기획안이 저장됐는지(Claude 앱이 저장했는지) 확인."""
