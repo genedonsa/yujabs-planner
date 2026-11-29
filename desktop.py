@@ -15,6 +15,21 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 
+# 설치본(PyInstaller)에서 받아쓰기 라이브러리가 내부 도우미 프로세스(multiprocessing)를 띄우면 sys.executable = 콘봇이라
+# 콘봇 창이 하나 더 열렸다(실사용 점검에서 발견). freeze_support가 그 도우미 실행을 받아 처리하고 끝낸다.
+if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
+    # 그래도 파이썬처럼 불렸으면(-B -s -c "코드": 도우미 프로세스) 창을 열지 않고 그 코드만 실행하고 끝낸다
+    if getattr(sys, "frozen", False) and "-c" in sys.argv[1:]:
+        _i = sys.argv.index("-c")
+        _code = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else ""
+        sys.argv = ["-c"] + sys.argv[_i + 2:]
+        exec(compile(_code, "<cornbot-helper>", "exec"), {"__name__": "__main__"})  # noqa: S102
+        sys.exit(0)
+    if getattr(sys, "frozen", False) and any(a.startswith("--multiprocessing") for a in sys.argv[1:]):
+        sys.exit(0)
+
 if __name__ == "__main__" and "--mcp" in sys.argv:  # Claude 앱이 도구로 부를 때: 창 없이 대화 통로만 연다
     from planner.mcp_server import serve
     serve()
@@ -361,6 +376,15 @@ class Api:
             return ""
         return res[0] if res else ""
 
+    def folder_info(self, folder: str) -> dict:
+        """고른 촬영 폴더에서 이어 붙일 원본 영상과, 이미 편집한 것 같아 뺄 영상."""
+        from planner import video as V
+        try:
+            use, skipped = V.clip_list(Path(folder))
+        except OSError as e:
+            return {"ok": False, "error": f"폴더를 읽지 못했어요 ({str(e)[:60]})"}
+        return {"ok": True, "name": Path(folder).name, "use": [p.name for p in use], "skipped": skipped}
+
     def video_styles(self) -> list:
         from planner import video as V
         return list(V.STYLES)
@@ -561,6 +585,20 @@ def selftest(out: str) -> None:
         rep["clipboard"] = f"ok {len(sample)}자" if ok else f"ERR 다시 읽은 글 {len(back)}자: {back[:40]!r}"
     except Exception as e:
         rep["clipboard"] = f"ERR {type(e).__name__}: {str(e)[:200]}"
+    try:  # 받아쓰기 라이브러리처럼 도우미 프로세스를 띄워도 콘봇 창이 하나 더 열리지 않는지
+        import multiprocessing as mp
+        import time as _t
+        if R.WINDOW.exists():
+            R.WINDOW.unlink()
+        lock = mp.get_context("spawn").Lock()  # 맥·윈도우에서 도우미(resource tracker 등)를 띄울 수 있다
+        _t.sleep(6)
+        other = False
+        if R.WINDOW.exists():
+            other = json.loads(R.WINDOW.read_text(encoding="utf-8")).get("pid") != os.getpid()
+        rep["helper_window"] = "FAIL 창이 하나 더 열림" if other else "ok"
+        del lock
+    except Exception as e:  # noqa: BLE001
+        rep["helper_window"] = f"ok (도우미 없음: {type(e).__name__})"
     Path(out).write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
