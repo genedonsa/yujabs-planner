@@ -698,7 +698,14 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   $("rerun2").hidden=!R;$("refFilters").hidden=false;
   $("refCrit").textContent=R?`${R.date} 분석 · 찾는 기준: ${RULE()} (유잡스 기준)`:"아직 내 분야 분석 전이에요. 급상승 영상은 모든 회원에게 똑같이 보여요";
   const wkNote=wk.length?`학원월드 주간 게시글${W.post_title?` '${esc(W.post_title)}'`:""}에서 대표가 고른 영상이에요. 분석 글도 기획 자료에 함께 들어가요.${W.offline?" (인터넷이 안 돼서 지난번에 받아 둔 목록이에요)":""}`:"이번 주 급상승 영상이 아직 올라오지 않았어요. 학원월드에 주간 게시글이 올라오면 여기에 저절로 보여요.";
-  const groups=[{t:"급상승 영상",items:wk,note:wkNote,weekly:true}];
+  /* 내 분야와 가까운 급상승 영상을 앞으로: 내 시리즈 이름·설명, 시청자, 좋아하는 일에 나온 낱말이 제목·분석에 있으면 */
+  const st0=state.settings||{},STOP=new Set(["그리고","하는","있는","이야기","영상","사람","소식","대한","위한","에서","으로","까지","한국","관련"]);
+  const myWords=[...new Set([...SER.flatMap(x=>[x.name,x.desc]),st0.audience,st0.likes].join(" ").split(/[^가-힣A-Za-z]+/).map(w=>w.replace(/(을|를|이|가|은|는|의|에|와|과|도|로)$/,"")).filter(w=>w.length>=2&&!STOP.has(w)))];
+  const near=r=>myWords.some(w=>((r.title||"")+" "+(r.note||"")).includes(w));
+  const wkSorted=[...wk.filter(near),...wk.filter(r=>!near(r))];wkSorted.forEach(r=>r._near=near(r));
+  const nearN=wk.filter(near).length;
+  const wkNote2=wkNote+(wk.length&&SER.length?(nearN?` <b>내 분야와 가까운 ${nearN}편</b>을 앞에 두었어요.`:" 이번 주엔 내 분야와 바로 맞는 영상이 적어요. 아래 <b>내 시리즈</b> 영상부터 보셔도 돼요."):"");
+  const groups=[{t:"급상승 영상",items:wkSorted,note:wkNote2,weekly:true}];
   if(R){groups.push(...SER.map(x=>({t:x.name,ser:x,items:R.refs.filter(r=>r.format===x.name),note:esc([x.desc,perLabel(x.days||30)].filter(Boolean).join(" · "))})));
     const rest=R.refs.filter(r=>!my.includes(r.format)),fromRole=rest.filter(r=>r.source==="롤모델"),other=rest.filter(r=>r.source!=="롤모델");
     if(fromRole.length)groups.push({t:"롤모델 채널",items:fromRole,note:`내가 넣은 롤모델이 최근 평소보다 잘된 영상이에요. 시리즈와 상관없이 참고로 모았어요 (${esc(perLabel(30))})`});
@@ -710,7 +717,7 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   const showG=groups.filter(g=>curF==="전체"||g.t===curF);
   const card=r=>`<div class="card${r.format==="급상승 영상"?" wcard":""}"><div class="tw"><img class="thumb" src="${esc(r.thumb)}" alt="" loading="lazy">${r.ratio?`<span class="ratio"><small>평소의</small>${r.ratio}배</span>`:""}
 </div>
-     <div class="ctitle" data-url="${esc(r.url)}" title="유튜브에서 보기">${r.code&&r.format==="급상승 영상"?esc(r.code)+". ":""}${esc(r.title)}</div>
+     ${r._near?'<span class="chip" style="align-self:flex-start;background:var(--yellow-soft)">내 분야와 가까워요</span>':""}<div class="ctitle" data-url="${esc(r.url)}" title="유튜브에서 보기">${r.code&&r.format==="급상승 영상"?esc(r.code)+". ":""}${esc(r.title)}</div>
      <div class="cmeta"><span>${esc(r.channel)}</span>${r.views!=null?`<span>조회 ${fmtN(r.views)}</span>`:""}${r.age!=null?`<span>${r.age}일 전</span>`:""}</div>
      ${r.format==="급상승 영상"?(r.note?`<p class="wnote">${esc(r.note)}</p>`:""):`<div class="why">${esc(r.source)} · 평소 ${fmtN(r.baseline)}회</div>`}
      <div class="cact"><button class="btn sm" data-plan="${esc(r.id)}">이 영상으로 기획하기</button></div></div>`;
@@ -778,6 +785,11 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
     $("mkMat").onclick=async()=>{$("mkMat").disabled=true;$("matMsg").textContent="영상 정보를 가져오는 중…";let r=null;try{r=await api.make_material(v,st.value);}catch(e){r={ok:false,error:"자료를 만들지 못했어요"};}$("mkMat").disabled=false;
       if(!r.ok){$("matMsg").textContent=r.error;return;}P.folder=r.folder;
       const part=r.partial?` 다만 유튜브가 이번엔 원본 ${r.only_subs?"자막":"자막·댓글"}을 막았어요. 잠시 뒤 다시 누르면 받아질 수 있어요. 지금 붙여 넣어도 기획안은 나와요.`:"";
+      if(r.hearing){const hear=`유튜브가 원본 자막을 막아서 콘봇이 원본 소리를 직접 받아쓰고 있어요(2~5분). 다 되면 여기에 알려 드릴게요. 그때 '자료 복사'를 한 번 더 누르면 원본 대사까지 들어가요.`;
+        $("matMsg").textContent=(r.copied?`우선 지금 자료를 복사했어요 (${r.chars.toLocaleString()}자). `:"")+hear;if(!r.copied)cpFallback(r.text);
+        const t0=Date.now();clearInterval(watchHear.t);watchHear.t=setInterval(async()=>{let h={};try{h=await api.hearing_status(v.id);}catch(e){}
+          if(h.done){clearInterval(watchHear.t);const m=$("matMsg");if(m)m.textContent="원본 받아쓰기가 끝났어요. '자료 복사'를 한 번 더 누르면 원본 대사까지 들어가요.";toast("원본 받아쓰기가 끝났어요");}
+          else if(h.error||Date.now()-t0>15*60e3){clearInterval(watchHear.t);const m=$("matMsg");if(m)m.textContent="원본 받아쓰기를 못 했어요. 지금 자료로도 기획안은 나와요.";}},8000);return;}
       if(r.copied)$("matMsg").textContent=`복사했어요 (${r.chars.toLocaleString()}자). 이제 Claude에 붙여 넣으세요.`+part;
       else{$("matMsg").textContent=`자료는 만들었는데 자동 복사가 안 됐어요. 열린 창에서 직접 복사해 주세요.`+part;cpFallback(r.text);}};
     $("openC").onclick=()=>openClaude();
@@ -788,6 +800,7 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
   document.querySelectorAll("#planBody [data-u]").forEach(b=>b.onclick=()=>openU(b.dataset.u));
   document.querySelectorAll("#planBody [data-f]").forEach(b=>b.onclick=()=>openF(b.dataset.f));}
 
+function watchHear(){}
 /* 아주 작은 마크다운 변환기 (제목·굵게·목록·표·코드·링크) */
 function md(src){const L=src.replace(/\r/g,"").split("\n");let o="",i=0;const inl=t=>esc(t).replace(/(^|\s)(https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/[a-z]+default\.jpg)/g,'$1<img class="mdthumb" src="$2" alt="썸네일">').replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" data-ext="$2">$1</a>').replace(/`([^`]+)`/g,"<code>$1</code>");
   while(i<L.length){const l=L[i];
