@@ -166,6 +166,8 @@ label{font-weight:800;font-size:14px;display:block}
 .md table{border-collapse:collapse;width:100%;font-size:14px;display:block;overflow-x:auto}
 .md td,.md th{border:1px solid var(--line);padding:7px 10px;vertical-align:top;text-align:left}
 .md th{background:var(--soft)}
+.md td:first-child,.md th:first-child{white-space:nowrap}
+.md img.mdthumb{width:220px;max-width:100%;border-radius:6px;display:block}
 .md strong{background:var(--yellow-soft);padding:0 2px}
 .md pre{background:var(--soft);padding:10px 12px;border-radius:6px;white-space:pre-wrap}
 .md a{color:var(--usink)}
@@ -234,6 +236,8 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
 .waiting .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink);border-top-color:transparent;animation:spin 1s linear infinite;flex:none}
 @media (prefers-reduced-motion:reduce){.waiting .spin{animation:none}}
 #cpText{min-height:180px;font-size:13px;background:var(--soft)}
+/* 창이 작아도 다음·저장 버튼이 늘 보이게 (아래에 붙는 버튼) */
+.setup .foot{position:sticky;bottom:0;background:var(--panel);padding-bottom:14px;margin-bottom:-14px;z-index:3}
 </style>
 </head>
 <body>
@@ -610,7 +614,7 @@ const STEPS=[["me","내 채널과 내 경험 읽기 (영상 대본·소개·링�
 async function runAnalysis(){show("prog");$("perr").hidden=true;$("progH").textContent="분석하는 중이에요";$("progHint").hidden=false;await api.start();poll();}
 async function poll(){const p=await api.get_progress();const idx=STEPS.findIndex(s=>s[0]===p.step);
   $("plist").innerHTML=STEPS.map((s,i)=>`<li class="${p.step==="done"||i<idx?"done":i===idx?"now":""}"><span class="dot">${p.step==="done"||i<idx?"✓":""}</span>${s[1]}</li>`).join("");
-  $("plog").textContent=(p.log||[]).join("\n");
+  $("plog").textContent=(p.log||[]).map(l=>l.replace(/https?:\/\/\S+/g,"").replace(/\s{2,}/g," ").trim()).filter(Boolean).join("\n");
   if(p.error){$("perrMsg").textContent=p.error;$("perr").hidden=false;$("progH").textContent="분석을 마치지 못했어요";$("progHint").hidden=true;document.querySelectorAll("#plist .now").forEach(x=>x.classList.remove("now"));return;}
   if(p.result){R=p.result;navOn(true);state=await api.get_state();await loadWeekly();renderRefs();show("refs");toast("분석을 마쳤어요");return;}
   setTimeout(poll,1200);}
@@ -639,15 +643,15 @@ function renderRC(st){const b=$("rcBody");if(!b)return;
    +`<p class="hint">노란색은 내 상품(강의·컨설팅·전자책·멤버십), 초록색은 남의 상품, 회색은 광고·협찬이에요. 최근 영상 설명란으로 추정한 것이라 실제 매출은 아니에요. 운영 기간과 업로드 수는 유튜브 목록의 'N년 전' 표시로 센 근사치예요. (${esc(R2.date)} 점검)</p>`;
   b.querySelectorAll("[data-url]").forEach(a=>a.onclick=e=>{e.preventDefault();openU(a.dataset.url);});}
 let rcState=null;
-async function rcLoad(){let st;try{st=await api.role_check_status();}catch(e){return;}rcState=st;renderRC(st);if(st.running)setTimeout(rcLoad,3000);}
+async function rcLoad(){let st;try{st=await api.role_check_status();}catch(e){return;}rcState=st;renderRC(st);if($("meBox"))renderMe();if(st.running)setTimeout(rcLoad,3000);}
 function renderMe(){const s=state.settings||{};const miss=[!s.likes&&"좋아하는 일",!s.strengths&&"잘하는 일",!s.hours&&"주당 시간"].filter(Boolean);
   $("meBox").innerHTML=`<div><div class="sthead"><span class="num">1</span><h3>내 재료 확인</h3></div><span class="hint">이걸 롤모델의 길에 대입해요</span></div>
    <dl class="mefacts"><dt>좋아하는 일</dt><dd>${esc(s.likes||"(아직 없어요)")}</dd><dt>잘하는 일</dt><dd>${esc(s.strengths||"(아직 없어요)")}</dd>
    <dt>주당 쓸 수 있는 시간</dt><dd>${esc(s.hours||"(아직 없어요)")}</dd><dt>내 채널</dt><dd>${esc(s.my_channel||"아직 없어요 — 가상의 채널로 그려요")}</dd>
-   <dt>롤모델</dt><dd>${esc((s.role_models||[]).join(", ")||"(아직 없어요)")}</dd></dl>
+   <dt>롤모델</dt><dd>${esc((s.role_models||[]).map(u=>{const r=((rcState&&rcState.result&&rcState.result.roles)||[]).find(x=>x.url===u);return r&&r.name?r.name:u.replace(/^https?:\/\/(www\.)?youtube\.com\//,"");}).join(", ")||"(아직 없어요)")}</dd></dl>
    ${miss.length?`<div class="warn row" style="justify-content:space-between"><span>${esc(miss.join("·"))}을 넣으면 미래 채널이 훨씬 내 이야기에 가까워져요.</span><button class="btn sm" id="meFill">지금 넣기</button></div>`:""}`;
   const mf=$("meFill");if(mf)mf.onclick=()=>{fillSetup(2);show("setup");};}
-let FU=[],fuCur=0,fuPoll=0;
+let FU=[],fuCur=0,fuPoll=0,fuTick=null;
 const li=a=>(a||[]).map(x=>`<li>${esc(typeof x==="string"?x:JSON.stringify(x))}</li>`).join("");
 function renderFuture(){const b=$("fuBody");
   if(!FU.length){b.innerHTML=`<p class="hint">아직 그린 미래 채널이 없어요. ① 위에서 '점검하기' → ② '<b>Claude로 그리기</b>'를 누르면 할 말이 복사되고 Claude 앱이 열려요 → ③ 붙여 넣고 보내면, Claude가 롤모델마다 <b>지금의 수익 구조 · 롤모델의 타깃(나이·성별)과 그들이 겪는 문제 · 내가 콘텐츠로 줄 가치 · 운영자의 하루 · 미래의 나와 직업적 소명</b>을 나에게 대입해 그려서 여기에 저장해요.</p>`;return;}
@@ -679,8 +683,11 @@ $("fuBtn").onclick=async()=>{if(!rcState||!rcState.result||!rcState.result.roles
   let r=null;try{r=await api.ask_claude_future();}catch(e){}if(!r){toast("Claude 앱을 열지 못했어요");return;}
   if(r.copied)toast(r.opened===false?"할 말을 복사했어요. Claude 앱을 직접 열고 입력창에 붙여 넣어 주세요":"할 말을 복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요",6000);
   else cpFallback(r.text,"자동 복사가 안 됐어요. 아래 글을 복사(⌘C / Ctrl+C)해서 Claude 입력창에 붙여 넣어 주세요.");
-  const n0=FU.length,start=Date.now();clearInterval(fuPoll);fuPoll=setInterval(async()=>{if(Date.now()-start>15*60e3){clearInterval(fuPoll);return;}
-    let L=[];try{L=await api.future_list()||[];}catch(e){}if(JSON.stringify(L)!==JSON.stringify(FU)){FU=L;fuCur=0;renderFuture();if(L.length>=n0)toast("나의 미래 채널이 도착했어요");}},5000);};
+  const n0=FU.length,start=Date.now();clearInterval(fuPoll);
+  fuTick=async()=>{if(Date.now()-start>15*60e3){clearInterval(fuPoll);fuTick=null;return;}
+    let L=[];try{L=await api.future_list()||[];}catch(e){}if(JSON.stringify(L)!==JSON.stringify(FU)){FU=L;fuCur=0;renderFuture();
+      if(L.length>=n0){toast("나의 미래 채널이 도착했어요");$("fuBody").scrollIntoView({behavior:"smooth",block:"start"});}}};
+  fuPoll=setInterval(()=>fuTick&&fuTick(),5000);};
 /* ---------- 레퍼런스 ---------- */
 function emptySer(x){if(!x)return "";const d=x.days||30,next=d<30?30:d<90?90:0,noEx=!(x.examples||[]).length;
   return `<div class="warn stack" style="gap:8px"><span>이번엔 이 시리즈에서 <b>${esc(PER[d]||"")}</b> 안에 ${esc(RULE())}인 영상을 찾지 못했어요.${noEx?" 이 시리즈엔 아직 예시 영상이 없어요. 소재로 쓰고 싶은 원본 영상을 1~3개 넣으면 훨씬 잘 찾아요.":""}</span>
@@ -725,11 +732,15 @@ function renderSide(){$("planSide").innerHTML='<span class="hint" style="padding
   document.querySelectorAll("[data-pi]").forEach(b=>b.onclick=()=>{curPlan=plans[+b.dataset.pi];renderPlan();});}
 let LINK=null,planPoll=0;
 async function linkInfo(){if(LINK)return LINK;try{LINK=await api.claude_link_status()||{};}catch(e){LINK={};}return LINK;}
-function stopPlanPoll(){clearInterval(planPoll);planPoll=0;}
+function stopPlanPoll(){clearInterval(planPoll);planPoll=0;planTick=null;}
+let planTick=null;
+window.addEventListener("focus",()=>{if(planTick)planTick();if(fuTick)fuTick();});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(planTick)planTick();if(fuTick)fuTick();}});
 function watchPlan(P,t0){stopPlanPoll();const start=Date.now();
-  planPoll=setInterval(async()=>{if(Date.now()-start>20*60e3){stopPlanPoll();const w=$("askWait");if(w)w.innerHTML='<span>20분이 지나도 기획안이 오지 않았어요. Claude 앱에서 답이 끝났는지 확인하고, 끝났다면 Claude에게 "콘봇에 저장해 줘"라고 말해 주세요.</span>';return;}
+  planTick=async()=>{if(Date.now()-start>20*60e3){stopPlanPoll();const w=$("askWait");if(w)w.innerHTML='<span>20분이 지나도 기획안이 오지 않았어요. Claude 앱에서 답이 끝났는지 확인하고, 끝났다면 Claude에게 "콘봇에 저장해 줘"라고 말해 주세요.</span>';return;}
     let r=null;try{r=await api.plan_for(P.video.id);}catch(e){}
-    if(r&&r.plan&&r.mtime>t0){stopPlanPoll();for(const x of [P,...plans])if(x.video&&x.video.id===P.video.id){x.plan=r.plan;x.folder=r.folder;}if(curPlan&&curPlan.video.id===P.video.id){renderPlan();}else{renderSide();}toast("Claude가 쓴 기획안이 도착했어요");}},4000);}
+    if(r&&r.plan&&r.mtime>t0){stopPlanPoll();for(const x of [P,...plans])if(x.video&&x.video.id===P.video.id){x.plan=r.plan;x.folder=r.folder;}if(curPlan&&curPlan.video.id===P.video.id){renderPlan();}else{renderSide();}toast("Claude가 쓴 기획안이 도착했어요");}};
+  planPoll=setInterval(()=>planTick&&planTick(),4000);}
 function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTML='<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">아직 기획안이 없어요</h2><p class="hint">영상 고르기에서 따라 만들고 싶은 영상의 \'이 영상으로 기획하기\'를 눌러 주세요.</p><button class="btn go" data-nav="refs">영상 고르러 가기</button></div>';return;}const v=P.video;
   const head=`<div class="row" style="align-items:start;flex-wrap:nowrap;gap:16px"><img src="${esc(v.thumb)}" alt="" style="width:168px;border-radius:6px;flex:none">
     <div class="stack" style="gap:4px"><b style="font-size:17px;line-height:1.4">${esc(v.title)}</b><span class="hint">${esc(v.channel)} · 조회 ${fmtN(v.views)} · ${v.ratio?`평소의 ${v.ratio}배 · `:""}${esc(v.format||"시리즈 미정")}</span>
@@ -778,7 +789,7 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
   document.querySelectorAll("#planBody [data-f]").forEach(b=>b.onclick=()=>openF(b.dataset.f));}
 
 /* 아주 작은 마크다운 변환기 (제목·굵게·목록·표·코드·링크) */
-function md(src){const L=src.replace(/\r/g,"").split("\n");let o="",i=0;const inl=t=>esc(t).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" data-ext="$2">$1</a>').replace(/`([^`]+)`/g,"<code>$1</code>");
+function md(src){const L=src.replace(/\r/g,"").split("\n");let o="",i=0;const inl=t=>esc(t).replace(/(^|\s)(https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/[a-z]+default\.jpg)/g,'$1<img class="mdthumb" src="$2" alt="썸네일">').replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" data-ext="$2">$1</a>').replace(/`([^`]+)`/g,"<code>$1</code>");
   while(i<L.length){const l=L[i];
     if(/^```/.test(l)){let b=[];i++;while(i<L.length&&!/^```/.test(L[i]))b.push(L[i++]);i++;o+=`<pre>${esc(b.join("\n"))}</pre>`;continue;}
     let m=l.match(/^(#{1,4})\s+(.*)/);if(m){const n=Math.min(m[1].length,3);o+=`<h${n}>${inl(m[2])}</h${n}>`;i++;continue;}
@@ -817,6 +828,15 @@ $("updGo").onclick=async()=>{$("updGo").disabled=true;$("updGo").textContent="�
   if(!r.ok){$("updErr").textContent=r.error;$("updErr").hidden=false;$("updGo").disabled=false;$("updGo").textContent="다시 시도";}};
 
 document.addEventListener("error",e=>{const im=e.target;if(im.tagName==="IMG"&&!im.dataset.broken){im.dataset.broken="1";im.removeAttribute("src");im.classList.add("noimg");}},true);
+/* 맥 한글 입력: 글자를 조합하는 중에 버튼을 누르면 첫 번째 누름이 조합 끝내기에 쓰여 버튼이 안 눌리는 일이 있다.
+   글 칸에 커서가 있는 채로 버튼을 눌렀는데 눌림이 오지 않으면 한 번 대신 눌러 준다. */
+let imeComposing=false,imePending=null;
+document.addEventListener("compositionstart",()=>{imeComposing=true;},true);
+document.addEventListener("compositionend",()=>{imeComposing=false;},true);
+document.addEventListener("pointerdown",e=>{const b=e.target.closest&&e.target.closest("button,.pill");const a=document.activeElement;
+  if(!b||b.disabled||!(imeComposing||(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName))))return;
+  imePending=b;setTimeout(()=>{if(imePending===b){imePending=null;if(!b.disabled&&document.body.contains(b))b.click();}},400);},true);
+document.addEventListener("click",e=>{if(imePending&&e.target.closest&&e.target.closest("button,.pill")===imePending)imePending=null;},true);
 window.addEventListener("pywebviewready",()=>{api=window.pywebview.api;boot();});
 </script>
 </body>
