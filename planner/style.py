@@ -33,7 +33,7 @@ DEFAULT = {
     "zoom": {"per_min": 0.0, "scale": 1.0},
     "broll": {"per_min": 0.0, "full_ratio": 1.0, "avg_sec": 4.0,
               "label": {"enabled": True, "size": 26, "x": 40, "y": 36},
-              "popup": {"scale": 0.36, "x": 0.03, "y": 0.06, "border": 6}},
+              "popup": {"scale": 0.42, "x": "(W-w)/2", "y": "(H-h)/2-60", "border": 6, "dim": True}},
     "chapter": {"enabled": True},
     "sfx": {"broll": "whoosh", "popup": "pop", "emphasis": "hit", "gain_db": -4},
 }
@@ -251,7 +251,7 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
     if not heights:
         return {"found": False}
     h = float(np.median(heights))
-    big = [x for x in heights if x > h * 1.45]
+    big = [x for x in heights if x > h * 1.25]  # 강조 줄은 보통 1.3~1.5배
     return {"found": True, "y": int(np.median(ys)), "text_height": int(h), "size": int(round(h * 1.45)),  # 한글 글자 높이 ≈ 0.69em (Pretendard·본고딕 계열, v9 실측으로 맞춤)
             "outline": int(np.median(strokes)) if strokes else 0,
             "color": "#%02X%02X%02X" % tuple(int(c) for c in np.median(np.array(colors), axis=0)),

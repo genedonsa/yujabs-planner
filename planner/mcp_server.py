@@ -91,7 +91,7 @@ TOOLS = [
     {"name": "video_status", "description": "make_video / edit_video 진행 상황.", "inputSchema": _o({})},
     {"name": "analyze_edit_style", "description": "편집 스타일 따라 하기 1단계: 회원이 준 유튜브 링크(또는 내 컴퓨터 영상 파일)를 받아 1초 2장씩 재서 자막 위치·크기·테두리, 로고 자리, 색감, 확대 빈도, 화면 가득 B롤·작은 창의 빈도와 길이, 효과음을 숫자로 내고, 대표 장면 사진을 돌려준다. 처음 부르면 시작하고(2~5분), 다시 부르면 결과. 결과 사진을 직접 보고 how_to_use대로 스타일을 다듬어 save_edit_style로 저장한다.",
      "inputSchema": _o({"url": S, "file": S, "name": {"type": "string", "description": "스타일 이름(예: '인도소년 스타일')"}}, ["name"])},
-    {"name": "save_edit_style", "description": "편집 스타일 저장(회원의 '내 편집 스타일'). style: {name, subtitle{font,size,color,outline_color,outline,shadow,y,max_chars,highlight_numbers}, emphasis{mode:'big_sub',size,color}, logo{text 또는 image(회원 로고 파일 경로),x,y,size}, grade{brightness,contrast,saturation,warmth}, zoom{scale}, broll{per_min,avg_sec,popup{scale,x,y}}, sfx{broll,popup,emphasis: whoosh|pop|hit|ding|null, gain_db}, notes}. 저장하면 다음 영상부터 이 스타일을 고를 수 있다.",
+    {"name": "save_edit_style", "description": "편집 스타일 저장(회원의 '내 편집 스타일'). style: {name, subtitle{font,size,color,outline_color,outline,shadow,y,max_chars,highlight_numbers}, emphasis{mode:'big_sub',size,color}, logo{text 또는 image(회원 로고 파일 경로),x,y,size}, grade{brightness,contrast,saturation,warmth}, zoom{scale}, broll{per_min,avg_sec,popup{scale,x,y,dim}}, sfx{broll,popup,emphasis: whoosh|pop|hit|ding|null, gain_db}, notes}. 저장하면 다음 영상부터 이 스타일을 고를 수 있다.",
      "inputSchema": _o({"style": {"type": "object"}, "make_default": {"type": "boolean"}}, ["style"])},
     {"name": "list_edit_styles", "description": "회원이 저장한 편집 스타일 목록과 지금 기본 스타일.", "inputSchema": _o({})},
     {"name": "preview_edit_style", "description": "편집 시안: 영상을 다시 만들기 전에, 이 스타일을 회원의 완성본 장면에 입힌 사진(자막·로고·색감·강조·확대)을 만들어 돌려준다(몇 초). 회원에게 항목별(자막 글꼴·크기·위치 / 강조·확대 / 로고 / 색감 / 효과음 / 끼워 넣기)로 보여 주고 피드백을 받아 save_edit_style로 고친다.",
@@ -572,7 +572,8 @@ class Server:
                  "- 자막: 글꼴 느낌(굵은 고딕이면 'Pretendard Black', 둥근 글씨면 'Jua', 두꺼운 제목체면 'Black Han Sans'), 크기(size≈글자 높이×1.3), 색, 테두리·그림자, 위치 y(1080 기준 가운데).\n"
                  "- 강조: 핵심 숫자·결론 줄을 자막 자체를 크게 하는지(mode 'big_sub'), 크기, 색. 그때 화면이 살짝 커지면 zoom.scale(1.05~1.15).\n"
                  "- 로고: 레퍼런스의 로고·채널 이름은 절대 가져오지 마세요. 자리(x,y)와 크기만 쓰고, 내용은 회원 것(logo.text = 회원 채널 이름, 회원이 로고 파일을 주면 logo.image = 파일 경로).\n"
-                 "- 끼워 넣기: 화면 가득 B롤·작은 창 빈도와 길이(broll.per_min, avg_sec), 작은 창 크기·자리, 남의 영상일 때 출처 표시.\n"
+                 "- 끼워 넣기: 화면 가득 B롤·작은 창 빈도와 길이(broll.per_min, avg_sec), 작은 창(캡처 카드) 크기·자리(popup.x·y는 픽셀 또는 '(W-w)/2' 같은 식, 왼쪽 위면 x 40·y 100), 뒤를 어둡게 하는지(popup.dim), 남의 영상일 때 출처 표시.\n"
+                 "- 강조 줄 빈도: 큰 자막이 전체 줄의 몇 %인지 사진으로 세어 emphasis.per_min에 적고, 편집할 때 그만큼 강조 줄을 고르세요.\n"
                  "- 효과음: 장면 전환·작은 창·강조에 쓰는지(whoosh·pop·hit·ding 중, 안 쓰면 null). 콘봇이 직접 만든 소리라 저작권 걱정이 없어요.\n"
                  "- 숫자로 못 재는 것(모션 그래픽 모양, 손글씨 강조 등)은 notes에 적어 두세요.\n"
                  "저장한 뒤 preview_edit_style로 시안을 만들어 회원에게 항목별로 보여 주고, 피드백을 받아 고친 다음 영상을 만드세요.")

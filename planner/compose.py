@@ -156,7 +156,10 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
             x = it.get("x", pop.get("x", "(W-w)/2"))
             y = it.get("y", pop.get("y", "(H-h)/2-60"))
             # 뒤를 살짝 어둡게 + 카드가 살짝 커지며 등장
-            chains.append(f"{v}drawbox=x=0:y=0:w=iw:h=ih:color=black@0.35:t=fill:enable='between(t,{a:.2f},{a + d:.2f})'[d{k}]")
+            if pop.get("dim", True):  # 뒤를 살짝 어둡게 (스타일에 따라 끔)
+                chains.append(f"{v}drawbox=x=0:y=0:w=iw:h=ih:color=black@0.35:t=fill:enable='between(t,{a:.2f},{a + d:.2f})'[d{k}]")
+            else:
+                chains.append(f"{v}null[d{k}]")
             chains.append(f"[{n}:v]format=rgba,fade=t=in:st=0:d=0.18:alpha=1,setpts=PTS-STARTPTS+{a:.3f}/TB[c{k}]")
             chains.append(f"[d{k}][c{k}]overlay=x='{x}':y='{y}':enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
         else:
