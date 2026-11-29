@@ -120,7 +120,8 @@ def compose(background: Path, line1: str, line2: str, out: Path,
         img = Image.alpha_composite(img.convert("RGBA"), tpl).convert("RGB")
     draw = ImageDraw.Draw(img)
     margin = 56
-    lines = [l for l in (line1, line2) if l]
+    pairs = [(l, c) for l, c in ((line1, style.color1), (line2, style.color2)) if l]  # 한 줄뿐이면 그 줄의 원래 색
+    lines = [l for l, _ in pairs]
     max_w = (W // 2 + 60) if style.position == "left" else W - margin * 2
     font = _fit(draw, lines, style, max_w)
     lh = int(font.size * 1.12)
@@ -131,7 +132,7 @@ def compose(background: Path, line1: str, line2: str, out: Path,
     else:
         y = margin
     for i, l in enumerate(lines):
-        draw.text((margin, y + i * lh), l, font=font, fill=style.color1 if i == 0 else style.color2,
+        draw.text((margin, y + i * lh), l, font=font, fill=pairs[i][1],
                   stroke_width=max(4, font.size // 14), stroke_fill=style.stroke)
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, quality=92)

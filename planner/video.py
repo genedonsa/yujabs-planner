@@ -976,7 +976,7 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
         if inserts is not None:
             keep_ins = []
             for x in inserts:
-                if isinstance(x, dict) and x.get("file") and x.get("line"):
+                if isinstance(x, dict) and (x.get("file") or x.get("kind") == "mg" or x.get("mg")) and x.get("line"):
                     se = at_line(x["line"])
                     if se:
                         keep_ins.append({**x, "s": se[0]})

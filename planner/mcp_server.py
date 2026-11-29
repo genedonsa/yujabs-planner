@@ -689,8 +689,9 @@ class Server:
                     w_ = int(dr.textlength(st, font=fnt)) + 28
                     dr.rounded_rectangle((page.width - w_ - 14, y + 8, page.width - 14, y + head - 16), 10, fill=color.get(st, (90, 90, 90)))
                     dr.text((page.width - w_ - 14 + 14, y + 12), st, font=fnt, fill=(255, 255, 255))
-                if r.get("note"):
-                    dr.text((420, y + 14), str(r["note"])[:40], font=fnt, fill=(190, 190, 190))
+                if r.get("note"):  # 제목과 겹치지 않게 제목 뒤에
+                    nx = max(420, int(dr.textlength(f"{pi + k + 1}. {r.get('what', '')}", font=fnt)) + 50)
+                    dr.text((nx, y + 14), str(r["note"])[:40], font=fnt, fill=(190, 190, 190))
                 try:
                     fr = dst / f"_ref_{pi + k}.jpg"
                     subprocess.run([V.ffmpeg(), "-v", "error", "-y", "-ss", f"{float(r.get('ref_t') or 0):.2f}", "-i", str(ref),
