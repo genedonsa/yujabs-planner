@@ -608,26 +608,60 @@ def _streams():
     return os.fdopen(fin, "rb", buffering=0), os.fdopen(fout, "wb", buffering=0)
 
 
+def _set_policy(policy: int) -> None:
+    """맥 NSApplication 활성화 정책. 0=Dock에 보임, 2=숨김(창 없는 백그라운드)."""
+    import ctypes
+    import ctypes.util
+    objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+    ctypes.cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    addr = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+    send0 = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(addr)
+    send1 = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long)(addr)
+    app = send0(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+    send1(app, objc.sel_registerName(b"setActivationPolicy:"), policy)
+
+
 def _hide_from_dock() -> None:
     """맥: Claude 앱이 띄운 도구용 콘봇이 Dock에 '두 번째 콘봇'으로 보이지 않게 한다 (창 없는 백그라운드 프로세스로)."""
     if sys.platform != "darwin":
         return
     try:
-        import ctypes
-        import ctypes.util
-        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
-        ctypes.cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
-        objc.objc_getClass.restype = ctypes.c_void_p
-        objc.objc_getClass.argtypes = [ctypes.c_char_p]
-        objc.sel_registerName.restype = ctypes.c_void_p
-        objc.sel_registerName.argtypes = [ctypes.c_char_p]
-        addr = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
-        send0 = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(addr)
-        send1 = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long)(addr)
-        app = send0(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
-        send1(app, objc.sel_registerName(b"setActivationPolicy:"), 2)  # NSApplicationActivationPolicyProhibited
+        _set_policy(2)  # NSApplicationActivationPolicyProhibited
     except Exception:
         pass  # 못 숨겨도 기능에는 지장 없다
+
+
+def _in_dock(pid: int | None = None, listing: str | None = None) -> bool:
+    """맥: 이 프로세스가 '실행 중인 앱'(Dock에 보이는 것)으로 등록돼 있는지. AppKit을 건드리지 않고 lsappinfo로만 본다."""
+    if listing is None:
+        if sys.platform != "darwin" or not getattr(sys, "frozen", False):
+            return False
+        try:
+            listing = subprocess.run(["lsappinfo", "list"], capture_output=True, text=True, timeout=5).stdout
+        except Exception:
+            return False
+    import re
+    return re.search(rf"\bpid\s*=\s*{pid or os.getpid()}\b", listing or "") is not None
+
+
+_DOCK_FIXED = False
+_DOCK_SEEN = 0.0
+
+
+def _leave_dock() -> None:
+    """옛 버전에서 이어져 온 도구용 콘봇이 Dock에 '두 번째 콘봇'으로 보이면 숨긴다.
+    이미 등록된 경우에만 숨긴다(등록 안 된 깨끗한 프로세스는 AppKit을 건드리지 않아야 아이콘 열기를 막지 않는다)."""
+    global _DOCK_FIXED, _DOCK_SEEN
+    if _DOCK_FIXED or time.time() - _DOCK_SEEN < 30:
+        return
+    _DOCK_SEEN = time.time()
+    if _in_dock():
+        _hide_from_dock()
+        _DOCK_FIXED = True
 
 
 def _exe_sig():
@@ -677,6 +711,13 @@ def serve() -> None:
     except Exception:
         pass
     srv = Server()
+    if os.environ.pop("CORNBOT_TEST_DOCK", "") and sys.platform == "darwin":  # 점검용: 옛 버전처럼 Dock에 올라온 상태를 만든다
+        try:
+            _set_policy(0)
+            time.sleep(1.5)  # 등록이 lsappinfo에 보일 때까지
+        except Exception:
+            pass
+    _leave_dock()  # AppKit은 메인 스레드에서만
 
     def send(msg: dict):
         data = (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
@@ -722,6 +763,7 @@ def serve() -> None:
         if not raw:
             continue
         _maybe_reload(sig0, raw)
+        _leave_dock()  # 도구가 맥 기능을 쓰다 Dock에 올라왔으면 숨긴다(30초에 한 번만 확인)
         try:
             req = json.loads(raw.decode("utf-8"))
         except ValueError:
