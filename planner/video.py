@@ -247,7 +247,7 @@ def items(kept: list[W], max_chars: int = 20) -> list[dict]:
             # '거예요'·'합니다'처럼 문장 끝 짧은 꼬리만 다음 줄로 넘어가 0.5초 깜빡이는 걸 막는다: 조금 넘쳐도 붙인다
             nxt = kept[i + 1] if i + 1 < len(kept) else None
             tail = (not long_pause and len(w.t) <= 4 and len(text) + 1 + len(w.t) <= max_chars + 4
-                    and (nxt is None or (nxt.s - w.e) > 0.35 or re.search(r"[.?!]$", w.t)))
+                    and (nxt is None or (nxt.s - w.e) > 0.35 or nxt.seg != w.seg or re.search(r"[.?!]$", w.t)))
             if not tail:
                 flush()
                 cur = []
@@ -259,7 +259,7 @@ def items(kept: list[W], max_chars: int = 20) -> list[dict]:
     return out
 
 
-def place(its: list[dict], ivs: list[tuple[float, float]]) -> list[tuple[float, float, str]]:
+def place(its: list[dict], ivs: list[tuple[float, float]], max_join: int = 24) -> list[tuple[float, float, str]]:
     """원본 시간의 자막 줄을 잘라 낸 뒤 영상의 시간으로 옮긴다."""
     res = []
     for it in its:
@@ -269,8 +269,30 @@ def place(its: list[dict], ivs: list[tuple[float, float]]) -> list[tuple[float, 
     res.sort(key=lambda x: x[0])
     for i in range(len(res) - 1):  # 앞 줄이 다음 줄과 겹치면 두 줄이 한꺼번에 보이니 앞 줄을 다음 줄 시작에서 끝낸다
         if res[i][1] > res[i + 1][0]:
-            res[i][1] = max(res[i][0] + 0.2, res[i + 1][0])
-    return [tuple(x) for x in res]
+            res[i][1] = max(res[i][0] + 0.05, res[i + 1][0])
+    # 0.5초도 안 보이는 줄('거예요'·'합니다' 같은 꼬리)은 깜빡이기만 하니 앞 줄(안 되면 뒷줄)에 붙인다
+    out: list[list] = []
+    i = 0
+    while i < len(res):
+        cur = res[i]
+        if cur[1] - cur[0] < 0.5:
+            if out and len(out[-1][2]) + 1 + len(cur[2]) <= max_join and cur[0] - out[-1][1] < 0.3:
+                out[-1][1], out[-1][2] = cur[1], out[-1][2] + " " + cur[2]
+                i += 1
+                continue
+            if i + 1 < len(res) and len(cur[2]) + 1 + len(res[i + 1][2]) <= max_join and res[i + 1][0] - cur[1] < 0.3:
+                res[i + 1][0], res[i + 1][2] = cur[0], cur[2] + " " + res[i + 1][2]
+                i += 1
+                continue
+        out.append(cur)
+        i += 1
+    for k in range(len(out) - 1):  # 그래도 짧은 줄은 다음 줄을 조금(최대 0.4초) 늦춰서라도 0.5초는 보이게
+        if out[k][1] - out[k][0] < 0.5:
+            room = out[k + 1][1] - out[k + 1][0] - 0.8
+            push = min(0.5 - (out[k][1] - out[k][0]), 0.4, max(room, 0))
+            out[k][1] += push
+            out[k + 1][0] = max(out[k + 1][0], out[k][1])
+    return [tuple(x) for x in out]
 
 
 def overlays(its: list[dict], ivs: list[tuple[float, float]]) -> list[tuple[float, float, str, str]]:
@@ -363,7 +385,9 @@ def clip_list(src: Path) -> tuple[list[Path], list[str]]:
     # 이름 순(대소문자 무시 — 맥·윈도우에서 같은 순서로 이어 붙게)
     allv = sorted([p for p in Path(src).iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".")],
                   key=lambda p: p.name.lower())
-    done = [p for p in allv if any(w in p.stem.lower() for w in DONE_WORDS)]
+    import unicodedata
+    # 맥은 한글 파일 이름을 자모로 풀어(NFD) 저장해서, 합쳐(NFC) 비교해야 '최종'을 찾는다 (실사용 점검에서 발견)
+    done = [p for p in allv if any(w in unicodedata.normalize("NFC", p.stem).lower() for w in DONE_WORDS)]
     return [p for p in allv if p not in done], [p.name for p in done]
 
 
