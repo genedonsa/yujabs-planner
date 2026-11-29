@@ -18,10 +18,25 @@ import desktop  # noqa: E402
 API = desktop.Api()
 # 기획 자료(학원월드 분석·지시문 포함)는 회원 전용이라 공개되는 결과 폴더(e2e_out)에 절대 두지 않는다
 COPY = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "cornbot_copied.md"
-API.copy_text = lambda text: COPY.write_text(text, encoding="utf-8") or True
-API.open_url = lambda url: None
+_real_copy = API.copy_text
+
+
+def _copy(text):
+    """진짜 클립보드로 복사(앱과 같은 코드) → 다시 읽은 글을 점검용 파일로. 결과(성공·글자 수)만 공개 기록에."""
+    from planner import clipboard
+    ok = _real_copy(text)
+    got = clipboard.read()
+    COPY.write_text(got, encoding="utf-8")
+    with open("e2e_out/clipboard.txt", "a", encoding="utf-8") as f:
+        f.write(f"{'ok' if ok and clipboard._same(got, text) else 'FAIL'} {len(text)}자 → 붙여넣기 {len(got)}자\n")
+    return ok
+
+
+API.copy_text = _copy
+API.open_url = lambda url: True
 API.open_claude = lambda: None
-API.open_folder = lambda f: None
+API.open_claude_app = lambda: True
+API.open_folder = lambda f: True
 import os  # noqa: E402
 API.pick_folder = lambda: os.environ.get("CLIP_DIR", "")
 

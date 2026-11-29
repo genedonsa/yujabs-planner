@@ -25,12 +25,16 @@ await step('setup', async () => {
       intro: '회사 다니며 유튜브를 시작해 6개월 동안 수익 0원이었다. 사장님·창업가 인터뷰 채널을 30만 규모로 운영했다. 지금은 유튜브 운영 대행·컨설팅을 하고 유료 커뮤니티에서 강의를 판다.', aud: '유튜브로 지식 상품을 팔고 싶은 30~50대 / 유튜브 운영 강의', fmts: [{ name: '해외 유튜브 성공 사례', desc: '해외에서 화제가 된 유튜브 성공 사례를 한국 시청자에게 소개', days: 90, ex: 'https://youtu.be/nZGMRsGCZQs' }, { name: '유튜브 수익화' }] };
   if (PER === 'self') { P.models = [P.me]; }  // 롤모델 칸에도 내 채널을 넣어 본다
   rep.persona = PER;
+  const go = async (n) => { await p.click(`[data-step-go="${n}"]`); await p.waitForTimeout(200); };  // 입력 4단계
   await p.fill('#myCh', P.me);
-  await p.fill('#likes', '새 도구 써 보고 정리하기'); await p.fill('#strengths', '회사 다니며 유튜브 6개월 운영'); await p.fill('#hours', '주 10시간');
   const models = P.models;
   for (let i = 0; i < models.length; i++) { let ins = await p.$$('#models input'); if (!ins[i]) { await p.click('#addModel'); ins = await p.$$('#models input'); } await ins[i].fill(models[i]); }
+  await p.click('#stepNext'); await p.waitForTimeout(200);
+  await p.fill('#likes', '새 도구 써 보고 정리하기'); await p.fill('#strengths', '회사 다니며 유튜브 6개월 운영'); await p.fill('#hours', '주 10시간');
+  await go(4);
   await p.fill('#intro', P.intro);
   await p.fill('#aud', P.aud);
+  await go(3);
   for (const [i, f] of P.fmts.entries()) {  // 내 시리즈 카드 채우기
     if (i > 0) await p.click('#addSer');
     const c = `#serList .sercard:nth-child(${i + 1})`;
@@ -40,7 +44,7 @@ await step('setup', async () => {
     if (f.days) await p.click(`${c} [data-days="${f.days}"]`);
   }
   await shot('02_setup_filled');
-  await p.click('#runBtn'); await p.waitForTimeout(4000); await shot('03_progress');
+  await go(4); await p.click('#runBtn'); await p.waitForTimeout(4000); await shot('03_progress');
 });
 await step('analysis', async () => {
   for (let i = 0; i < 1200; i++) { await p.waitForTimeout(1000); if (await p.isVisible('#s-refs') || await p.isVisible('#perr')) break; if (i % 60 === 0) await shot('03_progress_' + i); }
