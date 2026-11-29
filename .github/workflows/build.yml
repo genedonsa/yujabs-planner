@@ -70,6 +70,12 @@ jobs:
           --add-binary "bin/deno:bin"
           --add-data "ui:ui" --add-data "assets:assets"
           desktop.py
+      - name: Microphone permission text (mac)
+        if: runner.os == 'macOS'
+        run: |
+          plutil -replace NSMicrophoneUsageDescription -string "기획안의 '내 이야기'를 말로 받아 적을 때 마이크를 써요. 소리는 내 컴퓨터 밖으로 나가지 않아요." dist/CornBot.app/Contents/Info.plist
+          codesign --force --deep --sign - dist/CornBot.app
+          codesign --verify --deep dist/CornBot.app && echo signed
       - name: Build app (windows)
         if: runner.os == 'Windows'
         run: >
