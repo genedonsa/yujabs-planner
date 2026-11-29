@@ -54,3 +54,15 @@ def test_mg_inserts_survive_edit(tmp_path):
     d = json.loads((out / "작업" / "edit.json").read_text(encoding="utf-8"))
     ins, _ = V.plan_inserts(d, None, tmp_path)
     assert ins and ins[0]["kind"] == "mg" and ins[0]["mg"] == "bars"
+
+
+def test_measure_matches_own_look():
+    """잰 값대로 그리면 다시 쟀을 때 같은 숫자가 나와야 한다(레퍼런스 따라 하기의 기준)."""
+    from planner import motion
+    m = motion.measure(motion.still("lines", {}, 6, at=5.5), 700)
+    assert abs(m["bg_mean"] - motion.LOOK["bg_mean"]) < 2
+    assert abs(m["grain"] - 4.4) < 0.8
+    ws = [l for l in m["lines"] if l["y"] < 560]
+    assert ws and abs(ws[0]["width"] - motion.LOOK["line_w"]) <= 1
+    thick = motion.measure(motion.still("lines", {}, 6, at=5.5, look={"line_w": 14}), 700)
+    assert [l for l in thick["lines"] if l["y"] < 560][0]["width"] >= 13
