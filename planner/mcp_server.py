@@ -721,13 +721,20 @@ class Server:
         from . import video as V
         folder = self._folder(a["folder"])
         out = []
-        for root in (folder, folder / "자료"):
+        pics = {".png", ".jpg", ".jpeg", ".webp"}
+        seen = set()
+        # 촬영 폴더 바로 안의 파일 + 촬영 폴더 안 '자료' + 한 단계 위 '자료'(여러 촬영이 자료를 같이 쓰는 경우 — 실사용 점검에서 발견)
+        roots = [(folder, False, folder), (folder / "자료", True, folder / "자료"), (folder.parent / "자료", True, folder.parent / "자료")]
+        clips = {c.name for c in V.clip_list(folder)[0]} if folder.is_dir() else set()
+        for root, deep, base in roots:
             if not root.is_dir():
                 continue
-            for p in sorted(root.rglob("*")):
-                if p.is_file() and not p.name.startswith(".") and "콘봇_완성" not in p.parts and \
-                        p.suffix.lower() in V.VIDEO_EXT | {".png", ".jpg", ".jpeg", ".webp"}:
-                    item = {"file": str(p.relative_to(folder)), "kind": "사진" if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} else "영상"}
+            for p in sorted(root.rglob("*") if deep else root.iterdir()):
+                if p.is_file() and not p.name.startswith(".") and "콘봇_완성" not in p.parts and p.name not in clips and \
+                        p.suffix.lower() in V.VIDEO_EXT | pics and p.resolve() not in seen:
+                    seen.add(p.resolve())
+                    item = {"file": str(p.relative_to(base)), "where": "촬영 폴더" if base == folder else str(base),
+                            "kind": "사진" if p.suffix.lower() in pics else "영상"}
                     if item["kind"] == "영상":
                         item["seconds"] = round(V._duration(p), 1)
                     out.append(item)

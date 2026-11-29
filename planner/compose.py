@@ -232,6 +232,41 @@ def plate(w: int, h: int, r: int, border: int, out: Path, color=(255, 255, 255, 
     return out
 
 
+def subject_x(path: Path, ff: str | None = None) -> float:
+    """말하는 사람이 화면 가로 어디쯤 있는지(0~1). 여러 장면에서 움직임(손짓·몸)이 많은 세로줄의 무게 중심.
+    작은 창(PiP)을 사람 쪽으로 자르는 데 쓴다 — 가운데로 자르면 얼굴 없는 촬영·한쪽에 앉은 촬영에서 빈 벽만 나온다(실사용 점검에서 발견)."""
+    import subprocess
+    import numpy as np
+    if ff is None:
+        from .video import ffmpeg as _f
+        ff = _f()
+    w, h = 160, 90
+    r = subprocess.run([ff, "-v", "error", "-skip_frame", "nokey", "-i", str(path), "-vf", f"fps=1/15,scale={w}:{h},format=gray", "-frames:v", "24",
+                        "-f", "rawvideo", "-"], capture_output=True)
+    n = len(r.stdout) // (w * h)
+    if n < 3:
+        return 0.5
+    fr = np.frombuffer(r.stdout[:n * w * h], np.uint8).reshape(n, h, w).astype(np.float32)
+    col = fr.std(axis=0).mean(axis=0)  # 세로줄마다 시간에 따른 변화
+    col = np.clip(col - np.percentile(col, 40), 0, None)
+    if col.sum() <= 0:
+        return 0.5
+    return float(np.clip((col * (np.arange(w) + 0.5) / w).sum() / col.sum(), 0.12, 0.88))
+
+
+def _img(path: Path, dur: float, fps: int) -> str:
+    """그림 한 장을 dur초 동안 보이는 영상 줄기로. -i 입력으로 넣으면 ffmpeg가 처음부터 미리 다 읽어 메모리가 터진다
+    (13분 영상에서 3초 만에 3.7GB — 실사용 점검에서 발견). movie 필터는 필요할 때만 읽는다."""
+    return (f"movie='{_esc(path)}',loop=loop=-1:size=1:start=0,"
+            f"trim=end_frame={max(1, int(round(dur * fps)))},setpts=N/{fps}/TB")
+
+
+def _vid(path: Path, start: float, dur: float) -> str:
+    """자료 영상의 start초부터 dur초(필요할 때만 읽음)."""
+    return (f"movie='{_esc(path)}':seek_point={max(0.0, start - 1):.3f},"
+            f"trim=start={start:.3f}:end={start + dur:.3f},setpts=PTS-STARTPTS")
+
+
 def _esc(p: Path) -> str:
     return str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
 
@@ -265,23 +300,19 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
         for i, (a, _) in enumerate(chapters):
             b = chapters[i + 1][0] if i + 1 < len(chapters) else end_all
             png = tabs_png(names, i, work / f"tabs_{i}.png", fonts, ch.get("tabs"))
-            inputs += ["-loop", "1", "-t", f"{b - a + 0.5:.2f}", "-framerate", str(fps), "-i", str(png)]
             tx, ty = int((ch.get("tabs") or {}).get("x", 56)), int((ch.get("tabs") or {}).get("y", 40))
-            chains.append(f"[{n}:v]format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[tb{i}]")
+            chains.append(f"{_img(png, b - a + 0.5, fps)},format=rgba,setpts=PTS+{a:.3f}/TB[tb{i}]")
             chains.append(f"{v}[tb{i}]overlay=x={tx}:y={ty}:enable='between(t,{a:.2f},{b:.2f})':eof_action=pass[tv{i}]")
             v = f"[tv{i}]"
-            n += 1
     emo = look.get("emphasis") or {}
     if emph and emo.get("darken"):  # 강조 줄 동안 화면 아래쪽을 어둡게(글씨가 잘 보이게)
         gp = gradient(work / "emph_grad.png", float(emo.get("darken", 0.55)))
-        inputs += ["-loop", "1", "-t", f"{(total or max(b for _, b in emph)) + 1:.2f}", "-framerate", str(fps), "-i", str(gp)]
-        cond = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in emph)
-        chains.append(f"[{n}:v]format=rgba[eg]")
-        chains.append(f"{v}[eg]overlay=x=0:y=0:enable='gt({cond},0)':eof_action=pass[ev]")
-        v = "[ev]"
-        n += 1
+        for j, (ea, eb) in enumerate(emph):  # 강조 줄마다 그 동안만(영상 전체에 깔면 느려진다)
+            chains.append(f"{_img(gp, eb - ea, fps)},format=rgba,fade=t=in:st=0:d=0.2:alpha=1,setpts=PTS+{ea:.3f}/TB[eg{j}]")
+            chains.append(f"{v}[eg{j}]overlay=x=0:y=0:enable='between(t,{ea:.2f},{eb:.2f})':eof_action=pass[ev{j}]")
+            v = f"[ev{j}]"
     pip_cfg = (look.get("broll") or {}).get("pip") if isinstance(look.get("broll"), dict) else None
-    pip_cfg = pip_cfg if isinstance(pip_cfg, dict) else {}
+    pip_cfg = dict(pip_cfg) if isinstance(pip_cfg, dict) else {}
     for k, it in enumerate(inserts):
         f = Path(it["file"])
         a, d = float(it["at"]), float(it["dur"])
@@ -294,7 +325,6 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
             pop = look.get("broll", {}).get("popup", {}) if isinstance(look.get("broll"), dict) else {}
             card(src, png, width=int(W * float(it.get("scale") or pop.get("scale", 0.4))), border=int(pop.get("border", 6)),
                  radius=int(pop.get("radius", 14)), frame=str(it.get("frame") or pop.get("frame") or "white"))
-            inputs += ["-loop", "1", "-t", f"{d + 0.5:.2f}", "-framerate", str(fps), "-i", str(png)]
             x = it.get("x", pop.get("x", "(W-w)/2"))
             y = it.get("y", pop.get("y", "(H-h)/2-60"))
             # 뒤를 살짝 어둡게 + 카드가 살짝 커지며 등장
@@ -302,19 +332,17 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 chains.append(f"{v}drawbox=x=0:y=0:w=iw:h=ih:color=black@0.35:t=fill:enable='between(t,{a:.2f},{a + d:.2f})'[d{k}]")
             else:
                 chains.append(f"{v}null[d{k}]")
-            chains.append(f"[{n}:v]format=rgba,fade=t=in:st=0:d=0.18:alpha=1,setpts=PTS-STARTPTS+{a:.3f}/TB[c{k}]")
+            chains.append(f"{_img(png, d + 0.5, fps)},format=rgba,fade=t=in:st=0:d=0.18:alpha=1,setpts=PTS+{a:.3f}/TB[c{k}]")
             chains.append(f"[d{k}][c{k}]overlay=x='{x}':y='{y}':enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
-            n += 1
         else:
             if f.suffix.lower() in IMG_EXT:
-                inputs += ["-loop", "1", "-t", f"{d:.2f}", "-framerate", str(fps), "-i", str(f)]
+                src = _img(f, d, fps)
             else:
-                inputs += ["-ss", f"{float(it.get('start') or 0):.2f}", "-t", f"{d:.2f}", "-i", str(f)]
+                src = _vid(f, float(it.get("start") or 0), d)
             cr = it.get("crop")  # 화면 녹화의 플레이어 막대·여백 잘라 내기 [x, y, w, h] (원본 픽셀)
             crop = f"crop={int(cr[2])}:{int(cr[3])}:{int(cr[0])}:{int(cr[1])}," if isinstance(cr, (list, tuple)) and len(cr) == 4 else ""
-            chains.append(f"[{n}:v]{crop}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={fps},format=yuv420p,"
+            chains.append(f"{src},{crop}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={fps},format=yuv420p,"
                           f"setpts=PTS-STARTPTS+{a:.3f}/TB[b{k}]")
-            n += 1
             use_pip = it.get("pip", pip_cfg.get("enabled", False))
             if use_pip:  # 자료 화면 위 오른쪽에 말하는 사람 작은 창(둥근 모서리·흰 테두리)
                 pw, ph = int(pip_cfg.get("w", 424)), int(pip_cfg.get("h", 604))
@@ -322,19 +350,28 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 r, bd = int(pip_cfg.get("radius", 30)), int(pip_cfg.get("border", 3))
                 mask = rounded_mask(pw, ph, r, work / f"pipmask_{pw}x{ph}_{r}.png")
                 pl = plate(pw, ph, r, bd, work / f"pipplate_{pw}x{ph}_{r}_{bd}.png")
-                cx = float(pip_cfg.get("center_x", 0.5))
-                chains.append(f"{v}split[pv{k}][ps{k}]")
-                chains.append(f"[ps{k}]trim=start={a:.3f}:end={a + d:.3f},crop=w=trunc(ih*{pw}/{ph}/2)*2:h=ih:"
+                if pip_cfg.get("center_x") in (None, "auto", ""):
+                    if "_sx" not in pip_cfg:
+                        try:
+                            pip_cfg["_sx"] = subject_x(cut)
+                        except Exception:  # noqa: BLE001
+                            pip_cfg["_sx"] = 0.5
+                    cx = pip_cfg["_sx"]
+                else:
+                    cx = float(pip_cfg["center_x"])
+                # crop x=(iw-ow)*k 이므로, 사람 중심 cx가 창 가운데 오도록 k를 바꾼다
+                cw_ratio = (pw / ph) * 9 / 16
+                cx = min(1.0, max(0.0, (cx - cw_ratio / 2) / max(1e-3, 1 - cw_ratio)))
+                # 말하는 사람 화면은 잘린 영상 파일에서 그 구간만 따로 읽는다. 지금 흐르는 화면을 split으로 나눠 쓰면
+                # 작은 창이 나올 때까지의 모든 프레임이 메모리에 쌓여 긴 영상에서 멈춘다(실사용 점검에서 발견: 2분에 6GB)
+                gr = (grade.rstrip(",") + ",") if grade else ""
+                chains.append(f"{_vid(cut, a, d)},setpts=PTS+{a:.3f}/TB,{gr}crop=w=trunc(ih*{pw}/{ph}/2)*2:h=ih:"
                               f"x=(iw-ow)*{cx:.3f},scale={pw}:{ph},format=rgba[sp{k}]")
-                inputs += ["-loop", "1", "-t", f"{d + 0.5:.2f}", "-framerate", str(fps), "-i", str(mask)]
-                chains.append(f"[{n}:v]format=gray,setpts=PTS-STARTPTS+{a:.3f}/TB[mk{k}]")
-                n += 1
+                chains.append(f"{_img(mask, d + 0.5, fps)},format=gray,setpts=PTS+{a:.3f}/TB[mk{k}]")
                 chains.append(f"[sp{k}][mk{k}]alphamerge[spm{k}]")
-                inputs += ["-loop", "1", "-t", f"{d + 0.5:.2f}", "-framerate", str(fps), "-i", str(pl)]
-                chains.append(f"[{n}:v]format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[pl{k}]")
-                n += 1
+                chains.append(f"{_img(pl, d + 0.5, fps)},format=rgba,setpts=PTS+{a:.3f}/TB[pl{k}]")
                 en = f"enable='between(t,{a:.2f},{a + d:.2f})'"
-                chains.append(f"[pv{k}][b{k}]overlay={en}:eof_action=pass[ob{k}]")
+                chains.append(f"{v}[b{k}]overlay={en}:eof_action=pass[ob{k}]")
                 chains.append(f"[ob{k}][pl{k}]overlay=x={px - bd - 24}:y={py - bd - 24}:{en}:eof_action=pass[op{k}]")
                 chains.append(f"[op{k}][spm{k}]overlay=x={px}:y={py}:{en}:eof_action=pass[o{k}]")
             else:
@@ -345,12 +382,10 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
     if chapters and mode in ("title", "tabs+title"):  # 챕터 시작: 자막 위를 덮는 검은 화면에(레퍼런스도 이때 자막을 안 띄움) 'CHAPTER n' + 제목
         for i, (a, name) in enumerate(chapters):
             png = title_png(i + 1, name, work / f"title_{i}.png", fonts, ch.get("title"))
-            inputs += ["-loop", "1", "-t", f"{tdur:.2f}", "-framerate", str(fps), "-i", str(png)]
-            chains.append(f"[{n}:v]format=rgba,fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st={tdur - 0.35:.2f}:d=0.35:alpha=1,"
+            chains.append(f"{_img(png, tdur, fps)},format=rgba,fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st={tdur - 0.35:.2f}:d=0.35:alpha=1,"
                           f"setpts=PTS-STARTPTS+{a:.3f}/TB[ti{i}]")
             chains.append(f"{v}[ti{i}]overlay=enable='between(t,{a:.2f},{a + tdur:.2f})':eof_action=pass[tt{i}]")
             v = f"[tt{i}]"
-            n += 1
     chains.append(f"{v}null[v]")
     # 소리: 목소리 음량 맞춤 + 효과음(목소리보다 4dB 아래, 대표가 확정한 값)
     fx = look.get("sfx") or {}

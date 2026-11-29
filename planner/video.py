@@ -874,7 +874,13 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
                     px, py = int(pipc.get("x", 1438)), int(pipc.get("y", 148))
                     r, bd = int(pipc.get("radius", 30)), int(pipc.get("border", 3))
                     cw = int(speaker.height * pw / ph)
-                    cx = int((speaker.width - cw) * float(pipc.get("center_x", 0.5)))
+                    if pipc.get("center_x") in (None, "auto", ""):
+                        if "_sx" not in pipc:
+                            pipc = dict(pipc, _sx=compose.subject_x(src))
+                        sxv = pipc["_sx"]
+                    else:
+                        sxv = float(pipc["center_x"])
+                    cx = int(min(max(sxv * speaker.width - cw / 2, 0), speaker.width - cw))
                     sp = speaker.crop((cx, 0, cx + cw, speaker.height)).resize((pw, ph))
                     pl = Image.open(compose.plate(pw, ph, r, bd, dst / "_plate.png")).convert("RGBA")
                     im.alpha_composite(pl, (px - bd - 24, py - bd - 24))
