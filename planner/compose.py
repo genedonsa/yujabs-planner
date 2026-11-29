@@ -87,6 +87,39 @@ def card(src: Path, out: Path, width: int = 760, border: int = 6, radius: int = 
     return out
 
 
+def contact_sheet(src: Path, out: Path, every: float = 5.0, start: float = 0.0, cols: int = 6, max_tiles: int = 48,
+                  ffmpeg: str = "ffmpeg") -> Path:
+    """자료 영상을 every초마다 한 장씩, 시간을 적어 한 장의 사진으로 (Claude가 보고 끼워 넣을 시작 초를 고르게)."""
+    import subprocess
+    import tempfile
+    from PIL import Image, ImageDraw
+    tmp = Path(tempfile.mkdtemp(prefix="cornbot-sheet-"))
+    ims = []
+    t = start
+    while len(ims) < max_tiles:
+        f = tmp / f"{len(ims)}.png"
+        r = subprocess.run([ffmpeg, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(src), "-frames:v", "1", "-vf", "scale=320:-2", str(f)],
+                           capture_output=True)
+        if r.returncode != 0 or not f.exists():
+            break
+        ims.append((t, Image.open(f).convert("RGB")))
+        t += every
+    if not ims:
+        raise RuntimeError("자료 영상에서 장면을 꺼내지 못했어요.")
+    w, h = ims[0][1].size
+    rows = (len(ims) + cols - 1) // cols
+    sheet = Image.new("RGB", (w * cols, h * rows), (20, 20, 20))
+    dr = ImageDraw.Draw(sheet)
+    for i, (tt, im) in enumerate(ims):
+        x, y = (i % cols) * w, (i // cols) * h
+        sheet.paste(im.resize((w, h)), (x, y))
+        lab = f"{int(tt // 60)}:{int(tt % 60):02d} ({tt:.0f}s)"
+        dr.rectangle((x, y, x + 120, y + 22), fill=(0, 0, 0))
+        dr.text((x + 6, y + 4), lab, fill=(255, 210, 0))
+    sheet.save(out, quality=85)
+    return out
+
+
 def _esc(p: Path) -> str:
     return str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
 
@@ -131,7 +164,9 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 inputs += ["-loop", "1", "-t", f"{d:.2f}", "-i", str(f)]
             else:
                 inputs += ["-ss", f"{float(it.get('start') or 0):.2f}", "-t", f"{d:.2f}", "-i", str(f)]
-            chains.append(f"[{n}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=30,format=yuv420p,"
+            cr = it.get("crop")  # 화면 녹화의 플레이어 막대·여백 잘라 내기 [x, y, w, h] (원본 픽셀)
+            crop = f"crop={int(cr[2])}:{int(cr[3])}:{int(cr[0])}:{int(cr[1])}," if isinstance(cr, (list, tuple)) and len(cr) == 4 else ""
+            chains.append(f"[{n}:v]{crop}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=30,format=yuv420p,"
                           f"setpts=PTS-STARTPTS+{a:.3f}/TB[b{k}]")
             chains.append(f"{v}[b{k}]overlay=enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
         v = f"[o{k}]"

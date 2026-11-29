@@ -7,6 +7,7 @@ Claude 앱이 `CornBot --mcp`를 실행하고, 표준입출력으로 JSON-RPC(�
 from __future__ import annotations
 
 import json
+import re
 import os
 import subprocess
 import sys
@@ -95,6 +96,8 @@ TOOLS = [
     {"name": "list_edit_styles", "description": "회원이 저장한 편집 스타일 목록과 지금 기본 스타일.", "inputSchema": _o({})},
     {"name": "preview_edit_style", "description": "편집 시안: 영상을 다시 만들기 전에, 이 스타일을 회원의 완성본 장면에 입힌 사진(자막·로고·색감·강조·확대)을 만들어 돌려준다(몇 초). 회원에게 항목별(자막 글꼴·크기·위치 / 강조·확대 / 로고 / 색감 / 효과음 / 끼워 넣기)로 보여 주고 피드백을 받아 save_edit_style로 고친다.",
      "inputSchema": _o({"name": S, "folder": S, "times": {"type": "array", "items": {"type": "number"}}}, ["name", "folder"])},
+    {"name": "look_at_material", "description": "자료 영상 하나를 every초마다 한 장씩 시간을 적은 사진으로 돌려준다. 보고 끼워 넣을 장면의 시작 초(start)와, 화면 녹화라면 잘라 낼 영역(crop [x,y,w,h], 원본 픽셀 — size 참고)을 정한다.",
+     "inputSchema": _o({"folder": S, "file": S, "every": {"type": "number"}, "start": {"type": "number"}}, ["folder", "file"])},
     {"name": "list_materials", "description": "촬영 폴더와 그 안 '자료' 폴더의 끼워 넣을 자료(영상·사진) 목록과 길이. edit_video의 inserts에 이름 그대로 쓴다.",
      "inputSchema": _o({"folder": S}, ["folder"])},
     {"name": "get_video_lines", "description": "만든 영상의 자막 줄 목록(번호·시간·글·강조·챕터). folder는 촬영 폴더 또는 그 안 '콘봇_완성'.",
@@ -657,6 +660,28 @@ class Server:
         return {"times": times, "note": "회원에게 사진과 함께 항목별로 물어보세요: 자막 글꼴·크기·위치, 강조 방식, 로고, 색감, 효과음, 끼워 넣기.",
                 "_images": files}
 
+    def t_look_at_material(self, a):
+        from . import compose
+        from . import video as V
+        folder = self._folder(a["folder"])
+        f = Path(a["file"]).expanduser()
+        if not f.is_absolute():
+            f = next((r / a["file"] for r in (folder, folder / "자료", folder.parent, folder.parent / "자료") if (r / a["file"]).exists()), folder / a["file"])
+        if not f.exists():
+            raise Need(f"'{a['file']}' 파일을 못 찾았어요. list_materials로 이름을 확인하세요.")
+        dur = V._duration(f)
+        every = float(a.get("every") or max(2.0, round(dur / 40, 1)))
+        out = Path(tempfile_dir()) / f"sheet_{abs(hash(str(f))) % 10**8}.jpg"
+        compose.contact_sheet(f, out, every=every, start=float(a.get("start") or 0), ffmpeg=V.ffmpeg())
+        size = None
+        try:
+            import subprocess as sp
+            m = re.search(r"Video: .*?(\d{3,5})x(\d{3,5})", sp.run([V.ffmpeg(), "-hide_banner", "-i", str(f)], capture_output=True, text=True).stderr)
+            size = [int(m[1]), int(m[2])] if m else None
+        except Exception:  # noqa: BLE001
+            pass
+        return {"file": str(f), "seconds": round(dur, 1), "every": every, "size": size, "_images": [str(out)]}
+
     def t_list_materials(self, a):
         from . import video as V
         folder = self._folder(a["folder"])
@@ -956,6 +981,11 @@ def serve() -> None:
         for r in req if isinstance(req, list) else [req]:
             # 오래 걸리는 도구(자료 만들기 등)가 ping을 막지 않도록 요청마다 스레드
             threading.Thread(target=handle, args=(r,), daemon=True).start()
+
+
+def tempfile_dir() -> str:
+    import tempfile
+    return tempfile.gettempdir()
 
 
 def _jsonish(v):

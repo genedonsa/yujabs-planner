@@ -456,6 +456,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         is_big = any(a < eb and b > ea for ea, eb in big_at)
         lines_.append(f"Dialogue: 0,{_ts_ass(a)},{_ts_ass(b)},{'Big' if is_big else 'Default'},,0,0,0,,{em(t)}")
     for a, b, t, kind in extras or []:  # t는 overlays()에서 이미 { } 를 걸러 둠
+        if kind == "chapter" and look and not ((look.get("chapter") or {}).get("enabled", True)):
+            continue  # 이 스타일은 화면에 챕터 카드를 안 띄운다(설명란 챕터 시간만)
         if kind == "chapter":  # 화면 가운데 위쪽 챕터 카드 (자막 자리 y 820 아래는 피함)
             lines_.append(f"Dialogue: 1,{_ts_ass(a)},{_ts_ass(b)},Chapter,,0,0,0,,{{\\fad(200,200)\\pos({w // 2},{int(h * 0.36)})}}{t}")
         elif not big_sub:  # 위쪽 강조 문구 (노란 글씨 + 검은 테두리)
@@ -594,21 +596,28 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
         raise RuntimeError("남은 장면이 없어요. 한 줄 이상은 남겨 주세요.")
     log("고친 자막으로 다시 만드는 중…")
     d2 = dict(d, intervals=ivs, items=keep)
-    ins, zms = plan_inserts(d2, look, out.parent)
+    lost: list = []
+    ins, zms = plan_inserts(d2, look, out.parent, lost)
+    if lost:
+        log(f"자료를 찾지 못해 건너뛰었어요: {', '.join(lost[:3])}")
     res = _render(Path(d["source"]), ivs, place(keep, ivs), st, out, work, log, extras=overlays(keep, ivs), look=look,
                   inserts=ins, zooms=zms)
     d["intervals"], d["items"] = ivs, keep
     (work / "edit.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    return {**res, "before": round(float(d["total"]), 1)}
+    return {**res, "before": round(float(d["total"]), 1), "inserted": len(ins), "zooms": len(zms),
+            **({"inserts_missing": lost} if lost else {})}
 
 
-def plan_inserts(d: dict, look: dict | None, folder: Path | None = None) -> tuple[list[dict], list[tuple[float, float]]]:
+def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
+                 missing: list | None = None) -> tuple[list[dict], list[tuple[float, float]]]:
     """edit.json의 끼워 넣기(자막 줄 번호 기준)·확대 줄 → 완성본 시간. 파일 경로가 이름뿐이면 촬영 폴더·자료 폴더에서 찾는다."""
     ivs, its = [tuple(x) for x in d["intervals"]], d["items"]
     out, zooms = [], []
     look = look or {}
     avg = float(((look.get("broll") or {}).get("avg_sec")) or 5)
-    roots = [r for r in [folder, (folder / "자료") if folder else None, Path(d.get("src_folder") or "."), Path(d.get("src_folder") or ".") / "자료"] if r]
+    roots = [r for r in [folder, (folder / "자료") if folder else None, folder.parent if folder else None,
+                         (folder.parent / "자료") if folder else None,
+                         Path(d.get("src_folder") or "."), Path(d.get("src_folder") or ".") / "자료"] if r]
     for x in d.get("inserts") or []:
         if "s" in x:
             src_s = float(x["s"])
@@ -621,6 +630,8 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None) -> tupl
         if not f.is_absolute():
             f = next((r / f for r in roots if (r / f).exists()), f)
         if not f.exists():
+            if missing is not None:
+                missing.append(str(x.get("file")))
             continue
         at = _remap(src_s, ivs)
         out.append({"kind": x.get("kind") or "full", "file": str(f), "at": round(at, 2),
