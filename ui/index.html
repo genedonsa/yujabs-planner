@@ -388,7 +388,7 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   </div>
 <div id="vEdit" hidden class="panel stack" style="margin:16px auto 0;max-width:580px">
   <div><h2 class="disp" style="font-size:22px">자막·장면 고치기</h2>
-    <p class="hint">자막 글자를 고치거나, 필요 없는 줄은 '빼기'를 누르세요. 뺀 줄은 그 장면도 영상에서 잘려요. 받아쓰기를 다시 하지 않아서 금방 끝나요.</p></div>
+    <p class="hint">왼쪽 시간은 촬영 원본 기준이에요. 자막 글자를 고치거나, 필요 없는 줄은 '빼기'를 누르세요. 뺀 줄은 그 장면도 영상에서 잘려요. 받아쓰기를 다시 하지 않아서 금방 끝나요.</p></div>
   <ol class="elist" id="vLines"></ol>
   <p class="err" id="vEditErr" hidden></p>
   <div class="row" style="justify-content:flex-end"><button class="btn" id="vEditClose">닫기</button><button class="btn go" id="vRe">고친 대로 다시 만들기</button></div>
@@ -471,17 +471,22 @@ document.addEventListener("click",e=>{if(e.target.closest("[data-start]")){fillS
 let vFolder="", vRes=null;
 const VSTEPS=[["join","영상 이어 붙이기"],["stt","말 받아쓰기"],["cut","자를 곳 고르기"],["render","자막 넣고 최종본 만들기"]];
 async function openVideo(){const st=await api.video_styles();$("vStyle").innerHTML=st.map(x=>`<option>${esc(x)}</option>`).join("");}
-$("vPick").onclick=async()=>{const f=await api.pick_folder();if(f){vFolder=f;$("vFolder").textContent=f;$("vErr").hidden=true;}};
+$("vPick").onclick=async()=>{const f=await api.pick_folder();if(!f)return;vFolder=f;$("vErr").hidden=true;
+  let r=null;try{r=await api.folder_info(f);}catch(e){}
+  if(!r||!r.ok){$("vFolder").textContent=f;return;}
+  const n=r.use.length;
+  $("vFolder").innerHTML=`<b>${esc(r.name)}</b> · 촬영 원본 ${n}개${n?` (${esc(r.use.slice(0,3).join(", "))}${n>3?" 외":""})`:""}`+(r.skipped.length?`<br><small>이미 편집한 영상 ${r.skipped.length}개는 빼요: ${esc(r.skipped.slice(0,2).join(", "))}${r.skipped.length>2?" 외":""}</small>`:"")
+    +(n>1?`<br><small>파일 이름 순서대로 이어 붙여요</small>`:"")+(!n?`<br><span class="err">이 폴더엔 촬영 원본 영상이 없어요</span>`:"");};
 $("vGo").onclick=async()=>{$("vErr").hidden=true;const r=await api.start_video(vFolder,$("vStyle").value);
   if(!r.ok){$("vErr").textContent=r.error;$("vErr").hidden=false;return;}
-  $("vGo").disabled=true;$("vPick").disabled=true;$("vDone").hidden=true;$("vRun").hidden=false;vpoll();};
+  $("vGo").disabled=true;$("vPick").disabled=true;$("vDone").hidden=true;$("vRun").hidden=false;$("vRun").scrollIntoView({behavior:"smooth",block:"center"});vpoll();};
 async function vpoll(){const p=await api.video_progress();const idx=VSTEPS.findIndex(s=>s[0]===p.step);const fin=p.step==="done";
   $("vlist").innerHTML=VSTEPS.map((s,i)=>`<li class="${fin||i<idx?"done":i===idx?"now":""}"><span class="dot">${fin||i<idx?"✓":""}</span>${s[1]}</li>`).join("");
   $("vlog").textContent=(p.log||[]).join("\n");
   if(p.running){setTimeout(vpoll,1000);return;}
   $("vGo").disabled=false;$("vPick").disabled=false;
   if(p.error){$("vRun").hidden=true;$("vErr").textContent=p.error;$("vErr").hidden=false;return;}
-  if(p.result){vRes=p.result;$("vRun").hidden=true;$("vDone").hidden=false;
+  if(p.result){vRes=p.result;$("vRun").hidden=true;$("vDone").hidden=false;setTimeout(()=>$("vDone").scrollIntoView({behavior:"smooth",block:"center"}),50);
     const mmss=x=>(x>=60?Math.floor(x/60)+"분 ":"")+Math.round(x%60)+"초";$("vSum").textContent=`${mmss(p.result.before)} → ${mmss(p.result.after)}로 줄였어요. 자막 ${p.result.lines}줄.`;}}
 $("vOpen").onclick=()=>vRes&&openF(vRes.folder);
 let vItems=[];
