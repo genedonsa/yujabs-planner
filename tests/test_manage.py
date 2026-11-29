@@ -59,6 +59,6 @@ def test_remove_role(tmp_path):
     r = rolecheck.remove_role(s, "애드(ED)", tmp_path)
     assert r["removed"] == "애드(ED)" and s["role_models"] == ["https://www.youtube.com/channel/UCo3"]
     assert [x["role"] for x in rolecheck.load_future(tmp_path)] == ["주언규"]
-    assert [x["name"] for x in json.loads((tmp_path / "role_check.json").read_text())["roles"]] == ["주언규"]
+    assert [x["name"] for x in json.loads((tmp_path / "role_check.json").read_text(encoding="utf-8"))["roles"]] == ["주언규"]
     with pytest.raises(ValueError):
         rolecheck.remove_role(s, "없는 사람", tmp_path)
