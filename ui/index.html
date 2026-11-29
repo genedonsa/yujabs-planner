@@ -213,6 +213,8 @@ label{font-weight:800;font-size:14px;display:block}
 @media (max-width:980px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .card{display:flex;flex-direction:column;gap:6px;min-width:0}
 .tw{position:relative}
+#micBtn.rec{background:#c0392b;color:#fff;border-color:#c0392b}
+.rx{position:absolute;right:6px;top:6px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(20,20,20,.72);color:#fff;font-size:13px;line-height:26px;text-align:center;cursor:pointer;padding:0;opacity:.85}.rx:hover,.rx:focus-visible{opacity:1;background:#000}
 .thumb{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;display:block;background:var(--soft)}
 .ratio{position:absolute;left:8px;top:8px;background:var(--yellow);border:2px solid var(--ink);border-radius:5px;padding:1px 7px 2px;font-family:var(--thumb);font-size:17px;line-height:1.2;box-shadow:2px 2px 0 var(--ink)}
 .ratio small{font-family:var(--font);font-size:10.5px;font-weight:800;margin-right:3px}
@@ -265,7 +267,7 @@ label{font-weight:800;font-size:14px;display:block}
 .setlist{display:flex;flex-direction:column;gap:18px}
 /* 업데이트 */
 .modal{position:fixed;inset:0;background:rgba(43,41,39,.55);display:grid;place-items:center;z-index:20;padding:16px}
-.modal .panel{max-width:480px;width:100%;display:flex;flex-direction:column;gap:12px}
+.modal .panel{max-width:480px;width:100%;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 32px);overflow:auto}
 .notes{white-space:pre-wrap;font-size:14px;background:var(--soft);border-radius:6px;padding:10px 12px;max-height:240px;overflow:auto}
 .mascot{width:120px;display:block;margin:0 auto}
 .empty-box{max-width:520px;margin:30px auto 0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}
@@ -582,7 +584,7 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   <p class="hint" style="margin-top:-6px">참고할 원본 영상을 넣으면 콘봇이 비슷하면서 크게 잘된 영상(<span class="ruleTxt">그 채널 평소의 3배 이상</span>)을 더 찾아요.</p>
   <div class="stack" style="gap:6px"><label for="sbName">시리즈 이름</label><input type="text" id="sbName" maxlength="40" placeholder="예) 해외 유튜브 성공 사례"></div>
   <div class="stack" style="gap:6px"><label for="sbDesc">한 줄 설명 <span class="hint">(선택)</span></label><input type="text" id="sbDesc" maxlength="200" placeholder="예) 해외에서 화제가 된 유튜브 성공 사례를 한국 시청자에게 소개"></div>
-  <div class="stack" style="gap:6px"><label>참고할 원본 영상 <span class="hint">1~3개 · 내 영상 말고, 내 영상의 재료가 될 영상</span></label>
+  <div class="stack" style="gap:6px"><label>참고할 원본 영상 <span class="hint">1~10개 · 많을수록 비슷한 영상을 더 많이 찾아요 · 내 영상 말고, 재료가 될 영상</span></label>
     <div id="sbEx" class="stack" style="gap:6px"></div></div>
   <div class="stack" style="gap:6px"><label>찾을 영상이 올라온 기간</label><div class="mpick" id="sbDays"></div></div>
   <p class="err" id="sbErr" hidden></p>
@@ -784,11 +786,12 @@ function renderSer(){document.querySelectorAll(".ruleTxt").forEach(e=>e.textCont
   $("serList").innerHTML=sers.map((x,i)=>{if(!PER[x.days])x.days=30;return `<div class="sercard">
     <div class="srow"><input type="text" data-k="name" maxlength="40" value="${esc(x.name)}" placeholder="시리즈 이름 (예: 해외 유튜브 성공 사례)" aria-label="시리즈 ${i+1} 이름">${sers.length>1?`<button class="btn sm" data-del="${i}">빼기</button>`:""}</div>
     <input type="text" data-k="desc" maxlength="200" value="${esc(x.desc||"")}" placeholder="한 줄 설명 (예: 해외에서 화제가 된 유튜브 성공 사례를 한국 시청자에게 소개)" aria-label="시리즈 ${i+1} 설명">
-    <div class="stack" style="gap:6px"><small>소재로 쓰고 싶은 원본 영상 1~3개 · 내가 만든 영상 말고, 내 영상의 재료가 될 영상이에요. 콘봇이 이런 영상을 더 찾아요</small>
-      ${[0,1,2].map(j=>`<div class="srow"><input type="text" data-k="ex" data-i="${i}" data-j="${j}" value="${esc((x.examples||[])[j]||"")}" placeholder="https://youtu.be/… ${j?"(선택)":""}"></div><small class="exinfo" id="exi-${i}-${j}">${esc(((x._exinfo||{})[j])||"")}</small>`).join("")}</div>
+    <div class="stack" style="gap:6px"><small>소재로 쓰고 싶은 원본 영상 1~10개 · 내가 만든 영상 말고, 내 영상의 재료가 될 영상이에요. 콘봇이 이런 영상을 더 찾아요</small>
+      ${Array.from({length:Math.min(10,Math.max(3,(x.examples||[]).length+1,x._exn||0))},(_,j)=>j).map(j=>`<div class="srow"><input type="text" data-k="ex" data-i="${i}" data-j="${j}" value="${esc((x.examples||[])[j]||"")}" placeholder="https://youtu.be/… ${j?"(선택)":""}"></div><small class="exinfo" id="exi-${i}-${j}">${esc(((x._exinfo||{})[j])||"")}</small>`).join("")}${Math.max(3,(x.examples||[]).length+1,x._exn||0)<10?`<button class="lnk" type="button" data-exmore="${i}" style="align-self:flex-start">＋ 참고 영상 칸 더 (최대 10개)</button>`:""}</div>
     <div><small>찾을 영상이 올라온 기간</small><div class="mpick">${Object.entries(PER).map(([d,l])=>`<button class="pill" aria-pressed="${+d===+x.days}" data-days="${d}" data-i="${i}">${esc(l)}</button>`).join("")}</div>
       <small class="hint">${esc(perLabel(x.days))}</small></div></div>`;}).join("");
   $("addSer").hidden=sers.length>=6;
+  document.querySelectorAll("#serList [data-exmore]").forEach(b=>b.onclick=()=>{readSer();const x=sers[+b.dataset.exmore];x._exn=Math.min(10,Math.max(3,(x.examples||[]).length+1,x._exn||0)+1);renderSer();});
   document.querySelectorAll("#serList [data-days]").forEach(b=>b.onclick=()=>{readSer();const x=sers[+b.dataset.i];x.days=+b.dataset.days;x._daysTouched=true;renderSer();});
   document.querySelectorAll("#serList [data-k=ex]").forEach(inp=>inp.onchange=async()=>{const i=+inp.dataset.i,j=+inp.dataset.j,u=inp.value.trim(),info=$(`exi-${i}-${j}`);
     if(!u){info.textContent="";return;} if(!/youtu\.?be/.test(u)){info.textContent="유튜브 영상 주소를 넣어 주세요";return;}
@@ -815,7 +818,7 @@ async function saveSetup(needChannel){
   $("setupErr").hidden=true;
   await api.save_settings({my_channel:my,role_models:models,intro:$("intro").value,audience:$("aud").value.trim(),
     likes:$("likes").value.trim(),strengths:$("strengths").value.trim(),hours:$("hours").value.trim(),
-    links:vals($("links")),series:sers.filter(x=>x.name).map(({_exinfo,_daysTouched,...x})=>x)});
+    links:vals($("links")),series:sers.filter(x=>x.name).map(({_exinfo,_daysTouched,_exn,...x})=>x)});
   state=await api.get_state();navOn(true);return true;}
 $("runBtn").onclick=async()=>{if(await saveSetup(true))runAnalysis();};
 $("saveOnly").onclick=async()=>{if(!await saveSetup(false))return;toast("저장했어요");navOn(true);renderHome();show("home");};
@@ -957,8 +960,8 @@ $("fuBtn").onclick=async()=>{if(!rcState||!rcState.result||!rcState.result.roles
 /* ---------- 레퍼런스 ---------- */
 function emptySer(x){if(!x)return "";const d=x.days||30,next=d<30?30:d<90?90:0,noEx=!(x.examples||[]).length;
   const searched=R&&((R.formats||[]).includes(x.name)||(R.series||[]).some(y=>y&&y.name===x.name));
-  if(!searched)return `<div class="warn row" style="justify-content:space-between"><span>아직 이 시리즈로 찾기 전이에요.${noEx?" 참고할 원본 영상을 1~3개 넣고 찾으면 훨씬 잘 찾아요.":""}</span><span class="row" style="gap:6px">${noEx?`<button class="btn sm" data-goedit="${esc(x.name)}">참고 영상 넣기</button>`:""}<button class="btn sm primary" data-findnow>지금 찾기 (몇 분)</button></span></div>`;
-  return `<div class="warn stack" style="gap:8px"><span>이번엔 이 시리즈에서 <b>${esc(PER[d]||"")}</b> 안에 ${esc(RULE())}인 영상을 찾지 못했어요.${noEx?" 이 시리즈엔 아직 예시 영상이 없어요. 소재로 쓰고 싶은 원본 영상을 1~3개 넣으면 훨씬 잘 찾아요.":""}</span>
+  if(!searched)return `<div class="warn row" style="justify-content:space-between"><span>아직 이 시리즈로 찾기 전이에요.${noEx?" 참고할 원본 영상을 여러 개(최대 10개) 넣고 찾으면 훨씬 잘 찾아요.":""}</span><span class="row" style="gap:6px">${noEx?`<button class="btn sm" data-goedit="${esc(x.name)}">참고 영상 넣기</button>`:""}<button class="btn sm primary" data-findnow>지금 찾기 (몇 분)</button></span></div>`;
+  return `<div class="warn stack" style="gap:8px"><span>이번엔 이 시리즈에서 <b>${esc(PER[d]||"")}</b> 안에 ${esc(RULE())}인 영상을 찾지 못했어요.${noEx?" 이 시리즈엔 아직 예시 영상이 없어요. 소재로 쓰고 싶은 원본 영상을 여러 개(최대 10개) 넣으면 훨씬 잘 찾아요.":""}</span>
     <div class="row">${next?`<button class="btn sm primary" data-widen="${esc(x.name)}" data-days="${next}">기간을 '${PER[next]}'로 늘려 다시 찾기</button>`:""}<button class="btn sm" data-goedit="${esc(x.name)}">참고 영상 더 넣기</button></div></div>`;}
 let W={items:[]};
 async function loadWeekly(){try{W=await api.weekly_list()||{items:[]};}catch(e){W={items:[]};}}
@@ -985,7 +988,7 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   document.querySelectorAll("#ftabs .pill[data-f]").forEach(b=>b.onclick=()=>{curF=b.dataset.f;renderRefs();});
   const sa=document.querySelector("#ftabs [data-seradd]");if(sa)sa.onclick=()=>serOpen(null);
   const showG=groups.filter(g=>curF==="전체"||g.t===curF);
-  const card=r=>`<div class="card${r.format==="급상승 영상"?" wcard":""}"><div class="tw"><img class="thumb" src="${esc(r.thumb)}" alt="" loading="lazy">${r.ratio?`<span class="ratio"><small>평소의</small>${r.ratio}배</span>`:""}
+  const card=r=>`<div class="card${r.format==="급상승 영상"?" wcard":""}"><div class="tw"><img class="thumb" src="${esc(r.thumb)}" alt="" loading="lazy">${r.ratio?`<span class="ratio"><small>평소의</small>${r.ratio}배</span>`:""}${r.format!=="급상승 영상"&&r.id?`<button class="rx" data-rhide="${esc(r.id)}" title="이 영상 빼기" aria-label="이 영상 목록에서 빼기">✕</button>`:""}
 </div>
      ${r._near?'<span class="chip" style="align-self:flex-start;background:var(--yellow-soft)">내 분야와 가까워요</span>':""}${r.seen_before?'<span class="chip" style="align-self:flex-start">지난번에도 나온 영상</span>':""}<div class="ctitle" data-url="${esc(r.url)}" title="유튜브에서 보기">${r.code&&r.format==="급상승 영상"?esc(r.code)+". ":""}${esc(r.title)}</div>
      <div class="cmeta"><span>${esc(r.channel)}</span>${r.views!=null?`<span>조회 ${fmtN(r.views)}</span>`:""}${r.age!=null?`<span>${r.age}일 전</span>`:""}</div>
@@ -1003,7 +1006,27 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   document.querySelectorAll("[data-serdel]").forEach(b=>b.onclick=()=>serDelete(b.dataset.serdel));
   const all=[...wk,...(R?R.refs:[])];
   document.querySelectorAll("[data-plan]").forEach(b=>b.onclick=()=>startPlan(all.find(r=>r.id===b.dataset.plan)));
-  document.querySelectorAll(".ctitle[data-url]").forEach(t=>t.onclick=()=>openU(t.dataset.url));}
+  document.querySelectorAll(".ctitle[data-url]").forEach(t=>t.onclick=()=>openU(t.dataset.url));
+  document.querySelectorAll("[data-rhide]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const id=b.dataset.rhide;const r=await api.ref_hide(id);
+    if(!r||!r.ok){toast((r&&r.error)||"빼지 못했어요");return;}if(R&&R.refs)R.refs=R.refs.filter(x=>x.id!==id);renderRefs();toast("뺐어요. 다시 찾아도 나오지 않아요");});}
+
+/* ---------- 말로 쓰기 ---------- */
+let micTick=null;
+function micWire(){const b=$("micBtn");if(!b)return;b.onclick=micToggle;}
+async function micToggle(){const b=$("micBtn"),m=$("micMsg");if(!b)return;
+  if(b.dataset.on==="1"){b.disabled=true;b.textContent="받아쓰는 중…";clearInterval(micTick);const r=await api.dictate_stop();
+    if(!r||!r.ok){b.disabled=false;b.dataset.on="";b.textContent="🎙 말로 쓰기";m.textContent=(r&&r.error)||"멈추지 못했어요";return;}
+    m.textContent="말한 내용을 글로 바꾸는 중이에요 (처음 한 번은 몇 분)";micPoll();return;}
+  m.textContent="";const r=await api.dictate_start();
+  if(!r||!r.ok){m.textContent=(r&&r.error)||"녹음을 시작하지 못했어요";return;}
+  b.dataset.on="1";b.classList.add("rec");b.textContent="■ 다 말했어요";const t0=Date.now();
+  micTick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);m.textContent=`● 듣는 중 ${Math.floor(s/60)}:${String(s%60).padStart(2,"0")} · 편하게 말해 주세요`;if(s>=300)micToggle();},500);}
+async function micPoll(){const st=await api.dictate_status();const b=$("micBtn"),m=$("micMsg");
+  if(st.step==="writing"){setTimeout(micPoll,800);return;}
+  if(b){b.disabled=false;b.dataset.on="";b.classList.remove("rec");b.textContent="🎙 말로 쓰기";}
+  if(st.error){if(m)m.textContent=st.error;return;}
+  const ta=$("story");if(ta&&st.text){ta.value=(ta.value.trim()?ta.value.trim()+"\n":"")+st.text;ta.dispatchEvent(new Event("input"));ta.focus();}
+  if(m)m.textContent="글로 옮겼어요. 틀린 글자는 고쳐 주세요";}
 
 /* ---------- 기획 ---------- */
 async function openPlans(){plans=await api.list_plans();if(!curPlan&&plans.length)curPlan=plans[0];renderPlan();}
@@ -1043,7 +1066,8 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
     <div class="panel stack"><div class="sthead"><span class="num">1</span><h3>내 이야기 쓰기 <span class="req">꼭 필요해요</span></h3></div>
       <p class="hint"><b>내 경험이나 생각이 들어가야 시청자가 원본 대신 내 영상을 봐요.</b> 동의하는 점, 반대하는 점, 내가 해 보니 달랐던 점을 편하게 적어 주세요.</p>
       <textarea id="story" rows="4" placeholder="예) 나도 처음 6개월은 수익이 0원이었다. 조회수보다 상품을 먼저 만들었어야 했다.">${esc(P.story||"")}</textarea>
-      <p class="hint" id="storyN"></p></div>
+      <div class="row" style="justify-content:space-between;gap:8px"><p class="hint" id="storyN" style="margin:0"></p>
+        <span class="row" style="gap:8px"><span class="hint" id="micMsg"></span><button class="btn sm" id="micBtn" aria-live="polite">🎙 말로 쓰기</button></span></div></div>
     <div class="panel stack"><div class="sthead"><span class="num">2</span><h3>Claude에게 기획안 부탁하기</h3></div>
       <div id="askArea" class="stack" style="gap:10px"></div>
       <details class="manual" id="manual"><summary>Claude 앱 연결 없이 직접 하기 (자료 복사 → 붙여 넣기)</summary>
@@ -1052,6 +1076,7 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
         <li><div><b>Claude에 붙여 넣고 보내기</b><p class="hint">Claude 새 대화 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내요.</p><div class="row" style="margin-top:6px"><button class="btn" id="openC">Claude 열기</button></div></div></li>
         <li><div><b>Claude가 쓴 기획안을 복사해서 여기에 붙여 넣기</b><p class="hint">Claude 답 아래 복사 버튼을 누르고 여기에 붙여 넣으세요.</p><textarea id="paste" rows="5" style="margin-top:6px"></textarea><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn go" id="savePlan" disabled>기획안 저장</button></div></div></li>
       </ol></details></div>`;
+    micWire();
     const st=$("story");const okS=()=>{const n=st.value.trim().length;P.story=st.value;$("mkMat").disabled=n<10;const a=$("askC");if(a)a.disabled=n<10;$("storyN").textContent=n<10?`${10-n}자만 더 쓰면 다음 단계로 갈 수 있어요`:`${n}자 · 길게 쓸수록 대본이 풍부해져요`;};
     linkInfo().then(l=>{const A=$("askArea");if(!A)return;
       if(l.linked){A.innerHTML=`<p class="hint">버튼을 누르면 부탁할 말이 복사되고 Claude 앱이 열려요. <b>입력창에 붙여 넣고(⌘V / Ctrl+V) 보내기만 하면</b>, Claude가 다 쓴 기획안이 이 화면에 저절로 나타나요.</p>
@@ -1153,15 +1178,20 @@ function sbDaysRender(){$("sbDays").innerHTML=Object.entries(PER).map(([d,l])=>`
 function serOpen(x){sbOld=x?x.name:"";sbDays=(x&&x.days)||30;sbInfo={};
   $("serBoxH").textContent=x?`'${x.name}' 시리즈`:"새 시리즈";$("sbName").value=x?x.name:"";$("sbDesc").value=(x&&x.desc)||"";
   const ex=(x&&x.examples)||[];
-  $("sbEx").innerHTML=[0,1,2].map(j=>`<input type="text" data-j="${j}" value="${esc(ex[j]||"")}" placeholder="https://youtu.be/… ${j?"(선택)":""}" aria-label="참고 영상 ${j+1}"><small class="exinfo" id="sbi-${j}"></small>`).join("");
+  sbExRender(ex);
+  document.querySelectorAll(".ruleTxt").forEach(e=>e.textContent=RULE());
+  sbDaysRender();$("sbErr").hidden=true;$("serBox").hidden=false;setTimeout(()=>{const t=x?$("sbEx").querySelector("input"):$("sbName");if(t)t.focus();},50);}
+const EX_MAX=10;
+function sbExRender(ex){const n=Math.min(EX_MAX,Math.max(3,ex.length+1));
+  $("sbEx").innerHTML=Array.from({length:n},(_,j)=>`<input type="text" data-j="${j}" value="${esc(ex[j]||"")}" placeholder="https://youtu.be/… ${j?"(선택)":""}" aria-label="참고 영상 ${j+1}"><small class="exinfo" id="sbi-${j}"></small>`).join("")
+    +(n<EX_MAX?`<button class="lnk" type="button" id="sbMore" style="align-self:flex-start">＋ 참고 영상 칸 더 (최대 ${EX_MAX}개)</button>`:"");
+  const more=$("sbMore");if(more)more.onclick=()=>{const cur=[...$("sbEx").querySelectorAll("input")].map(i=>i.value.trim());sbExRender(cur);const ins=$("sbEx").querySelectorAll("input");ins[ins.length-1].focus();};
   $("sbEx").querySelectorAll("input").forEach(inp=>inp.onchange=async()=>{const j=+inp.dataset.j,u=inp.value.trim(),info=$("sbi-"+j);
     if(!u){info.textContent="";return;}if(!/youtu\.?be/.test(u)){info.textContent="유튜브 영상 주소를 넣어 주세요";return;}
     info.textContent="영상 확인 중…";let r=null;try{r=await api.example_info(u);}catch(e){}
     if(!r||!r.ok){info.textContent=(r&&r.error)||"영상을 읽지 못했어요";return;}
     info.textContent=`${r.title} · ${r.channel||""}${r.views!=null?` · 조회 ${fmtN(r.views)}`:""}`;
-    if(!sbOld&&PER[r.suggest_days]&&r.suggest_days>sbDays){sbDays=r.suggest_days;sbDaysRender();info.textContent+=` → 기간 '${PER[sbDays]}'로 맞췄어요`;}});
-  document.querySelectorAll(".ruleTxt").forEach(e=>e.textContent=RULE());
-  sbDaysRender();$("sbErr").hidden=true;$("serBox").hidden=false;setTimeout(()=>{const t=x?$("sbEx").querySelector("input"):$("sbName");if(t)t.focus();},50);}
+    if(!sbOld&&PER[r.suggest_days]&&r.suggest_days>sbDays){sbDays=r.suggest_days;sbDaysRender();info.textContent+=` → 기간 '${PER[sbDays]}'로 맞췄어요`;}});}
 async function serSave(go){const name=$("sbName").value.trim();
   if(!name){$("sbErr").textContent="시리즈 이름을 넣어 주세요.";$("sbErr").hidden=false;return;}
   const exs=[...$("sbEx").querySelectorAll("input")].map(i=>i.value.trim()).filter(Boolean);
