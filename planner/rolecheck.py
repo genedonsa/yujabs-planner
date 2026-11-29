@@ -292,3 +292,35 @@ def load_future(home: Path) -> list[dict]:
         return d if isinstance(d, list) else []
     except (OSError, ValueError):
         return []
+
+
+def remove_role(s: dict, key: str, home: Path) -> dict:
+    """롤모델 하나를 뺀다: 설정의 롤모델 주소, 지난 점검 결과, 그 롤모델로 그린 미래 채널까지. key = 주소·이름·@핸들."""
+    key = str(key or "").strip()
+    if not key:
+        raise ValueError("뺄 롤모델을 알려 주세요.")
+    try:
+        rc = json.loads((home / "role_check.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rc = {}
+    roles = rc.get("roles") or []
+
+    def norm(u: str) -> str:
+        return str(u or "").strip().rstrip("/").lower()
+    hit = next((r for r in roles if key in (r.get("name"), r.get("handle"), r.get("url")) or norm(key) == norm(r.get("url"))), None)
+    urls = [u for u in s.get("role_models", []) if str(u).strip()]
+    targets = {norm(key)}
+    if hit:
+        targets |= {norm(hit.get("url")), norm("https://www.youtube.com/" + str(hit.get("handle") or ""))}
+    keep = [u for u in urls if norm(u) not in targets and not (hit and hit.get("handle") and str(hit["handle"]).lower() in norm(u))]
+    if len(keep) == len(urls) and not hit:
+        raise ValueError(f"'{key}' 롤모델을 찾지 못했어요.")
+    s["role_models"] = keep
+    name = (hit or {}).get("name") or key
+    if hit:
+        rc["roles"] = [r for r in roles if r is not hit]
+        (home / "role_check.json").write_text(json.dumps(rc, ensure_ascii=False, indent=1), encoding="utf-8")
+    fu = [x for x in load_future(home) if x.get("role") != name]
+    if len(fu) != len(load_future(home)):
+        (home / "future_me.json").write_text(json.dumps(fu, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"removed": name, "role_models": keep}

@@ -226,3 +226,63 @@ def example_info(url: str) -> dict:
             age = None
     return {"ok": True, "title": v.get("title"), "channel": v.get("channel"), "views": v.get("views"),
             "age": age, "suggest_days": suggest_days(age)}
+
+
+# ---------- 회원이 화면·Claude에서 시리즈를 더하고·고치고·지울 때 ----------
+def _last(home: Path) -> tuple[Path, dict]:
+    f = home / "last_result.json"
+    try:
+        return f, json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f, {}
+
+
+def upsert(s: dict, item: dict, old_name: str | None = None, home: Path | None = None) -> list[dict]:
+    """시리즈 하나를 더하거나(old_name 없음) 바꾼다(이름을 바꾸면 지난 분석에서 찾은 영상도 새 이름으로 옮긴다).
+    설정 dict s를 고쳐서 돌려준다(저장은 부르는 쪽)."""
+    cur = load(s)
+    new = normalize([item])
+    if not new:
+        raise ValueError("시리즈 이름을 넣어 주세요. ('급상승 영상'·'롤모델 채널'·'시리즈 미정'은 쓸 수 없어요)")
+    new = new[0]
+    if old_name:
+        if not any(x["name"] == old_name for x in cur):
+            raise ValueError(f"'{old_name}' 시리즈를 찾지 못했어요.")
+        if new["name"] != old_name and any(x["name"] == new["name"] for x in cur):
+            raise ValueError(f"'{new['name']}' 시리즈가 이미 있어요. 다른 이름으로 해 주세요.")
+        cur = [new if x["name"] == old_name else x for x in cur]
+        if home and new["name"] != old_name:
+            f, d = _last(home)
+            if d.get("refs"):
+                for r in d["refs"]:
+                    if r.get("format") == old_name:
+                        r["format"] = new["name"]
+                d["formats"] = [new["name"] if x == old_name else x for x in d.get("formats", [])]
+                f.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    else:
+        if any(x["name"] == new["name"] for x in cur):
+            raise ValueError(f"'{new['name']}' 시리즈가 이미 있어요. 참고 영상을 더 넣으려면 그 시리즈 제목 옆 '참고 영상 더 넣기'를 눌러 주세요.")
+        if len(cur) >= 6:
+            raise ValueError("시리즈는 6개까지예요. 안 쓰는 시리즈를 하나 지우고 더해 주세요.")
+        cur.append(new)
+    s["series"], s["formats"] = cur, [x["name"] for x in cur]
+    return cur
+
+
+def remove(s: dict, name: str, home: Path | None = None) -> dict:
+    """시리즈를 지운다. 지난 분석에서 이 시리즈로 찾은 영상도 목록에서 빼고(기획안 폴더는 그대로), 몇 편 뺐는지 돌려준다."""
+    cur = load(s)
+    if not any(x["name"] == name for x in cur):
+        raise ValueError(f"'{name}' 시리즈를 찾지 못했어요.")
+    cur = [x for x in cur if x["name"] != name]
+    s["series"], s["formats"] = cur, [x["name"] for x in cur]
+    dropped = 0
+    if home:
+        f, d = _last(home)
+        if d.get("refs"):
+            keep = [r for r in d["refs"] if r.get("format") != name]
+            dropped = len(d["refs"]) - len(keep)
+            d["refs"] = keep
+            d["formats"] = [x for x in d.get("formats", []) if x != name]
+            f.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    return {"series": cur, "dropped": dropped}

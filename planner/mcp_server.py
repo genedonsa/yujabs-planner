@@ -58,6 +58,12 @@ TOOLS = [
                         "hours": {"type": "string", "description": "일주일에 유튜브에 쓸 수 있는 시간 (예: 주 10시간)"}})},
     {"name": "list_series", "description": "회원의 시리즈(이름·한 줄 설명·영상 기간·예시 영상·소재 채널·검색어)와 고를 수 있는 기간, 모든 시리즈에 같은 유잡스 찾는 기준.",
      "inputSchema": _o({})},
+    {"name": "edit_series", "description": "시리즈 하나만 더하기·고치기·지우기(회원이 '시리즈 추가해 줘', '이 시리즈에 이 영상도 참고해 줘', '시리즈 이름 바꿔 줘', '시리즈 지워 줘'라고 할 때). action 'add'|'update'|'delete'. add·update는 series {name, desc, days(7|30|90), examples:[유튜브 영상 주소 1~3], keywords:[]}, update·delete는 name(지금 이름). update로 이름을 바꾸면 지난 분석에서 찾은 영상도 새 이름으로 옮겨요. 지우면 그 시리즈로 찾은 영상도 목록에서 빠지고 기획안은 남아요. 지우기 전에 회원에게 한 번 확인하세요. 더하거나 참고 영상을 바꿨으면 start_analysis로 다시 찾아야 새 레퍼런스가 나와요.",
+     "inputSchema": _o({"action": S, "name": S, "series": {"type": "object"}}, ["action"])},
+    {"name": "manage_edit_style", "description": "편집 스타일 이름 바꾸기·지우기. action 'rename'(name→new_name) | 'delete'(name, 회원에게 먼저 확인. 폴더는 휴지통으로 가서 되살릴 수 있어요). 기본 스타일('유잡스 기본'·'깔끔 자막')은 못 바꿔요.",
+     "inputSchema": _o({"action": S, "name": S, "new_name": S}, ["action", "name"])},
+    {"name": "remove_role_model", "description": "롤모델 하나 빼기(주소·이름·@핸들). 설정, 지난 점검 결과, 그 롤모델로 그린 미래 채널까지 같이 빠져요. 회원에게 먼저 확인하세요.",
+     "inputSchema": _o({"role": S}, ["role"])},
     {"name": "save_series", "description": "회원의 시리즈 목록을 통째로 저장한다(최대 6개). 바꾸기 전에 list_series로 지금 목록을 읽고, 바꾼 목록 전체를 보낸다. 다음 분석부터 적용.",
      "inputSchema": _o({"series": {"type": "array", "items": _o({
          "name": S, "desc": {"type": "string", "description": "한 줄 설명"},
@@ -321,6 +327,47 @@ class Server:
             x["period"] = SR.period_label(x["days"], b)
         return {"series": ser, "periods": {str(k): v for k, v in SR.PERIODS.items()}, "rule": SR.rule_label(b) + " (모든 시리즈 같음)",
                 "note": "시리즈는 회원마다 달라요. 모든 회원 공통인 학원월드 '급상승 영상'(list_weekly_videos)은 시리즈가 아니에요."}
+
+    def t_edit_series(self, a):
+        from . import run as R
+        from .engine import HOME
+        act, s = str(a.get("action") or ""), R.load_settings()
+        try:
+            if act == "delete":
+                r = SR.remove(s, str(a.get("name") or ""), HOME)
+                R.save_settings(s)
+                return {"deleted": a.get("name"), "dropped_refs": r["dropped"], "series": [x["name"] for x in r["series"]]}
+            item = _jsonish(a.get("series")) or {}
+            if act == "update" and not item.get("name"):
+                item["name"] = a.get("name")
+            cur = SR.upsert(s, item, str(a.get("name") or "") if act == "update" else None, HOME)
+        except ValueError as e:
+            raise Need(str(e))
+        R.save_settings(s)
+        return {"series": cur, "next": "참고 영상·검색어를 바꿨으면 회원에게 묻고 start_analysis로 다시 찾으세요(몇 분)."}
+
+    def t_manage_edit_style(self, a):
+        from . import style as SY
+        try:
+            if a.get("action") == "delete":
+                return {"deleted": a["name"], "moved_to": SY.remove(a["name"])}
+            if a.get("action") == "rename":
+                return {"renamed": SY.rename(a["name"], a.get("new_name") or "")}
+        except (ValueError, OSError) as e:
+            raise Need(str(e))
+        raise Need("action은 'rename' 또는 'delete'예요.")
+
+    def t_remove_role_model(self, a):
+        from . import rolecheck
+        from . import run as R
+        from .engine import HOME
+        s = R.load_settings()
+        try:
+            r = rolecheck.remove_role(s, a.get("role") or "", HOME)
+        except ValueError as e:
+            raise Need(str(e))
+        R.save_settings(s)
+        return r
 
     def t_save_series(self, a):
         from . import run as R

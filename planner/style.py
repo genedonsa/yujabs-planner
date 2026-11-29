@@ -506,12 +506,78 @@ def load(name: str) -> dict | None:
     try:
         st = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
+        st = _by_alias(name)  # 이름을 바꾼 스타일: 예전 이름으로 만든 영상을 다시 고쳐도 같은 스타일로
+        if st is None:
+            return None
     fx = st.get("sfx") if isinstance(st.get("sfx"), dict) else {}
     if not fx.get("off"):  # 예전에 저장한 스타일(효과음 없음)도 효과음을 켠다. 직접 고른 소리는 그대로
         # 비어 있는 칸만 기본 소리로 채운다. 'none'은 '레퍼런스에 소리 없음'이라 그대로 둔다
         st["sfx"] = {**fx, **{k: v for k, v in SFX_ON.items() if k not in fx or fx.get(k) in (None, "")}, "gain_db": fx.get("gain_db", -4)}
     return st
+
+
+def _by_alias(name: str) -> dict | None:
+    for p in styles_dir().glob("*/style.json"):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if safe(name) in [safe(a) for a in d.get("aliases") or []]:
+            return d
+    return None
+
+
+def rename(old: str, new: str) -> str:
+    """편집 스타일 이름 바꾸기(폴더·style.json·기본 스타일 설정). 예전 이름은 aliases에 남겨 지난 영상도 그대로 고칠 수 있게."""
+    from . import run as R
+    src, n = styles_dir() / safe(old), safe(new)
+    if not (src / "style.json").exists():
+        raise ValueError(f"'{old}' 스타일을 찾지 못했어요.")
+    if not str(new).strip():
+        raise ValueError("새 이름을 넣어 주세요.")
+    if n in ("유잡스 기본", "깔끔 자막"):
+        raise ValueError(f"'{n}'은 콘봇 기본 스타일 이름이라 쓸 수 없어요.")
+    dst = styles_dir() / n
+    if dst.exists() and dst != src:
+        raise ValueError(f"'{n}' 스타일이 이미 있어요. 다른 이름으로 해 주세요.")
+    d = json.loads((src / "style.json").read_text(encoding="utf-8"))
+    d["aliases"] = sorted(set((d.get("aliases") or []) + [d.get("name") or old]) - {n})
+    d["name"] = n
+    (src / "style.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    if dst != src:
+        src.rename(dst)
+    st = R.load_settings()
+    if st.get("edit_style") in (old, safe(old)):
+        st["edit_style"] = n
+        R.save_settings(st)
+    return n
+
+
+def remove(name: str) -> str:
+    """편집 스타일 지우기: 폴더를 휴지통으로 옮긴다(맥은 휴지통, 그 밖엔 '유잡스 기획/휴지통'). 되살릴 수 있게 바로 지우지 않는다."""
+    import shutil
+    import sys
+    from . import run as R
+    from .engine import HOME
+    src = styles_dir() / safe(name)
+    if not (src / "style.json").exists():
+        raise ValueError(f"'{name}' 스타일을 찾지 못했어요.")
+    if sys.platform == "darwin" or sys.platform.startswith("win"):
+        R._to_trash(src)  # 초기화와 같은 방법(맥 휴지통·윈도우 휴지통)
+        where = "휴지통"
+    else:
+        trash = HOME / "휴지통"
+        trash.mkdir(parents=True, exist_ok=True)
+        dst, k = trash / f"편집 스타일 - {src.name}", 2
+        while dst.exists():
+            dst, k = trash / f"편집 스타일 - {src.name} {k}", k + 1
+        shutil.move(str(src), str(dst))
+        where = str(trash)
+    st = R.load_settings()
+    if st.get("edit_style") in (name, safe(name)):
+        st.pop("edit_style", None)
+        R.save_settings(st)
+    return where
 
 
 def list_styles() -> list[dict]:
@@ -527,13 +593,12 @@ def list_styles() -> list[dict]:
 
 
 def sound_picture(src: Path, events: list[tuple[float, str]], out: Path, ffmpeg_bin: str = "ffmpeg") -> Path:
-    from PIL import Image
     """장면마다 앞 1초~뒤 2초의 소리를 그림으로(위: 전체 소리, 아래: 1500Hz 아래 낮은 소리 확대). 하늘색 선 = 장면 시작.
     Claude가 효과음이 있는지·어떤 종류인지 눈으로 보는 용도:
     짧고 가로로 좁은 밝은 덩어리(한 음) = '뽁'(pop) / 잡음이 넓게 터진 뒤 2초쯤 아래로 길게 꼬리 = '쾅'(boom) /
     점점 밝아지는 잡음 = '휙'(whoosh) / 말소리(가로 줄무늬)만 있으면 효과음 없음."""
     import subprocess as sp
-    from PIL import ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont
     sr = 32000
     raw = sp.run([ffmpeg_bin, "-v", "error", "-i", str(src), "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True).stdout
     x = np.frombuffer(raw, np.float32)
