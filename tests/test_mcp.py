@@ -259,7 +259,7 @@ def test_check_role_models_tool(srv, tmp_path):
     from datetime import date
     err, t = _call(srv, "check_role_models")
     assert err and "롤모델" in t  # 롤모델이 없으면 물어보라고 안내
-    (tmp_path / "role_check.json").write_text(json.dumps({"date": date.today().isoformat(), "roles": [{"name": "큰채널", "money": []}],
+    (tmp_path / "role_check.json").write_text(json.dumps({"date": date.today().isoformat(), "roles": [{"name": "큰채널", "money": [], "samples": []}],
                                                           "summary": {"sell_others": []}}), encoding="utf-8")
     err, t = _call(srv, "check_role_models")
     assert not err and "how_to_use" in t and "사업성" in t  # 자세한 코칭 글은 문지기에서(인터넷 없으면 짧은 안내)
@@ -268,7 +268,7 @@ def test_check_role_models_tool(srv, tmp_path):
 def test_future_me_tools(srv, tmp_path, monkeypatch):
     from planner import rolecheck
     monkeypatch.setattr(E, "HOME", tmp_path)
-    rolecheck.save({"date": __import__("datetime").date.today().isoformat(), "roles": [{"name": "큰채널", "money": [], "good": []}], "summary": {}}, tmp_path)
+    rolecheck.save({"date": __import__("datetime").date.today().isoformat(), "roles": [{"name": "큰채널", "money": [], "good": [], "samples": []}], "summary": {}}, tmp_path)
     from planner import run as R
     monkeypatch.setattr(R, "load_settings", lambda: {"role_models": ["https://www.youtube.com/@big"], "likes": "사람 만나기", "strengths": "회계 10년"})
     err, t = _call(srv, "check_role_models")
