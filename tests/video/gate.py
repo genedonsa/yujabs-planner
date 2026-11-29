@@ -36,5 +36,9 @@ if need_app:
         for k in ("access_error", "tools_error", "video_error"):
             if s.get(k):
                 bad.append(f"{f.name}: {s[k][:200]}")
+    for f in res.glob("open_*.txt"):  # 맥: Claude 도구용 콘봇이 돌 때 아이콘으로 창이 뜨는지
+        t = f.read_text(encoding="utf-8")
+        if "open_with_helper=ok" not in t:
+            bad.append(f"{f.name}: 콘봇 아이콘을 눌러도 창이 안 떠요 ({t.strip()[:120]})")
 print("\n".join(bad) or "통과")
 sys.exit(1 if bad else 0)
