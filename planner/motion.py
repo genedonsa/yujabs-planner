@@ -23,9 +23,9 @@ WHITE = (240, 240, 240)
 GRAY = (120, 120, 120)
 
 KINDS = {
-    "bars": {"type": "full", "data": "{items:[{label:'구독자 수', value:0.7}, {label:'조회수', value:0.8}, {label:'신뢰점수', value:0.95, highlight:true}], icon:'youtube'|null}",
+    "bars": {"type": "full", "data": "{items:[{label:'구독자 수', value:0.7, at:0.3}, {label:'조회수', value:0.8, at:1.5}, {label:'신뢰점수', value:0.95, highlight:true, at:4.0}], icon:'youtube'|null} — at은 그 말이 나오는 초(그래픽 시작 기준)",
              "use": "여러 지표를 비교할 때. 막대가 차오르고 highlight 줄은 노랑"},
-    "lines": {"type": "full", "data": "{up:'조회수', down:'매출'}", "use": "하나는 오르고 하나는 떨어질 때(두 선이 벌어짐)"},
+    "lines": {"type": "full", "data": "{up:'조회수', down:'매출', up_at:1.0, down_at:2.5} — 이름은 그 말이 나오는 초에 선 끝에 나타남", "use": "하나는 오르고 하나는 떨어질 때(두 선이 벌어짐)"},
     "counter": {"type": "full", "data": "{to:3340, unit:'만 명', label:'구독자', from:0}", "use": "숫자를 강하게 보여 줄 때(카운트업)"},
     "title": {"type": "full", "data": "{text:'풀 자동화', sub:'(작은 설명, 없어도 됨)'}", "use": "핵심 단어 하나를 크게"},
     "list": {"type": "overlay", "data": "{items:[{text:'유튜브', color:'#FF0000', image:'(있으면) 아이콘 그림 파일 경로'}, {text:'인스타', color:'#C13584'}]}",
@@ -135,19 +135,23 @@ def frame_bars(t: float, dur: float, data: dict, bg: Image.Image, area: int = W 
     nseg = 12
     bx = x0 + 520
     for i, it in enumerate(items[:5]):
-        a = _ease((t - 0.25 - i * 0.35) / 0.5)
+        t0 = float(it["at"]) if it.get("at") is not None else 0.25 + i * 0.35  # 말할 때 그 줄이 나오게(at초)
+        a = _ease((t - t0) / 0.5)
         if a <= 0:
             continue
         y = y0 + i * rowh
         d.line((x0, y + rowh - 30, x0 + area - 120, y + rowh - 30), fill=(70, 70, 70), width=2)
         col = YELLOW if it.get("highlight") else WHITE
         d.text((x0, y + 20), str(it.get("label", "")), font=f, fill=tuple(int(c * a) for c in col))
-        fillv = float(it.get("value", 0.5)) * _ease((t - 0.45 - i * 0.35) / 0.9)
+        fillv = float(it.get("value", 0.5)) * _ease((t - t0 - 0.2) / 0.9)
         for k in range(nseg):
             xx = bx + k * (seg + gap)
             on = (k + 1) / nseg <= fillv + 1e-6
             c = (YELLOW if it.get("highlight") else WHITE) if on else (60, 60, 60)
             d.rounded_rectangle((xx, y + 18, xx + seg, y + 84), 5, fill=c)
+        if data.get("values") and fillv > 0.02:  # 개선 방식: 막대 끝에 숫자(보는 사람이 바로 비교)
+            d.text((bx + nseg * (seg + gap) + 24, y + 51), it.get("value_text") or f"{fillv * 100:.0f}%", font=_font(48, "ExtraBold"),
+                   fill=YELLOW if it.get("highlight") else WHITE, anchor="lm")
     return im
 
 
@@ -188,9 +192,14 @@ def frame_lines(t: float, dur: float, data: dict, bg: Image.Image, look: dict | 
         im.paste(lay, (0, 0), lay)
         d = ImageDraw.Draw(im)
         f = _font(52, "ExtraBold")
-        if p > 0.35 and data.get("labels", False):  # 레퍼런스는 선 이름 없이 말로 설명(필요하면 labels:true)
-            d.text((up[-1][0] - 40, up[-1][1] - 70), str(data.get("up", "")), font=f, fill=L["white"])
-            d.text((dn[-1][0] - 40, dn[-1][1] + 20), str(data.get("down", "")), font=f, fill=L["yellow"])
+        if data.get("labels", True):  # 레퍼런스: 말이 나올 때 선 끝에 이름이 서서히(up_at·down_at초, 없으면 선이 1/3쯤 그려졌을 때)
+            for key, pts, colr, dy in (("up", up, L["white"], -70), ("down", dn, L["yellow"], 20)):
+                at = data.get(f"{key}_at")
+                a_ = _ease((t - float(at)) / 0.25) if at is not None else (1.0 if p > 0.35 else 0.0)
+                if a_ > 0 and data.get(key):
+                    lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
+                    ImageDraw.Draw(lay).text((pts[-1][0] - 40, pts[-1][1] + dy), str(data[key]), font=f, fill=colr + (int(255 * a_),))
+                    im.paste(lay, (0, 0), lay)
     return im
 
 

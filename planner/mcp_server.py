@@ -74,7 +74,7 @@ TOOLS = [
     {"name": "check_role_models", "description": "롤모델 점검: 롤모델마다 운영 기간·최근 4주 업로드(주 몇 편)·평소 조회수·잘된 영상·설명란으로 본 수익 구조·시청자 댓글·유잡스 정리 내용, 그리고 회원의 좋아하는 일·잘하는 일·주당 시간·경험. how_to_use대로 회원에게 대입한 '나의 미래 채널'을 그려 save_future_me로 저장한다. 처음엔 1~3분 걸려서 '점검 중'이 오면 1분 뒤 다시 부른다.",
      "inputSchema": _o({"refresh": {"type": "boolean", "description": "지난 점검을 무시하고 새로 점검"}})},
     {"name": "save_future_me", "description": "롤모델 하나를 기준으로 그린 '나의 미래 채널'을 콘봇 '롤모델 점검' 화면에 저장한다(같은 롤모델이면 바꿔 끼움). 형식은 check_role_models의 how_to_use를 따른다.",
-     "inputSchema": _o({"report": {"type": "object", "description": "role(기준 롤모델 이름), me_channel{name,handle,tagline,subs_goal,when,basis,videos[3]}, target{age,gender,who,basis}, problems[], value[], money[{step,how}], day[], calling, roadmap[{period,do,metric}], questions[], basis(숫자 근거 한 줄)"}}, ["report"])},
+     "inputSchema": _o({"report": {"type": "object", "description": "role(기준 롤모델 이름), earn{headline[{label,value,source}], streams[{name,how,amount,amount_note,weight}], takeaway, sources[{title,url}]}, my_steps[{title,when,condition,income,first}], future{title,day_title,basis,grow[{label,now,then}], week{hours,parts[{label,hours}],note}, day[{time,tag:job|channel|money|rest,text,why}]}, hard_times[{when,event,evidence,do,why_happy,ask}], fit[{q,read,try}], me_channel{...}, target, problems[], value[], money[], day[], calling, roadmap[], questions[], basis"}}, ["report"])},
     {"name": "start_analysis", "description": "내 시리즈(예시 영상·소재 채널·검색어) 기준으로 최근 평소보다 터진 영상(레퍼런스)과 소재 채널을 새로 찾기 시작한다. 시리즈 소재가 없으면 롤모델 제목 키워드로 찾는다. 몇 분 걸린다.",
      "inputSchema": _o({})},
     {"name": "analysis_status", "description": "start_analysis 진행 상황. 끝나면 레퍼런스 개수를 알려 준다.", "inputSchema": _o({})},
@@ -97,12 +97,15 @@ TOOLS = [
     {"name": "video_status", "description": "make_video / edit_video 진행 상황.", "inputSchema": _o({})},
     {"name": "analyze_edit_style", "description": "편집 스타일 따라 하기 1단계: 회원이 준 유튜브 링크(또는 내 컴퓨터 영상 파일)를 받아 1초 2장씩 재서 자막 위치·크기·테두리, 로고 자리, 색감, 확대 빈도, 화면 가득 B롤·작은 창의 빈도와 길이, 효과음을 숫자로 내고, 대표 장면 사진을 돌려준다. 처음 부르면 시작하고(2~5분), 다시 부르면 결과. 결과에는 처음부터 끝까지 1초마다 한 장씩 모은 '전체 흐름' 사진(timeline)도 있다: 한 장도 건너뛰지 말고 모두 보고 편집 요소 목록(inventory)을 만든 뒤, 애매한 순간은 look_at_reference로 프레임 단위로 확대해 본다. 그다음 how_to_use대로 스타일을 정해 save_edit_style로 저장한다.",
      "inputSchema": _o({"url": S, "file": S, "name": {"type": "string", "description": "스타일 이름(예: '인도소년 스타일')"}}, ["name"])},
-    {"name": "compare_board", "description": "작업 전 확인용 '좌·우 비교판': 레퍼런스 요소마다 왼쪽에 레퍼런스 장면(ref_t초), 오른쪽에 회원 영상에 이 스타일을 입힌 시안(our_t초, 완성본 시간)을 나란히 놓은 사진을 만든다. rows: [{what: '강조 자막', ref_t: 103.5, our_t: 76.8, status: '같음'|'비슷'|'다름'|'못 함', note: '다른 점', ref_box: [x,y,w,h], our_box: [x,y,w,h]}]. ref_box(1920×1080 기준, look_at_reference t로 잰 값)를 주면(자료 카드·휴대폰의 our_box는 콘봇이 놓은 자리를 자동으로 씀) 크기·비율·자리 차이를 계산해 적고, 크기·비율이 10% 넘게 또는 자리가 60px 넘게 다르면 '같음/비슷'이라 적어도 '다름'으로 바꾼다. 정직하게 status를 적고, 회원에게 줄마다 '좋아요/고쳐 주세요'를 받은 뒤 영상을 만든다. 사진은 스타일 폴더 '비교판'에도 저장돼 회원이 볼 수 있다.",
-     "inputSchema": _o({"name": S, "folder": S, "rows": {"type": "array", "items": {"type": "object"}}}, ["name", "folder", "rows"])},
+    {"name": "compare_board", "description": "작업 전 확인용 '좌·우 비교판': 레퍼런스 요소마다 왼쪽에 레퍼런스 장면(ref_t초), 오른쪽에 회원 영상에 이 스타일을 입힌 시안(our_t초, 완성본 시간)을 나란히 놓은 사진을 만든다. rows: [{what: '강조 자막', ref_t: 103.5, our_t: 76.8, status: '같음'|'비슷'|'다름'|'못 함', note: '다른 점', ref_box: [x,y,w,h], our_box: [x,y,w,h]}]. ref_box(1920×1080 기준, look_at_reference t로 잰 값)를 주면(자료 카드·휴대폰의 our_box는 콘봇이 놓은 자리를 자동으로 씀) 크기·비율·자리 차이를 계산해 적고, 크기·비율이 10% 넘게 또는 자리가 60px 넘게 다르면 '같음/비슷'이라 적어도 '다름'으로 바꾼다. 정직하게 status를 적고, 회원에게 줄마다 '좋아요/고쳐 주세요'를 받은 뒤 영상을 만든다. 사진은 스타일 폴더 '비교판'에도 저장돼 회원이 볼 수 있다. three:true면 '레퍼런스 원본 | 기존 방식 | 레퍼런스 방식 | 더 개선된 방식' 네 칸으로 보여 주고(행마다 old_note·ref_note·plus_note), 회원이 레퍼런스 방식과 개선 방식 중 고르게 한다.",
+     "inputSchema": _o({"name": S, "folder": S, "rows": {"type": "array", "items": {"type": "object"}}, "three": {"type": "boolean"},
+                        "plus_items": {"type": "array", "items": {"type": "string"}}}, ["name", "folder", "rows"])},
     {"name": "measure_graphic", "description": "레퍼런스 모션그래픽 장면 한 장(t초)에서 배경 질감(밝기·고운 입자·얼룩·가장자리 어둡기)과 x 세로줄을 지나는 선들의 굵기·색·빛번짐을 숫자로 잰다. 결과 look을 save_edit_style의 style.mg에 넣으면 콘봇이 그리는 그래프 선 두께·빛번짐·배경 질감이 레퍼런스와 같아진다(line_w, white, yellow, glow_white, glow_yellow, glow_r, glow_r_yellow, axis_w, bg_mean, grain, blotch, vignette).",
      "inputSchema": _o({"name": S, "t": {"type": "number"}, "x": {"type": "integer"}}, ["name", "t"])},
     {"name": "sound_check", "description": "효과음 확인: 장면마다 앞 1초~뒤 2초 소리를 그림으로 본다. source 'reference'면 편집 스타일 레퍼런스 영상(name 필요), 'mine'이면 회원 완성본(folder 필요). events: [{t: 초, what: '챕터 화면'}]. 레퍼런스에서 장면 종류마다(작은 창·휴대폰·아이콘 목록 항목·화면 가득 자료·강조 줄·챕터) 효과음이 있는지와 종류를 보고 style.sfx에 그대로 적고(없으면 'none'), 영상을 만든 뒤 mine으로 같은 자리에 소리가 들어갔는지 확인하세요.",
      "inputSchema": _o({"source": S, "name": S, "folder": S, "events": {"type": "array", "items": {"type": "object"}}}, ["source", "events"])},
+    {"name": "sfx_list", "description": "콘봇 효과음 모음(60가지 넘음, 모두 콘봇이 코드로 만든 저작권 없는 소리): 이름·분류(전환·나타남·임팩트·확대·좋음·나쁨·글자·숫자)·쓰는 자리. style.sfx 칸(popup·item·overlay·broll·emphasis·zoom·chapter)에 이 이름을 적는다. 레퍼런스 소리 그림과 가장 비슷한 것을 고르고, 같은 소리만 반복되지 않게 장면 성격(좋은 소식=coin·success, 나쁜 소식=wrong·downer, 숫자=count_blips·ding)에 맞춰 inserts의 sfx로 하나씩 바꿀 수도 있다.",
+     "inputSchema": _o({})},
     {"name": "motion_kinds", "description": "콘봇이 직접 그리는 모션그래픽 틀 목록(이름·화면 가득/얹기·데이터 모양·쓰는 때). edit_video inserts의 kind 'mg'에 쓴다.", "inputSchema": _o({})},
     {"name": "look_at_reference", "description": "편집 스타일 레퍼런스 영상을 프레임 단위로 본다. page를 주면 '전체 흐름' 사진 그 장(1부터), start·end·every(초, 최소 0.04=프레임 하나)를 주면 그 구간을 촘촘히(최대 24장, 크게). 자막이 어떻게 나타나는지, 모션 그래픽이 어떻게 움직이는지, 컷·확대가 언제 들어가는지 등을 확인할 때. t(초)만 주면 그 장면 한 장을 1920×1080 좌표 눈금과 함께 — 요소의 자리·크기·비율·테두리를 눈대중 말고 재서 스타일에 넣을 때(zoom [x,y,w,h]로 일부만 크게).",
      "inputSchema": _o({"name": S, "page": {"type": "integer"}, "start": {"type": "number"}, "end": {"type": "number"}, "every": {"type": "number"},
@@ -118,7 +121,7 @@ TOOLS = [
      "inputSchema": _o({"folder": S}, ["folder"])},
     {"name": "get_video_lines", "description": "만든 영상의 자막 줄 목록(번호·시간·글·강조·챕터). folder는 촬영 폴더 또는 그 안 '콘봇_완성'.",
      "inputSchema": _o({"folder": S}, ["folder"])},
-    {"name": "edit_video", "description": "자막 줄 번호로 한꺼번에 고쳐 다시 만든다(받아쓰기는 다시 안 해서 빠름). drop: 뺄 줄 번호들, fix/emphasis/chapters: {\"줄번호\": \"글\"}. style: 입힐 편집 스타일 이름. zoom: 순간 확대할 줄 번호들. inserts: 끼워 넣기 [{line: 시작 줄 번호, file: list_materials의 이름, kind: 'full'(화면 가득)|'popup'(작은 창), dur: 초, start: 자료 영상의 시작 초, label: '출처: 채널 · 제목'(남의 영상이면 꼭), subs: [[자료 안 시작 초, 길이, 한국어 번역]], crop: [x,y,w,h], pip: 말하는 사람 작은 창, frame: 'phone'(세로 영상이 휴대폰 목업 안에서 재생)|'white'|'none'}]. 모션그래픽은 파일 없이 {line, kind:'mg', mg: 틀 이름, data: 틀 데이터, dur} — 틀은 motion_kinds로 확인. 레퍼런스에 있는 요소는 같은 방식으로 넣고, 콘봇이 못 하는 요소를 다른 것으로 바꿔 넣지 말 것(바꿔야 하면 회원에게 먼저 말하기). render:false면 영상을 만들지 않고 저장만(compare_board 시안용).",
+    {"name": "edit_video", "description": "자막 줄 번호로 한꺼번에 고쳐 다시 만든다(받아쓰기는 다시 안 해서 빠름). drop: 뺄 줄 번호들, fix/emphasis/chapters: {\"줄번호\": \"글\"}. style: 입힐 편집 스타일 이름. zoom: 순간 확대할 줄 번호들. inserts: 끼워 넣기 [{line: 시작 줄 번호, file: list_materials의 이름, kind: 'full'(화면 가득)|'popup'(작은 창), dur: 초, start: 자료 영상의 시작 초, label: '출처: 채널 · 제목'(남의 영상이면 꼭), subs: [[자료 안 시작 초, 길이, 한국어 번역]], crop: [x,y,w,h], pip: 말하는 사람 작은 창, frame: 'phone'(세로 영상이 휴대폰 목업 안에서 재생)|'white'|'none', keywords: [[그래픽 안 시작 초, 길이, '풀 자동화']] — 화면 가득 그래픽·자료 위쪽에 말하는 핵심어를 노란 굵은 글씨로(모션그래픽 자막)}]. 모션그래픽은 파일 없이 {line, kind:'mg', mg: 틀 이름, data: 틀 데이터, dur} — 틀은 motion_kinds로 확인. 레퍼런스에 있는 요소는 같은 방식으로 넣고, 콘봇이 못 하는 요소를 다른 것으로 바꿔 넣지 말 것(바꿔야 하면 회원에게 먼저 말하기). render:false면 영상을 만들지 않고 저장만(compare_board 시안용).",
      "inputSchema": _o({"folder": S, "drop": {"type": "array", "items": {"type": "integer"}},
                         "fix": {"type": "object", "additionalProperties": S},
                         "emphasis": {"type": "object", "additionalProperties": S},
@@ -284,6 +287,9 @@ class Server:
         try:
             from . import gate
             coach = gate.text("role_coach", self._settings()) or ROLE_COACH_SHORT
+            more = gate.text("role_coach_screen", self._settings())  # 화면 구성(이렇게 벌어요·나는 이 순서로·2년 뒤의 나)
+            if more:
+                coach = coach + "\n\n" + more
         except Exception:  # noqa: BLE001
             coach = ROLE_COACH_SHORT
         s = self._settings()
@@ -676,12 +682,14 @@ class Server:
                  "- 레퍼런스에 로고가 없으면 logo는 null로 두세요(회원 이름을 억지로 넣지 않기). 회원이 원하면 그때 넣기.\n"
                  "- 눈대중 금지: 레퍼런스에 나오는 요소(자료 카드·휴대폰·작은 창·탭·그래프)마다 look_at_reference(t)로 좌표 눈금 장면을 보고 [x,y,w,h]·그림 비율·테두리 두께·모서리·기울기를 재서 그 숫자를 그대로 저장하세요(popup.scale = w/1920, popup.aspect = 안쪽 그림 w/h, popup.border·radius는 px, 휴대폰은 phone_x·phone_y·phone_scale(=폭/1920)·phone_aspect(=높이/폭)·phone_tilt(도, 위가 왼쪽으로 기울면 -)). 자료 비율이 레퍼런스와 다르면 콘봇이 주인공 쪽으로 잘라 맞춰요.\n"
                  "- 휴대폰 목업에는 세로 영상(쇼츠)을 넣으세요. list_materials에 세로 자료가 없으면 회원에게 쇼츠 파일(또는 링크)을 달라고 하고, 그때까지 비교판에 '다름'으로 솔직히 표시하세요. 가로 자료를 넣으면 사람 쪽을 세로로 잘라요.\n"
+                 "- 확대(줌)는 레퍼런스를 재서 규칙으로: zoom.emphasis 'push'(강조 줄 동안 1.0→push_to까지 초당 push_rate로 천천히 당기고 줄 끝에 바로 원래대로) 또는 'punch'(순간 확대 scale, ease초), zoom.open {from, sec}(첫 장면에서 확대된 채 시작해 빠지기). 강조 줄이 아닌 곳의 순간 확대는 edit_video zoom 줄 번호로, 그 소리는 sfx.zoom. 애드 스타일 잰 값: 강조 줄 push 1.0→1.2(초당 0.06), 첫 2초 1.2→1.0, 그 밖엔 확대 없음, 확대에 효과음 없음.\n"
+                 "- 모션그래픽 자막: 레퍼런스의 화면 가득 그래픽 위에 핵심어가 따로 뜨면(예: 위쪽 노란 '풀 자동화', 그래프 선 끝 '조회수'·'매출') inserts의 keywords와 mg 데이터의 at·up_at·down_at으로 말이 나오는 때에 맞춰 넣으세요.\n"
                  "- 모션그래픽(그래프) 장면은 measure_graphic(t, x)으로 선 굵기·빛번짐·배경 질감을 재서 style.mg에 넣으세요.\n"
                  "- 숫자로 못 재는 것(모션 그래픽 모양, 손글씨 강조 등)은 notes에 적어 두세요.\n"
                  "- 먼저 '전체 흐름' 사진을 모두(건너뛰지 말고) 보고 inventory를 만드세요: 시간 / 요소(자막·강조 자막·챕터 표시·자료 화면·작은 창·말하는 사람 작은 창·확대·컷·전환·글자 그래픽·효과음 자리) / 모양 / 위치 / 크기 / 움직임. 애매한 순간은 look_at_reference(start, end, every 0.1)로 확대해 보세요.\n"
                  "- inventory에서 콘봇이 아직 못 만드는 요소는 cannot_do에 적고 회원에게 솔직히 말하세요.\n"
                  "- 모션그래픽: 레퍼런스의 모션그래픽 장면마다 motion_kinds의 틀 중 같은 방식(막대 비교·벌어지는 그래프·카운트업·큰 글씨·아이콘 목록·점 판)을 골라 inventory에 적어 두고, 편집할 때 inserts kind 'mg'로 넣어요. 휴대폰 안에서 쇼츠가 재생되는 장면은 popup + frame 'phone'(세로 영상이 실제로 재생돼요).\n"
-                 "저장한 뒤: edit_video로 회원 영상에 넣을 자리를 정하고(아직 만들지 않아도 돼요), compare_board로 레퍼런스(왼쪽)와 시안(오른쪽)을 요소마다 나란히 보여 주고(ref_box·our_box를 꼭 재서 넣기) '같음/비슷/다름/못 함'을 정직하게 표시해요. 회원이 줄마다 좋다고 하면 그때 영상을 만들어요. 콘봇이 못 하는 요소를 다른 것으로 몰래 바꾸지 마세요.")
+                 "저장한 뒤: edit_video로 회원 영상에 넣을 자리를 정하고(아직 만들지 않아도 돼요), compare_board(three: true)로 '기존 방식·레퍼런스 방식·더 개선된 방식'을 나란히 보여 주고 회원이 레퍼런스 방식과 개선 방식 중 고르게 한 뒤(고른 대로 style.plus 저장), compare_board로 레퍼런스(왼쪽)와 시안(오른쪽)을 요소마다 나란히 보여 주고(ref_box·our_box를 꼭 재서 넣기) '같음/비슷/다름/못 함'을 정직하게 표시해요. 회원이 줄마다 좋다고 하면 그때 영상을 만들어요. 콘봇이 못 하는 요소를 다른 것으로 몰래 바꾸지 마세요.")
 
     def t_analyze_edit_style(self, a):
         from . import style as SY
@@ -733,6 +741,8 @@ class Server:
         rows = _jsonish(a.get("rows")) or []
         if not rows:
             raise Need("rows가 비었어요. 레퍼런스 요소마다 {what, ref_t, our_t, status, note}를 주세요.")
+        if a.get("three"):
+            return self._board_three(a, rows)
         look = SY.load(a["name"])
         if not look:
             raise Need(f"'{a['name']}' 스타일이 없어요.")
@@ -854,6 +864,73 @@ class Server:
         return {"_images": [str(out)], "how": "위=전체 소리, 아래=낮은 소리 확대, 하늘색 선=장면 시작. 짧은 한 음 덩어리=pop, 넓게 터진 뒤 길게 꼬리=boom, "
                 "점점 밝아지는 잡음=whoosh, 낮게 '쿵'=hit, 말소리 줄무늬만=없음('none'). style.sfx 칸: popup(작은 창·휴대폰), item(아이콘 목록 항목마다), "
                 "overlay(점 판 등 얹는 그래픽), broll(화면 가득 자료·모션그래픽), emphasis(강조 줄), zoom(순간 확대), chapter(챕터 화면)."}
+
+    def t_sfx_list(self, a):
+        from . import sfx
+        return {"sounds": sfx.names(), "count": len(sfx.CATALOG)}
+
+    def _board_three(self, a, rows):
+        """세 가지 비교: 레퍼런스 원본 | 기존 방식(콘봇 기본) | 레퍼런스 방식 | 더 개선된 방식. 회원이 레퍼런스 방식과 개선 방식 중 고른다."""
+        from PIL import Image, ImageDraw, ImageFont
+        from . import style as SY
+        from . import video as V
+        from . import compose
+        look = SY.load(a["name"])
+        if not look:
+            raise Need(f"'{a['name']}' 스타일이 없어요.")
+        base_look = {k: v for k, v in look.items() if k != "plus"}
+        plus_look = SY.with_plus({**base_look, "plus": {"items": _jsonish(a.get("plus_items")) or list(SY.PLUS)}})
+        d = SY.styles_dir() / SY.safe(a["name"])
+        rep = json.loads((d / "report.json").read_text(encoding="utf-8")) if (d / "report.json").exists() else {}
+        ref = Path(rep.get("source") or d / "ref.mp4")
+        if not ref.exists():
+            ref = d / "ref.mp4"
+        out = self._out(a["folder"])
+        dst = d / "비교판"
+        ts = [float(r.get("our_t") or 0) for r in rows]
+        old = V.preview(str(out), None, ts, str(dst / "_old"))
+        mine = V.preview(str(out), base_look, ts, str(dst / "_ref"))
+        plus = V.preview(str(out), plus_look, ts, str(dst / "_plus"))
+        fp = str(compose.Path(compose.__file__).resolve().parents[1] / "ui" / "fonts" / "Pretendard-Bold.otf")
+        f30, f22 = ImageFont.truetype(fp, 30), ImageFont.truetype(fp, 22)
+        tw, th, head, gap = 600, 338, 60, 12
+        cols = ["레퍼런스 원본", "기존 방식", "레퍼런스 방식", "더 개선된 방식"]
+        pages, per = [], 3
+        for pi in range(0, len(rows), per):
+            chunk = rows[pi:pi + per]
+            W = tw * 4 + gap * 5
+            page = Image.new("RGB", (W, 110 + (head + th + 70) * len(chunk)), (24, 24, 24))
+            dr = ImageDraw.Draw(page)
+            for c, name in enumerate(cols):
+                dr.text((gap + c * (tw + gap), 30), name, font=f30, fill=(255, 210, 0) if c == 3 else (255, 255, 255))
+            for k, r in enumerate(chunk):
+                y = 90 + k * (head + th + 70)
+                dr.rectangle((0, y, W, y + head - 10), fill=(40, 40, 40))
+                dr.text((14, y + 12), f"{pi + k + 1}. {r.get('what', '')}", font=f30, fill=(255, 255, 255))
+                imgs = []
+                try:
+                    fr = Path(tempfile_dir()) / f"_r3_{pi + k}.jpg"
+                    subprocess.run([V.ffmpeg(), "-v", "error", "-y", "-ss", f"{float(r.get('ref_t') or 0):.2f}", "-i", str(ref),
+                                    "-frames:v", "1", "-vf", f"scale={tw}:{th}", str(fr)], check=True)
+                    imgs.append(str(fr))
+                except Exception:  # noqa: BLE001
+                    imgs.append(None)
+                imgs += [old[pi + k], mine[pi + k], plus[pi + k]]
+                for c, p in enumerate(imgs):
+                    x = gap + c * (tw + gap)
+                    if p:
+                        page.paste(Image.open(p).convert("RGB").resize((tw, th)), (x, y + head))
+                    if c == 3:
+                        dr.rectangle((x - 3, y + head - 3, x + tw + 2, y + head + th + 2), outline=(255, 210, 0), width=3)
+                for c, key in ((1, "old_note"), (2, "ref_note"), (3, "plus_note")):
+                    if r.get(key):
+                        dr.text((gap + c * (tw + gap), y + head + th + 10), str(r[key])[:30], font=f22, fill=(200, 200, 200))
+            p = dst / f"세가지비교_{pi // per + 1:02d}.jpg"
+            page.save(p, quality=85)
+            pages.append(str(p))
+        return {"pages": [Path(p).name for p in pages], "folder": str(dst), "plus": SY.PLUS, "_images": pages,
+                "next": "회원에게 줄마다 '레퍼런스 방식'과 '더 개선된 방식' 중 고르게 하세요. 개선 방식을 고르면 save_edit_style로 "
+                        "style.plus = {use: true, items: [고른 것: keyword_pop·face_zoom·breath·numbers]}를 저장해요(레퍼런스 방식이면 use: false)."}
 
     def t_motion_kinds(self, a):
         from . import motion

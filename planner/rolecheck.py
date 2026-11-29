@@ -256,7 +256,7 @@ class Job:
 
 # ---------- 나의 미래 채널 (Claude가 점검 재료 + 회원 정보로 그려서 남김) ----------
 FUTURE_KEYS = ("role", "me_channel", "target", "problems", "value", "money", "day", "calling", "roadmap", "questions", "basis",
-               "fit", "hard_times")
+               "fit", "hard_times", "earn", "my_steps", "future")
 
 
 def save_future(report: dict, home: Path, today: date | None = None) -> dict:

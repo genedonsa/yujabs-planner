@@ -37,6 +37,9 @@ def sfx(kind: str, folder: Path) -> Path | None:
         return None
     if p.exists():
         return p
+    from . import sfx as LIB  # 콘봇이 직접 만드는 효과음 모음(60가지 넘음)
+    if kind in LIB.CATALOG:
+        return LIB.render(kind, p)
     rnd = random.Random(7)
     out = []
     if kind == "whoosh":
@@ -405,6 +408,73 @@ def _esc(p: Path) -> str:
     return str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
 
 
+def zoom_plan(look: dict | None, punches: list, emph: list) -> list[tuple]:
+    """화면 확대 계획. 레퍼런스(애드 스타일)에서 잰 규칙:
+    - 강조 줄('push'): 줄이 시작되면 1.0에서 천천히 계속 당겨(초당 약 0.06) 최대 1.2, 줄이 끝나면 바로 1.0으로(컷). 효과음 없음.
+    - 영상 첫 장면('open'): 1.2에서 시작해 약 2초 동안 1.0으로 부드럽게 빠짐.
+    - 순간 확대('punch'): 지루함을 덜려고 말하는 장면에서 0.12초 만에 당겼다가 구간 끝에 원래대로(효과음은 sfx.zoom).
+    돌려주는 값: [(시작, 끝, 종류, 값…)]"""
+    lk = look or {}
+    z = lk.get("zoom") if isinstance(lk.get("zoom"), dict) else {}
+    out = []
+    o = z.get("open")
+    if isinstance(o, dict) and float(o.get("from") or 1) > 1:
+        out.append((0.0, float(o.get("sec") or 2.0), "open", float(o["from"])))
+    emo = lk.get("emphasis") or {}
+    if emph and emo.get("zoom"):
+        mode = str(z.get("emphasis") or "push")
+        for a, b in emph:
+            if mode == "push":
+                out.append((a, b, "push", float(z.get("push_to") or 1.2), float(z.get("push_rate") or 0.06)))
+            else:
+                out.append((a, b, "punch", float(z.get("scale") or 1.1), float(z.get("ease") or 0.12)))
+    br = z.get("breath")
+    if br and lk.get("_lines"):  # 개선 방식: 다른 확대·강조가 없는 긴 말하기 구간에서 몇 줄마다 화면을 살짝 당겼다 놓기(컷)
+        busy = [(a - 1, b + 1) for a, b in emph or []] + [(a - 1, b + 1) for a, b in punches or []]
+        busy += [(float(x["at"]) - 1, float(x["at"]) + float(x["dur"]) + 1) for x in lk.get("_inserts") or []]
+        every = int(br.get("every", 3)) if isinstance(br, dict) else 3
+        sc = float(br.get("scale", 1.07)) if isinstance(br, dict) else 1.07
+        run = 0
+        for a, b in lk["_lines"]:
+            if any(x < b and a < y for x, y in busy) or a < 3:
+                run = 0
+                continue
+            run += 1
+            if run % (every + 1) == every:
+                out.append((a, b, "cut", sc, 0.001))
+    em_starts = [a for a, _ in emph or []] if emo.get("zoom") else []  # 강조 줄 확대가 이미 있으면 같은 자리 순간 확대는 빼기
+    for a, b in punches or []:
+        if not any(abs(a - e) < 0.3 for e in em_starts):
+            out.append((a, b, "punch", float(z.get("scale") or 1.1), float(z.get("ease") or 0.12)))
+    return out
+
+
+def zoom_at(plan: list, t: float) -> float:
+    for a, b, kind, *v in plan:
+        if not (a <= t < b):
+            continue
+        if kind == "push":
+            return 1 + min(v[0] - 1, v[1] * (t - a))
+        if kind in ("punch", "cut"):
+            return 1 + (v[0] - 1) * min(1.0, (t - a) / max(v[1], 1e-3))
+        if kind == "open":
+            return 1 + (v[0] - 1) * (1 - (t - a) / (b - a)) ** 2
+    return 1.0
+
+
+def zoom_expr(plan: list) -> str:
+    terms = []
+    for a, b, kind, *v in plan:
+        win = f"between(t,{a:.3f},{b - 0.001:.3f})"
+        if kind == "push":
+            terms.append(f"{win}*min({v[0] - 1:.4f},{v[1]:.4f}*(t-{a:.3f}))")
+        elif kind in ("punch", "cut"):
+            terms.append(f"{win}*{v[0] - 1:.4f}*min(1,(t-{a:.3f})/{max(v[1], 1e-3):.3f})")
+        elif kind == "open":
+            terms.append(f"{win}*{v[0] - 1:.4f}*pow(1-(t-{a:.3f})/{b - a:.3f},2)")
+    return "1+" + "+".join(terms) if terms else "1"
+
+
 def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict | None, inserts: list[dict],
           zooms: list[tuple[float, float]], loudness: float, grade: str, run, fps: int = 30,
           chapters: list[tuple[float, str]] | None = None, total: float = 0.0,
@@ -414,12 +484,15 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
     W, H = 1920, 1080
     inputs = ["-i", str(cut)]
     chains, n = [], 1
-    zs = (look.get("zoom") or {}).get("scale") or 1.1
     v = "[0:v]"
-    if zooms:  # 펀치 인: 그 구간만 살짝 확대 (가운데 기준)
-        cond = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in zooms)
-        zw, zh = int(W * zs) // 2 * 2, int(H * zs) // 2 * 2
-        chains.append(f"{v}scale=w='if(gt({cond},0),{zw},{W})':h='if(gt({cond},0),{zh},{H})':eval=frame,crop={W}:{H}[z]")
+    zplan = zoom_plan({**look, "_inserts": inserts}, zooms, emph or [])
+    if zplan:  # 확대: 강조 줄은 천천히 당기기, 첫 장면은 빠지기, 순간 확대 (가운데 기준, 프레임마다 계산)
+        Z = zoom_expr(zplan)
+        cx, cy = 0.5, 0.5
+        if (look.get("zoom") or {}).get("face"):  # 개선 방식: 가운데가 아니라 말하는 사람 쪽으로 당기기
+            cx, cy = subject_x(cut), 0.42
+        chains.append(f"{v}scale=w='trunc({W}*({Z})/2)*2':h='trunc({H}*({Z})/2)*2':eval=frame,"
+                      f"crop={W}:{H}:'(iw-ow)*{cx:.3f}':'(ih-oh)*{cy:.3f}'[z]")
         v = "[z]"
     if grade:
         chains.append(f"{v}{grade.rstrip(',')}[g]")
@@ -565,16 +638,15 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
         a0 = float(it["at"])
         if it.get("mg") == "list":  # 아이콘 목록은 항목이 하나씩 나타날 때마다 (레퍼런스: 항목마다 '뽁')
             for j in range(min(6, len((it.get("data") or {}).get("items") or []))):
-                add_fx(fx.get("item", fx.get("popup")), a0 + 0.1 + j * 0.45, f"s{k}_{j}")
+                add_fx(it.get("sfx") or fx.get("item", fx.get("popup")), a0 + 0.1 + j * 0.45, f"s{k}_{j}")
         elif it.get("kind") == "overlay":
-            add_fx(fx.get("overlay", fx.get("popup")), a0, f"s{k}")
-        else:
-            add_fx(fx.get("popup" if it.get("kind") == "popup" else "broll"), a0, f"s{k}")
-    em_starts = [a for a, _ in (emph or [])]
+            add_fx(it.get("sfx") or fx.get("overlay", fx.get("popup")), a0, f"s{k}")
+        else:  # 끼워 넣기마다 sfx로 다른 소리를 고를 수 있다(같은 소리만 반복되지 않게)
+            add_fx(it.get("sfx") or fx.get("popup" if it.get("kind") == "popup" else "broll"), a0, f"s{k}")
     for k, (a, b) in enumerate(emph or []):  # 강조 줄(확대가 없어도)
         add_fx(fx.get("emphasis"), a, f"e{k}")
-    for k, (a, b) in enumerate(zooms):  # 강조 줄이 아닌 순간 확대
-        if not any(abs(a - e) < 0.3 for e in em_starts):
+    for k, (a, b, kind, *_) in enumerate(zplan):  # 강조 줄이 아닌 순간 확대
+        if kind == "punch" and not any(abs(a - e) < 0.3 for e, _ in (emph or [])):
             add_fx(fx.get("zoom", fx.get("emphasis")), a, f"z{k}")
     if mode != "off":
         for i, (a, _) in enumerate(chapters):

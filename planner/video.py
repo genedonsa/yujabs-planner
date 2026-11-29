@@ -531,6 +531,7 @@ Style: Emph,{st['font']},92,&H0000D2FF,&H000000FF,&H00000000,&H00000000,0,0,0,0,
 Style: Chapter,{st['font']},120,&H00FFFFFF,&H000000FF,&H00000000,&HB4000000,0,0,0,0,100,100,0,0,3,24,0,5,80,80,0,1
 Style: Label,{lg.get('font') or font},{int(((((look or {}).get('broll') or {}).get('label') or {}) if isinstance((look or {}).get('broll'), dict) else {}).get('size') or 24)},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,0,2,7,0,0,0,1
 Style: Trans,{font},40,&H00FFFFFF,&H000000FF,&H00000000,&H99000000,0,0,0,0,100,100,0,0,3,10,0,2,60,60,{max(10, margin_v)},1
+Style: MgTitle,{em_font},{int((((look or {}).get('mg') or {}).get('title_size')) or 64)},{ass_color((((look or {}).get('mg') or {}).get('title_color')) or ((look or {}).get('emphasis') or {}).get('highlight') or '#F5B82E')},&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,0,2,8,0,0,0,1
 Style: Logo,{lg.get('font') or font},{int(lg.get('size') or 28)},{ass_color(lg.get('color') or '#FFFFFF', int(255 * (1 - float(lg.get('opacity', 1)))))},&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,{int(lg.get('outline', 0))},{int(lg.get('shadow', 2))},7,0,0,0,1
 
 [Events]
@@ -552,9 +553,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             for et in hit:
                 key = str(et).strip()
                 if key and key in txt:
-                    txt = txt.replace(key, "{\\c" + em_hl + "&}" + key + "{\\c" + em_col + "&}", 1)
+                    txt = txt.replace(key, "{\\c" + em_hl + "&\\3c" + em_hl + "&\\3a&H70&\\bord5\\blur6}" + key
+                                      + "{\\c" + em_col + "&\\3a&HFF&\\bord0\\blur0}", 1)
         if hit and look and emo.get("reveal") == "word":  # 강조 줄: 낱말이 말하는 속도에 맞춰 하나씩 나타남
-            txt = _reveal(t, [str(x).strip() for x in hit], b - a, em_hl, em_col)
+            txt = _reveal(t, [str(x).strip() for x in hit], b - a, em_hl, em_col, glow=emo.get("glow", True) is not False,
+                          max_chars=int(emo.get("max_chars") or 22), pop=bool(emo.get("pop_keys")))
         lines_.append(f"Dialogue: 0,{_ts_ass(a)},{_ts_ass(b)},{'Big' if hit else 'Default'},,0,0,0,,{txt}")
     ch_mode = ((look or {}).get("chapter") or {}).get("mode", "card") if look else "card"
     for a, b, t, kind in extras or []:  # t는 overlays()에서 이미 { } 를 걸러 둠
@@ -575,6 +578,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for rel, dur, txt in it.get("subs") or []:
             txt = str(txt).replace("{", "(").replace("}", ")")
             lines_.append(f"Dialogue: 1,{_ts_ass(a + float(rel))},{_ts_ass(min(b, a + float(rel) + float(dur)))},Trans,,0,0,0,,{txt}")
+        # 모션그래픽 자막(레퍼런스: 화면 가득 그래픽 위쪽에 말하는 핵심어가 노란 굵은 글씨로 서서히 나타났다 사라짐)
+        mgl = (look or {}).get("mg") or {}
+        pip_on = bool((((look or {}).get("broll") or {}).get("pip") or {}).get("enabled")) and it.get("pip", True) is not False
+        kx = int(mgl.get("title_x") or (1012 if pip_on else w // 2))
+        ky = int(mgl.get("title_y") or 152)
+        for kw in it.get("keywords") or []:
+            if isinstance(kw, dict):
+                rel, dur, txt = float(kw.get("at", 0)), float(kw.get("dur", 2.0)), kw.get("text", "")
+            else:
+                rel, dur, txt = float(kw[0]), float(kw[1]), kw[2]
+            txt = str(txt).replace("{", "(").replace("}", ")")
+            lines_.append(f"Dialogue: 2,{_ts_ass(a + rel)},{_ts_ass(min(b, a + rel + dur))},MgTitle,,0,0,0,,{{\\fad(200,200)\\pos({kx},{ky})}}{txt}")
     if lg.get("text") and subs:  # 로고 자리: 회원 채널 이름(글자 로고). 출처 표시가 있는 장면에서는 오른쪽 위로 비켜 준다
         end = max(b for _, b, _ in subs) + 5
         txt = str(lg["text"]).replace("{", "(").replace("}", ")")
@@ -591,8 +606,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return srt, ass
 
 
-def _reveal(t: str, keys: list[str], dur: float, hl: str | None, base: str) -> str:
-    """낱말을 하나씩 나타나게 하는 자막 태그. 핵심어(keys)에 든 낱말은 강조색."""
+def _reveal(t: str, keys: list[str], dur: float, hl: str | None, base: str, glow: bool = True, max_chars: int = 22,
+            pop: bool = False) -> str:
+    """낱말을 하나씩 나타나게 하는 자막 태그(레퍼런스에서 잰 방식: 낱말마다 0.15초 동안 서서히, 말하는 속도대로).
+    낱말이 나오는 때는 글자 수(소리 길이)에 비례해서 줄 길이의 85% 안에 나눈다. 핵심어(keys)는 강조색 + 같은 색 빛번짐."""
     t = t.replace("{", "(").replace("}", ")")
     spans = []
     for k in keys:
@@ -602,13 +619,36 @@ def _reveal(t: str, keys: list[str], dur: float, hl: str | None, base: str) -> s
     words = [(m.start(), m.group()) for m in re.finditer(r"\S+", t)]
     if not words:
         return t
-    step = max(0.12, min(0.45, dur * 0.75 / len(words)))
-    out = []
-    for n, (pos, w) in enumerate(words):
-        col = hl if hl and any(a <= pos < b for a, b in spans) else base
-        ms = int(n * step * 1000)
-        out.append(f"{{\\c{col}&\\alpha&HFF&\\t({ms},{ms + 140},\\alpha&H00&)}}{w}")
-    return " ".join(out)
+    lens = [max(1, len(re.sub(r"[^가-힣A-Za-z0-9]", "", w))) for _, w in words]
+    total = sum(lens)
+    span = max(0.3, dur * 0.85)
+    out, acc = [], 0
+    for (pos, w), ln in zip(words, lens):
+        key = hl and any(a <= pos < b for a, b in spans)
+        ms = int(span * acc / total * 1000)
+        acc += ln
+        # \\alpha는 테두리(빛번짐) 투명도까지 덮어써서, 글자(1a)·테두리(3a)·그림자(4a)를 따로 서서히 보이게 한다
+        if key and glow:
+            look, end = f"\\c{hl}&\\3c{hl}&\\bord5\\blur6", "\\1a&H00&\\3a&H70&\\4a&H80&"
+        elif key:
+            look, end = f"\\c{hl}&", "\\1a&H00&\\4a&H80&"
+        else:
+            look, end = f"\\c{base}&\\bord0\\blur0", "\\1a&H00&\\4a&H80&"
+        bump = (f"\\t({ms},{ms + 110},\\fscx118\\fscy118)\\t({ms + 110},{ms + 260},\\fscx100\\fscy100)" if pop and key else "")
+        out.append(f"{{{look}\\1a&HFF&\\3a&HFF&\\4a&HFF&\\t({ms},{ms + 150},{end}){bump}}}{w}")
+    # 긴 강조 줄은 두 줄로(레퍼런스: 첫 줄 17자 안팎에서 끊음). 낱말 자리는 처음부터 정해져 있어서 나타나도 글이 밀리지 않는다
+    cut = None
+    if len(t) > max_chars and len(words) > 1:
+        best = None
+        for k in range(1, len(words)):
+            n1 = words[k][0] - 1  # 앞줄 글자 수(공백 포함)
+            n2 = len(t) - words[k][0]  # 뒷줄 글자 수
+            # 뒷줄이 '명'·'거예요'처럼 너무 짧거나, 숫자 뒤 단위가 혼자 넘어가면 끊지 않는다
+            if n1 <= max_chars and n2 >= 5 and not (re.search(r"\d$", words[k - 1][1]) and len(words[k][1]) <= 2):
+                if best is None or n1 > best[1]:
+                    best = (k, n1)
+        cut = best[0] if best else None
+    return "".join(("\\N" if i == cut else " " if i else "") + x for i, x in enumerate(out))
 
 
 def resolve(style_name: str) -> tuple[dict, dict | None]:
@@ -761,7 +801,7 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
         if (x.get("kind") == "mg") or x.get("mg"):  # 모션그래픽: 파일 없이 틀·데이터로 콘봇이 그린다
             out.append({"kind": "mg", "mg": x.get("mg"), "data": x.get("data") or {}, "at": round(_remap(src_s, ivs), 2),
                         "dur": float(x.get("dur") or 5), "file": "", "label": x.get("label") or "",
-                        **{k: x[k] for k in ("x", "y", "pip") if k in x}})
+                        **{k: x[k] for k in ("x", "y", "pip", "keywords", "sfx") if k in x}})
             continue
         f = Path(str(x.get("file", "")))
         if not f.is_absolute():
@@ -774,7 +814,7 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
         out.append({"kind": x.get("kind") or "full", "file": str(f), "at": round(at, 2),
                     "dur": float(x.get("dur") or avg), "start": float(x.get("start") or 0),
                     "label": x.get("label") or "", "subs": x.get("subs") or [],
-                    **{k: x[k] for k in ("x", "y", "frame", "scale", "pip", "crop") if k in x}})
+                    **{k: x[k] for k in ("x", "y", "frame", "scale", "pip", "crop", "keywords", "aspect", "focus_x", "tilt", "sfx") if k in x}})
     for a, b in d.get("zooms") or []:
         zooms.append((round(_remap(float(a), ivs), 2), round(_remap(float(b), ivs), 2)))
     return sorted(out, key=lambda z: z["at"]), zooms
@@ -813,7 +853,10 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
     ass_arg = str(ass).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     fonts_arg = str(fonts_dir).replace("\\", "/").replace(":", "\\:")
     chs = [(a, re.sub(r"^\s*\d{1,2}\s*", "", re.sub(r"\{[^}]*\}", "", t)).strip()) for a, b, t, k in ex if k == "chapter"]
-    lk = look or {}
+    lk = dict(look or {})
+    if (lk.get("zoom") or {}).get("breath"):  # 개선 방식의 '번갈아 당기기'도 시안에 보이게
+        lk["_lines"] = [(float(a), float(b)) for a, b, _ in place(its, ivs)]
+        lk["_inserts"] = ins
     ch = lk.get("chapter") or {}
     mode = ch.get("mode", "card") if ch.get("enabled", True) else "off"
     tdur = float(ch.get("title_sec", 2.4))
@@ -830,9 +873,14 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
         base = dst / f"_base_{i}.png"
         f = dst / f"시안_{i + 1:02d}.jpg"
         ems = [(a, b) for a, b, tx, k in ex if k == "emph"]
-        zl = list(zms) + (ems if (lk.get("emphasis") or {}).get("zoom") else [])
-        zoom = next((float((lk.get("zoom") or {}).get("scale") or 1.1) for a, b in zl if a <= t <= b), 1.0)
-        zf = f"scale={int(1920 * zoom) // 2 * 2}:{int(1080 * zoom) // 2 * 2},crop=1920:1080," if zoom > 1 else ""
+        zoom = compose.zoom_at(compose.zoom_plan(lk, zms, ems), t)
+        cx = cy = 0.5
+        if zoom > 1 and (lk.get("zoom") or {}).get("face"):
+            if "_fx" not in lk:
+                lk["_fx"] = compose.subject_x(src)
+            cx, cy = lk["_fx"], 0.42
+        zf = (f"scale={int(1920 * zoom) // 2 * 2}:{int(1080 * zoom) // 2 * 2},crop=1920:1080:'(iw-ow)*{cx:.3f}':'(ih-oh)*{cy:.3f}',"
+              if zoom > 1 else "")
         vf = (f"{tn}scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,{zf}"
               f"{grade_filter(look)}format=rgb24")
         _run([ffmpeg(), "-y", "-ss", f"{source_time(t, ivs):.3f}", "-i", str(src), "-frames:v", "1", "-vf", vf, str(base)])
@@ -853,7 +901,8 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
             fr = dst / f"_ins_{i}.png"
             if it.get("kind") == "mg":  # 모션그래픽: 그 순간의 한 장
                 from . import motion
-                st_ = motion.still(str(it.get("mg")), it.get("data") or {}, b - a, at=min(t - a, b - a - 0.05),
+                st_ = motion.still(str(it.get("mg")), {**({"values": True} if (lk.get("mg") or {}).get("values") else {}), **(it.get("data") or {})},
+                                   b - a, at=min(t - a, b - a - 0.05),
                                    look=lk.get("mg")).convert("RGBA")
                 if motion.KINDS.get(str(it.get("mg")), {}).get("type") == "overlay":
                     im.alpha_composite(st_, (int(it.get("x", 48)), int(it.get("y", 120))))
@@ -1033,7 +1082,10 @@ def render_mg(inserts: list[dict], work: Path, fps: int, log: Callable[[str], No
             continue
         try:
             log(f"모션그래픽 그리는 중: {it.get('mg')}")
-            f, typ = motion.render(str(it.get("mg")), it.get("data") or {}, float(it["dur"]), work / f"mg_{k}", fps=30, ffmpeg=ffmpeg(),
+            dat = dict(it.get("data") or {})
+            if (mg_look or {}).get("values"):
+                dat.setdefault("values", True)
+            f, typ = motion.render(str(it.get("mg")), dat, float(it["dur"]), work / f"mg_{k}", fps=30, ffmpeg=ffmpeg(),
                                    look=mg_look)
             out.append({**it, "file": str(f), "kind": "full" if typ == "full" else "overlay", "start": 0})
         except Exception as e:  # noqa: BLE001
@@ -1048,6 +1100,8 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
     look: 회원이 고른 편집 스타일(자막 모양·로고·색감 등, planner/style.py)."""
     ff = ffmpeg()
     srt, ass = write_subs(subs, out, st, extras=extras, look=look, inserts=inserts)
+    if look and ((look.get("zoom") or {}).get("breath")):  # 개선 방식: 긴 말하기 구간에서 화면 크기를 번갈아(점프컷 느낌)
+        look = {**look, "_lines": [(float(a), float(b)) for a, b, _ in subs]}
     tn = tone(joined)
     fr = out_fps(joined)
     parts_dir = work / "조각"
@@ -1100,8 +1154,6 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
             log(f"자료 {len(inserts)}개 끼워 넣는 중…")
         chs = [(a, re.sub(r"^\s*\d{1,2}\s*", "", re.sub(r"\{[^}]*\}", "", t)).strip()) for a, b, t, k in (extras or []) if k == "chapter"]
         ems = [(a, b) for a, b, t, k in (extras or []) if k == "emph"]
-        if ems and ((look or {}).get("emphasis") or {}).get("zoom"):  # 강조 줄에서 살짝 확대(애드 스타일)
-            zooms = sorted(list(zooms or []) + ems)
         compose.build(cut, ass, fonts, final, work, look, inserts or [], zooms or [], st["loudness"], grade_filter(look), run,
                       fps=fr, chapters=chs, total=float(sum(b - a for a, b in ivs)), emph=ems)
     else:

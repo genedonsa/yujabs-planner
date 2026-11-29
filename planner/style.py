@@ -513,6 +513,34 @@ def load(name: str) -> dict | None:
     if not fx.get("off"):  # 예전에 저장한 스타일(효과음 없음)도 효과음을 켠다. 직접 고른 소리는 그대로
         # 비어 있는 칸만 기본 소리로 채운다. 'none'은 '레퍼런스에 소리 없음'이라 그대로 둔다
         st["sfx"] = {**fx, **{k: v for k, v in SFX_ON.items() if k not in fx or fx.get(k) in (None, "")}, "gain_db": fx.get("gain_db", -4)}
+    if isinstance(st.get("plus"), dict) and st["plus"].get("use"):  # 회원이 '더 개선된 방식'을 골랐으면
+        st = with_plus(st)
+    return st
+
+
+PLUS = {  # '더 개선된 방식': 레퍼런스 위에 보는 사람이 더 잘 이해하고 더 보기 좋게 얹는 것들
+    "keyword_pop": "강조 핵심어가 나올 때 '톡' 커졌다 돌아오기 → 눈이 핵심어로 간다",
+    "face_zoom": "확대할 때 화면 가운데가 아니라 말하는 사람 얼굴 쪽으로 → 표정이 더 잘 보인다",
+    "breath": "긴 말하기 구간에서 몇 줄마다 화면을 살짝(1.1배) 당겼다 놓기(컷) → 한자리 촬영의 지루함을 덜어 준다",
+    "numbers": "자막 속 숫자를 노란색으로, 그래프 막대 끝에 숫자 → 숫자가 한눈에 들어온다",
+}
+
+
+def with_plus(look: dict) -> dict:
+    """스타일에 '더 개선된 방식'을 얹은 사본. 회원이 고른 항목만(plus.items, 없으면 전부)."""
+    st = json.loads(json.dumps(look))
+    p = st.get("plus") if isinstance(st.get("plus"), dict) else {}
+    items = p.get("items") or list(PLUS)
+    hl = ((st.get("emphasis") or {}).get("highlight")) or "#F5B82E"
+    if "keyword_pop" in items:
+        st.setdefault("emphasis", {})["pop_keys"] = True
+    if "face_zoom" in items:
+        st["zoom"] = {**(st.get("zoom") or {}), "face": True}
+    if "breath" in items:
+        st["zoom"] = {**(st.get("zoom") or {}), "breath": {"every": 3, "scale": 1.1}}
+    if "numbers" in items:
+        st.setdefault("subtitle", {}).setdefault("highlight_numbers", hl)
+        st["mg"] = {**(st.get("mg") or {}), "values": True}
     return st
 
 
