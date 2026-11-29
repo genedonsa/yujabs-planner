@@ -47,18 +47,74 @@ def _ease(t: float) -> float:
     return 1 - (1 - t) ** 3
 
 
-def background(seed: int = 3) -> Image.Image:
-    """어두운 콘크리트 질감 배경(가장자리 더 어둡게)."""
+# 레퍼런스에서 잰 모양(선 굵기·빛번짐·색·배경 질감). 스타일의 mg 값으로 바꾼다(measure로 잰 숫자 그대로).
+LOOK = {"line_w": 8, "white": (220, 220, 220), "yellow": (247, 201, 51), 
+        "glow_white": 0.2, "glow_yellow": 1.1, "glow_r": 12, "glow_r_yellow": 26, "axis_w": 3, "axis": (215, 215, 215),
+        "bg_mean": 31, "grain": 4.6, "blotch": 2.1, "vignette": 0.52}
+
+
+def _look(look: dict | None) -> dict:
+    L = dict(LOOK)
+    for k, v in (look or {}).items():
+        if k in L and v is not None:
+            L[k] = tuple(int(c) for c in v) if isinstance(L[k], tuple) else type(L[k])(v)
+    return L
+
+
+def background(seed: int = 3, look: dict | None = None) -> Image.Image:
+    """어두운 콘크리트 질감 배경. 밝기·고운 입자·얼룩·가장자리 어둡기를 레퍼런스에서 잰 값에 맞춘다."""
+    L = _look(look)
     rng = np.random.default_rng(seed)
-    small = rng.normal(0, 1, (H // 8, W // 8)).astype(np.float32)
-    big = np.array(Image.fromarray(((small - small.min()) / (np.ptp(small) + 1e-6) * 255).astype(np.uint8))
-                   .resize((W, H), Image.BICUBIC).filter(ImageFilter.GaussianBlur(18)), np.float32) / 255
-    fine = rng.normal(0, 1, (H, W)).astype(np.float32) * 0.035
+    small = rng.normal(0, 1, (H // 16, W // 16)).astype(np.float32)
+    big = np.asarray(Image.fromarray(np.clip(small * 40 + 128, 0, 255).astype(np.uint8)).resize((W, H), Image.BICUBIC)
+                     .filter(ImageFilter.GaussianBlur(6)), np.float32) - 128
+    # 얼룩: 부드러운 구름이 아니라 가장자리가 살짝 있는 반점(콘크리트·먼지 느낌) — 큰 노이즈를 S자 곡선으로 눌러 만든다
+    big = np.tanh(big / (big.std() + 1e-6) * 1.8)
+    big = big / (big.std() + 1e-6) * L["blotch"]
+    fine = rng.normal(0, 1, (H, W)).astype(np.float32)
+    fine = np.asarray(Image.fromarray(np.clip(fine * 40 + 128, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.6)), np.float32) - 128
+    fine = fine / (fine.std() + 1e-6) * L["grain"]
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    vig = 1 - 0.55 * (((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / 2
-    v = (0.10 + 0.10 * big + fine) * vig
-    arr = np.clip(v * 255, 0, 255).astype(np.uint8)
+    r2 = (((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / 2  # 가운데 0, 모서리 1
+    center = L["bg_mean"] / (1 - (1 - L["vignette"]) * 0.35)  # 평균이 bg_mean이 되도록 가운데 밝기
+    v = center * (1 - (1 - L["vignette"]) * r2) + big + fine
+    arr = np.clip(v, 0, 255).astype(np.uint8)
     return Image.fromarray(np.stack([arr, arr, arr], -1), "RGB")
+
+
+def measure(img: Image.Image, x: int | None = None) -> dict:
+    """레퍼런스 장면 한 장에서 배경 질감(밝기·입자·얼룩·가장자리 어둡기)과, x 세로줄을 지나는 선들의 굵기·색·빛번짐을 잰다.
+    결과의 look을 스타일 mg에 그대로 넣으면 콘봇 모션그래픽이 같은 모양이 된다."""
+    a = np.asarray(img.convert("RGB").resize((W, H)), np.float32)
+    g = a.mean(axis=2)
+
+    def blur(m, r):
+        return np.asarray(Image.fromarray(np.clip(m, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r)), np.float32)
+    patch = g[60:200, 300:1300]
+    out = {"bg_mean": round(float(np.median(g)), 1), "grain": round(float((patch - blur(patch, 3)).std()), 2),
+           "blotch": round(float((blur(patch, 3) - blur(patch, 25)).std()), 2)}
+    corner = float(np.median(np.concatenate([g[:120, :160].ravel(), g[-120:, :160].ravel()])))
+    mid = float(np.median(g[420:660, 760:1160]))
+    out["vignette"] = round(corner / mid, 2) if mid > 0 else 1.0
+    lines = []
+    if x is not None:
+        col = a[:, max(0, x - 2):x + 3].mean(axis=1)
+        L = col.mean(axis=1)
+        bg = float(np.median(L))
+        i = 30
+        while i < H - 30:
+            if L[i] > bg + 60 and L[i] == L[i - 6:i + 7].max():
+                seg = L[i - 30:i + 31] - bg
+                core = int((seg > 0.5 * seg.max()).sum())
+                rgb = [int(c) for c in col[i - 1:i + 2].max(axis=0)]
+                halo = seg[np.r_[0:30 - core, 31 + core:61]]
+                lines.append({"y": i, "width": core, "color": rgb, "glow": round(float(np.clip(halo, 0, None).mean() / max(seg.max(), 1)), 3),
+                              "glow_px": int((seg > 6).sum())})
+                i += 12
+            else:
+                i += 1
+    out["lines"] = lines
+    return out
 
 
 def _yt_icon(d: ImageDraw.ImageDraw, x: int, y: int, s: int = 44):
@@ -95,34 +151,46 @@ def frame_bars(t: float, dur: float, data: dict, bg: Image.Image, area: int = W 
     return im
 
 
-def frame_lines(t: float, dur: float, data: dict, bg: Image.Image) -> Image.Image:
+def frame_lines(t: float, dur: float, data: dict, bg: Image.Image, look: dict | None = None) -> Image.Image:
+    L = _look(look)
     im = bg.copy()
     d = ImageDraw.Draw(im)
-    x0, y0, x1, y1 = 140, 160, W - 640, H - 220
-    d.line((x0, y0, x0, y1), fill=(170, 170, 170), width=3)
-    d.line((x0, y1, x1, y1), fill=(170, 170, 170), width=3)
+    x0, y0, x1, y1 = 200, 220, W - 620, 840  # 레퍼런스에서 잰 축 자리(오른쪽은 말하는 사람 창)
+    d.line((x0, y0, x0, y1), fill=L["axis"], width=L["axis_w"])
+    d.line((x0, y1, x1, y1), fill=L["axis"], width=L["axis_w"])
     p = _ease((t - 0.3) / max(1.0, dur * 0.6))
     n = 60
-    my = (y0 + y1) / 2 + 40
+    my = 600
     up, dn = [], []
     for i in range(int(n * p) + 1):
         u = i / n
-        xx = x0 + 30 + u * (x1 - x0 - 60)
-        up.append((xx, my - (u ** 1.6) * (my - y0 - 30)))
-        dn.append((xx, my + (u ** 1.4) * (y1 - my - 30)))
+        xx = x0 + 30 + u * (x1 - x0 - 170)
+        up.append((xx, my - (u ** 1.6) * (my - 312)))
+        dn.append((xx, my + (u ** 1.66) * (790 - my)))
     if len(up) > 1:
-        glow = Image.new("RGBA", im.size, (0, 0, 0, 0))
-        gd = ImageDraw.Draw(glow)
-        gd.line(up, fill=WHITE + (150,), width=16, joint="curve")
-        gd.line(dn, fill=YELLOW + (190,), width=18, joint="curve")
-        im.paste(glow.filter(ImageFilter.GaussianBlur(10)), (0, 0), glow.filter(ImageFilter.GaussianBlur(10)))
+        lw = L["line_w"]
+        for pts, colr, ga, r in ((up, L["white"], L["glow_white"], L["glow_r"]), (dn, L["yellow"], L["glow_yellow"], L["glow_r_yellow"])):
+            glow = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            ImageDraw.Draw(glow).line(pts, fill=colr + (255,), width=lw + r, joint="curve")
+            gb = glow.filter(ImageFilter.GaussianBlur(r))
+            gb.putalpha(gb.getchannel("A").point(lambda v, ga=ga: int(v * ga)))
+            im.paste(gb, (0, 0), gb)
+        # 선은 3배 크게 그려 줄여서 계단 없이 매끈하게(레퍼런스처럼), 끝은 둥글게
+        k = 3
+        lay = Image.new("RGBA", (W * k, H * k), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        for pts, colr in ((up, L["white"]), (dn, L["yellow"])):
+            big = [(x * k, y * k) for x, y in pts]
+            ld.line(big, fill=colr + (255,), width=lw * k, joint="curve")
+            for x, y in (big[0], big[-1]):
+                ld.ellipse((x - lw * k / 2, y - lw * k / 2, x + lw * k / 2, y + lw * k / 2), fill=colr + (255,))
+        lay = lay.resize((W, H), Image.LANCZOS)
+        im.paste(lay, (0, 0), lay)
         d = ImageDraw.Draw(im)
-        d.line(up, fill=WHITE, width=7, joint="curve")
-        d.line(dn, fill=YELLOW, width=7, joint="curve")
         f = _font(52, "ExtraBold")
-        if p > 0.35:
-            d.text((up[-1][0] - 40, up[-1][1] - 70), str(data.get("up", "")), font=f, fill=WHITE)
-            d.text((dn[-1][0] - 40, dn[-1][1] + 20), str(data.get("down", "")), font=f, fill=YELLOW)
+        if p > 0.35 and data.get("labels", False):  # 레퍼런스는 선 이름 없이 말로 설명(필요하면 labels:true)
+            d.text((up[-1][0] - 40, up[-1][1] - 70), str(data.get("up", "")), font=f, fill=L["white"])
+            d.text((dn[-1][0] - 40, dn[-1][1] + 20), str(data.get("down", "")), font=f, fill=L["yellow"])
     return im
 
 
@@ -214,14 +282,14 @@ FRAMES = {"bars": frame_bars, "lines": frame_lines, "counter": frame_counter, "t
           "list": frame_list, "dots": frame_dots}
 
 
-def render(kind: str, data: dict, dur: float, out: Path, fps: int = 30, ffmpeg: str = "ffmpeg") -> tuple[Path, str]:
+def render(kind: str, data: dict, dur: float, out: Path, fps: int = 30, ffmpeg: str = "ffmpeg", look: dict | None = None) -> tuple[Path, str]:
     """틀 하나를 영상으로. 돌려주는 값: (파일, 'full'|'overlay'). overlay는 투명 배경 mov(png 코덱)."""
     if kind not in FRAMES:
         raise ValueError(f"모르는 모션그래픽 틀: {kind} (가능: {', '.join(FRAMES)})")
     typ = KINDS[kind]["type"]
     n = max(1, int(round(dur * fps)))
-    bg = background() if typ == "full" else None
-    first = FRAMES[kind](0.0, dur, data, bg) if bg else FRAMES[kind](0.0, dur, data)
+    bg = background(look=look) if typ == "full" else None
+    first = _frame(kind, 0.0, dur, data, bg, look)
     w, h = first.size
     if typ == "full":
         out = out.with_suffix(".mp4")
@@ -235,7 +303,7 @@ def render(kind: str, data: dict, dur: float, out: Path, fps: int = 30, ffmpeg: 
     try:
         for i in range(n):
             t = i / fps
-            im = FRAMES[kind](t, dur, data, bg) if bg else FRAMES[kind](t, dur, data)
+            im = _frame(kind, t, dur, data, bg, look)
             p.stdin.write(im.convert("RGB" if typ == "full" else "RGBA").tobytes())
     finally:
         p.stdin.close()
@@ -246,8 +314,16 @@ def render(kind: str, data: dict, dur: float, out: Path, fps: int = 30, ffmpeg: 
     return out, typ
 
 
-def still(kind: str, data: dict, dur: float, at: float | None = None) -> Image.Image:
+def _frame(kind, t, dur, data, bg, look):
+    if bg is None:
+        return FRAMES[kind](t, dur, data)
+    if kind == "lines":
+        return FRAMES[kind](t, dur, data, bg, look)
+    return FRAMES[kind](t, dur, data, bg)
+
+
+def still(kind: str, data: dict, dur: float, at: float | None = None, look: dict | None = None) -> Image.Image:
     """시안·비교판용 한 장(끝나기 직전 모습)."""
     t = dur * 0.85 if at is None else at
     typ = KINDS[kind]["type"]
-    return FRAMES[kind](t, dur, data, background()) if typ == "full" else FRAMES[kind](t, dur, data)
+    return _frame(kind, t, dur, data, background(look=look) if typ == "full" else None, look)

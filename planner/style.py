@@ -509,7 +509,8 @@ def load(name: str) -> dict | None:
         return None
     fx = st.get("sfx") if isinstance(st.get("sfx"), dict) else {}
     if not fx.get("off"):  # 예전에 저장한 스타일(효과음 없음)도 효과음을 켠다. 직접 고른 소리는 그대로
-        st["sfx"] = {**fx, **{k: v for k, v in SFX_ON.items() if not fx.get(k)}, "gain_db": fx.get("gain_db", -4)}
+        # 비어 있는 칸만 기본 소리로 채운다. 'none'은 '레퍼런스에 소리 없음'이라 그대로 둔다
+        st["sfx"] = {**fx, **{k: v for k, v in SFX_ON.items() if k not in fx or fx.get(k) in (None, "")}, "gain_db": fx.get("gain_db", -4)}
     return st
 
 
@@ -522,4 +523,45 @@ def list_styles() -> list[dict]:
                         "folder": str(p.parent), "updated": int(p.stat().st_mtime)})
         except (OSError, ValueError):
             continue
+    return out
+
+
+def sound_picture(src: Path, events: list[tuple[float, str]], out: Path, ffmpeg_bin: str = "ffmpeg") -> Path:
+    from PIL import Image
+    """장면마다 앞 1초~뒤 2초의 소리를 그림으로(위: 전체 소리, 아래: 1500Hz 아래 낮은 소리 확대). 하늘색 선 = 장면 시작.
+    Claude가 효과음이 있는지·어떤 종류인지 눈으로 보는 용도:
+    짧고 가로로 좁은 밝은 덩어리(한 음) = '뽁'(pop) / 잡음이 넓게 터진 뒤 2초쯤 아래로 길게 꼬리 = '쾅'(boom) /
+    점점 밝아지는 잡음 = '휙'(whoosh) / 말소리(가로 줄무늬)만 있으면 효과음 없음."""
+    import subprocess as sp
+    from PIL import ImageDraw, ImageFont
+    sr = 32000
+    raw = sp.run([ffmpeg_bin, "-v", "error", "-i", str(src), "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True).stdout
+    x = np.frombuffer(raw, np.float32)
+    try:
+        fnt = ImageFont.truetype(str(Path(__file__).resolve().parents[1] / "ui" / "fonts" / "Pretendard-Bold.otf"), 20)
+    except OSError:
+        fnt = ImageFont.load_default()
+    cols, w, h1, h2 = 3, 520, 150, 110
+    rows = (len(events) + cols - 1) // cols
+    im = Image.new("RGB", (cols * (w + 12) + 12, rows * (h1 + h2 + 46) + 14), (15, 15, 15))
+    d = ImageDraw.Draw(im)
+
+    def band(t0, t1, n_fft, hop, fmax, hh):
+        a = x[max(0, int(t0 * sr)):int(t1 * sr)]
+        if len(a) < n_fft:
+            a = np.pad(a, (0, n_fft - len(a) + 1))
+        fr = np.lib.stride_tricks.sliding_window_view(a, n_fft)[::hop] * np.hanning(n_fft)
+        S = 20 * np.log10(np.abs(np.fft.rfft(fr, axis=1)) + 1e-6).T
+        S = S[np.fft.rfftfreq(n_fft, 1 / sr) < fmax]
+        S = np.clip((S - (S.max() - 65)) / 65, 0, 1)[::-1]
+        g = Image.fromarray((S * 255).astype(np.uint8)).resize((w, hh))
+        return Image.merge("RGB", [g.point(lambda v: min(255, int(v * 1.3))), g, g.point(lambda v: v // 2)])
+    for k, (t, what) in enumerate(events):
+        X = 12 + (k % cols) * (w + 12)
+        Y = 10 + (k // cols) * (h1 + h2 + 46)
+        d.text((X, Y), f"{t:.1f}초  {what}", font=fnt, fill=(235, 235, 235))
+        im.paste(band(t - 1, t + 2, 1024, 160, 12000, h1), (X, Y + 28))
+        im.paste(band(t - 1, t + 2, 2048, 128, 1500, h2), (X, Y + 30 + h1))
+        d.line((X + w / 3, Y + 28, X + w / 3, Y + 30 + h1 + h2), fill=(0, 220, 255), width=2)
+    im.save(out, quality=88)
     return out

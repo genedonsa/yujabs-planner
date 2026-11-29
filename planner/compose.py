@@ -28,10 +28,13 @@ def _write_wav(path: Path, samples) -> Path:
 
 
 def sfx(kind: str, folder: Path) -> Path | None:
-    """whoosh: 바람 소리(걸러 낸 잡음이 커졌다 작아짐) / pop: 짧은 '뽁' / hit: 낮은 '쿵' + 짧은 반짝임 / ding: 맑은 종소리."""
+    """whoosh: 바람 소리(걸러 낸 잡음이 커졌다 작아짐) / pop: 짧은 '뽁'(물방울처럼 내려가는 음) / hit: 낮은 '쿵' + 짧은 반짝임 /
+    ding: 맑은 종소리 / boom: 영화 같은 '쾅' 뒤에 2초쯤 낮게 울리며 사라지는 소리(챕터 화면) / none·off: 소리 없음."""
     import random
     folder.mkdir(parents=True, exist_ok=True)
     p = folder / f"sfx_{kind}.wav"
+    if kind in (None, "", "none", "off"):
+        return None
     if p.exists():
         return p
     rnd = random.Random(7)
@@ -45,12 +48,23 @@ def sfx(kind: str, folder: Path) -> Path | None:
             a = 0.02 + 0.25 * x  # 점점 밝아지는 바람
             lp += a * (rnd.uniform(-1, 1) - lp)
             out.append(lp * env * 1.6)
-    elif kind == "pop":
+    elif kind == "pop":  # 레퍼런스(애드 스타일)에서 잰 모양: 500~700Hz 짧은 음, 0.1초
         n = int(SR * 0.12)
+        ph = 0.0
         for i in range(n):
             t = i / SR
-            f = 900 - 5000 * t
-            out.append(math.sin(2 * math.pi * f * t) * math.exp(-t * 38) * 0.8)
+            ph += 2 * math.pi * (720 - 3000 * t) / SR
+            out.append(math.sin(ph) * min(1.0, t / 0.004) * math.exp(-t * 34) * 0.8)
+    elif kind == "boom":
+        n = int(SR * 2.2)
+        lp = lp2 = 0.0
+        for i in range(n):
+            t = i / SR
+            a = 0.045 * math.exp(-t * 2.2) + 0.0015  # 처음엔 1.5kHz쯤까지, 시간이 갈수록 더 낮고 어둡게(레퍼런스의 삼각형 꼬리)
+            lp += a * (rnd.uniform(-1, 1) - lp)
+            lp2 += a * (lp - lp2)
+            body = math.sin(2 * math.pi * (55 + 25 * math.exp(-t * 6)) * t) * math.exp(-t * 2.2) * 0.35
+            out.append((lp2 * (9.0 / (a * 25 + 0.2)) + body) * min(1.0, t / 0.01) * math.exp(-t * 1.6))
     elif kind == "hit":
         n = int(SR * 0.5)
         for i in range(n):
@@ -543,14 +557,25 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
         p = sfx(kind, work) if kind else None
         if p:
             inputs.extend(["-i", str(p)])
-            ms = max(0, int(at * 1000))
+            ms = max(0, int(round(at * 1000)))
             chains.append(f"[{n}:a]aresample=48000,adelay={ms}|{ms},volume={gain}dB[{tag}]")
             fxi.append(f"[{tag}]")
             n += 1
     for k, it in enumerate(inserts):
-        add_fx(fx.get("popup" if it.get("kind") == "popup" else "broll"), float(it["at"]), f"s{k}")
-    for k, (a, b) in enumerate(zooms):
+        a0 = float(it["at"])
+        if it.get("mg") == "list":  # 아이콘 목록은 항목이 하나씩 나타날 때마다 (레퍼런스: 항목마다 '뽁')
+            for j in range(min(6, len((it.get("data") or {}).get("items") or []))):
+                add_fx(fx.get("item", fx.get("popup")), a0 + 0.1 + j * 0.45, f"s{k}_{j}")
+        elif it.get("kind") == "overlay":
+            add_fx(fx.get("overlay", fx.get("popup")), a0, f"s{k}")
+        else:
+            add_fx(fx.get("popup" if it.get("kind") == "popup" else "broll"), a0, f"s{k}")
+    em_starts = [a for a, _ in (emph or [])]
+    for k, (a, b) in enumerate(emph or []):  # 강조 줄(확대가 없어도)
         add_fx(fx.get("emphasis"), a, f"e{k}")
+    for k, (a, b) in enumerate(zooms):  # 강조 줄이 아닌 순간 확대
+        if not any(abs(a - e) < 0.3 for e in em_starts):
+            add_fx(fx.get("zoom", fx.get("emphasis")), a, f"z{k}")
     if mode != "off":
         for i, (a, _) in enumerate(chapters):
             add_fx(fx.get("chapter"), a, f"h{i}")

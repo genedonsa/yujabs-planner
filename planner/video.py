@@ -853,7 +853,8 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
             fr = dst / f"_ins_{i}.png"
             if it.get("kind") == "mg":  # 모션그래픽: 그 순간의 한 장
                 from . import motion
-                st_ = motion.still(str(it.get("mg")), it.get("data") or {}, b - a, at=min(t - a, b - a - 0.05)).convert("RGBA")
+                st_ = motion.still(str(it.get("mg")), it.get("data") or {}, b - a, at=min(t - a, b - a - 0.05),
+                                   look=lk.get("mg")).convert("RGBA")
                 if motion.KINDS.get(str(it.get("mg")), {}).get("type") == "overlay":
                     im.alpha_composite(st_, (int(it.get("x", 48)), int(it.get("y", 120))))
                     continue
@@ -1022,7 +1023,7 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
     return res
 
 
-def render_mg(inserts: list[dict], work: Path, fps: int, log: Callable[[str], None] = lambda m: None) -> list[dict]:
+def render_mg(inserts: list[dict], work: Path, fps: int, log: Callable[[str], None] = lambda m: None, mg_look: dict | None = None) -> list[dict]:
     """끼워 넣기 중 모션그래픽(kind 'mg')을 영상 파일로 그려 일반 끼워 넣기로 바꾼다."""
     from . import motion
     out = []
@@ -1032,7 +1033,8 @@ def render_mg(inserts: list[dict], work: Path, fps: int, log: Callable[[str], No
             continue
         try:
             log(f"모션그래픽 그리는 중: {it.get('mg')}")
-            f, typ = motion.render(str(it.get("mg")), it.get("data") or {}, float(it["dur"]), work / f"mg_{k}", fps=30, ffmpeg=ffmpeg())
+            f, typ = motion.render(str(it.get("mg")), it.get("data") or {}, float(it["dur"]), work / f"mg_{k}", fps=30, ffmpeg=ffmpeg(),
+                                   look=mg_look)
             out.append({**it, "file": str(f), "kind": "full" if typ == "full" else "overlay", "start": 0})
         except Exception as e:  # noqa: BLE001
             log(f"모션그래픽을 못 그렸어요({it.get('mg')}): {str(e)[:80]}")
@@ -1093,7 +1095,7 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
                 if script is None or "filter_complex" not in str(e) and "Option not found" not in str(e) and "Unrecognized" not in str(e):
                     raise
                 _run([ff, *[("-filter_complex_script" if a == "-/filter_complex" else a) for a in args]])
-        inserts = render_mg(inserts or [], work, fr, log)
+        inserts = render_mg(inserts or [], work, fr, log, (look or {}).get("mg") if isinstance(look, dict) else None)
         if inserts:
             log(f"자료 {len(inserts)}개 끼워 넣는 중…")
         chs = [(a, re.sub(r"^\s*\d{1,2}\s*", "", re.sub(r"\{[^}]*\}", "", t)).strip()) for a, b, t, k in (extras or []) if k == "chapter"]

@@ -93,6 +93,10 @@ TOOLS = [
      "inputSchema": _o({"url": S, "file": S, "name": {"type": "string", "description": "스타일 이름(예: '인도소년 스타일')"}}, ["name"])},
     {"name": "compare_board", "description": "작업 전 확인용 '좌·우 비교판': 레퍼런스 요소마다 왼쪽에 레퍼런스 장면(ref_t초), 오른쪽에 회원 영상에 이 스타일을 입힌 시안(our_t초, 완성본 시간)을 나란히 놓은 사진을 만든다. rows: [{what: '강조 자막', ref_t: 103.5, our_t: 76.8, status: '같음'|'비슷'|'다름'|'못 함', note: '다른 점', ref_box: [x,y,w,h], our_box: [x,y,w,h]}]. ref_box(1920×1080 기준, look_at_reference t로 잰 값)를 주면(자료 카드·휴대폰의 our_box는 콘봇이 놓은 자리를 자동으로 씀) 크기·비율·자리 차이를 계산해 적고, 크기·비율이 10% 넘게 또는 자리가 60px 넘게 다르면 '같음/비슷'이라 적어도 '다름'으로 바꾼다. 정직하게 status를 적고, 회원에게 줄마다 '좋아요/고쳐 주세요'를 받은 뒤 영상을 만든다. 사진은 스타일 폴더 '비교판'에도 저장돼 회원이 볼 수 있다.",
      "inputSchema": _o({"name": S, "folder": S, "rows": {"type": "array", "items": {"type": "object"}}}, ["name", "folder", "rows"])},
+    {"name": "measure_graphic", "description": "레퍼런스 모션그래픽 장면 한 장(t초)에서 배경 질감(밝기·고운 입자·얼룩·가장자리 어둡기)과 x 세로줄을 지나는 선들의 굵기·색·빛번짐을 숫자로 잰다. 결과 look을 save_edit_style의 style.mg에 넣으면 콘봇이 그리는 그래프 선 두께·빛번짐·배경 질감이 레퍼런스와 같아진다(line_w, white, yellow, glow_white, glow_yellow, glow_r, glow_r_yellow, axis_w, bg_mean, grain, blotch, vignette).",
+     "inputSchema": _o({"name": S, "t": {"type": "number"}, "x": {"type": "integer"}}, ["name", "t"])},
+    {"name": "sound_check", "description": "효과음 확인: 장면마다 앞 1초~뒤 2초 소리를 그림으로 본다. source 'reference'면 편집 스타일 레퍼런스 영상(name 필요), 'mine'이면 회원 완성본(folder 필요). events: [{t: 초, what: '챕터 화면'}]. 레퍼런스에서 장면 종류마다(작은 창·휴대폰·아이콘 목록 항목·화면 가득 자료·강조 줄·챕터) 효과음이 있는지와 종류를 보고 style.sfx에 그대로 적고(없으면 'none'), 영상을 만든 뒤 mine으로 같은 자리에 소리가 들어갔는지 확인하세요.",
+     "inputSchema": _o({"source": S, "name": S, "folder": S, "events": {"type": "array", "items": {"type": "object"}}}, ["source", "events"])},
     {"name": "motion_kinds", "description": "콘봇이 직접 그리는 모션그래픽 틀 목록(이름·화면 가득/얹기·데이터 모양·쓰는 때). edit_video inserts의 kind 'mg'에 쓴다.", "inputSchema": _o({})},
     {"name": "look_at_reference", "description": "편집 스타일 레퍼런스 영상을 프레임 단위로 본다. page를 주면 '전체 흐름' 사진 그 장(1부터), start·end·every(초, 최소 0.04=프레임 하나)를 주면 그 구간을 촘촘히(최대 24장, 크게). 자막이 어떻게 나타나는지, 모션 그래픽이 어떻게 움직이는지, 컷·확대가 언제 들어가는지 등을 확인할 때. t(초)만 주면 그 장면 한 장을 1920×1080 좌표 눈금과 함께 — 요소의 자리·크기·비율·테두리를 눈대중 말고 재서 스타일에 넣을 때(zoom [x,y,w,h]로 일부만 크게).",
      "inputSchema": _o({"name": S, "page": {"type": "integer"}, "start": {"type": "number"}, "end": {"type": "number"}, "every": {"type": "number"},
@@ -621,10 +625,11 @@ class Server:
                  "- 자료 화면 위 말하는 사람 작은 창(오른쪽 둥근 창)이면 broll.pip = {enabled:true, x, y, w, h, radius, border}(1920×1080 기준). 끼워 넣기마다 pip:false로 끌 수 있어요.\n"
                  "- 작은 창(캡처 카드)에 흰 테두리가 없으면 popup.border 0, 모서리 둥글기 popup.radius. 휴대폰 화면 모양이면 frame 'phone', 테두리 없는 둥근 판이면 frame 'none'(끼워 넣기마다 frame·scale로 바꿀 수 있어요).\n"
                  "- 남의 영상 출처 표시 위치: broll.label {x, y, size}(아래 왼쪽이면 y 1050).\n"
-                 "- 효과음: 기본으로 켜요(broll·popup·emphasis·chapter 각각 whoosh·pop·hit·ding). 회원이 끄라고 할 때만 sfx.off true. 콘봇이 직접 만든 소리라 저작권 걱정이 없어요.\n"
+                 "- 효과음(아주 중요): 레퍼런스에서 장면 종류마다 sound_check(source 'reference')로 소리 그림을 보고, 종류별 칸(popup·item·overlay·broll·emphasis·zoom·chapter)에 같은 소리(pop·whoosh·hit·ding·boom)를, 소리가 없는 자리는 'none'을 적으세요. 짐작으로 아무 데나 넣지 않기. 영상을 만든 뒤 sound_check(source 'mine')로 같은 자리에 들어갔는지 확인해요. 회원이 끄라고 할 때만 sfx.off true. 콘봇이 직접 만든 소리라 저작권 걱정이 없어요.\n"
                  "- 레퍼런스에 로고가 없으면 logo는 null로 두세요(회원 이름을 억지로 넣지 않기). 회원이 원하면 그때 넣기.\n"
                  "- 눈대중 금지: 레퍼런스에 나오는 요소(자료 카드·휴대폰·작은 창·탭·그래프)마다 look_at_reference(t)로 좌표 눈금 장면을 보고 [x,y,w,h]·그림 비율·테두리 두께·모서리·기울기를 재서 그 숫자를 그대로 저장하세요(popup.scale = w/1920, popup.aspect = 안쪽 그림 w/h, popup.border·radius는 px, 휴대폰은 phone_x·phone_y·phone_scale(=폭/1920)·phone_aspect(=높이/폭)·phone_tilt(도, 위가 왼쪽으로 기울면 -)). 자료 비율이 레퍼런스와 다르면 콘봇이 주인공 쪽으로 잘라 맞춰요.\n"
                  "- 휴대폰 목업에는 세로 영상(쇼츠)을 넣으세요. list_materials에 세로 자료가 없으면 회원에게 쇼츠 파일(또는 링크)을 달라고 하고, 그때까지 비교판에 '다름'으로 솔직히 표시하세요. 가로 자료를 넣으면 사람 쪽을 세로로 잘라요.\n"
+                 "- 모션그래픽(그래프) 장면은 measure_graphic(t, x)으로 선 굵기·빛번짐·배경 질감을 재서 style.mg에 넣으세요.\n"
                  "- 숫자로 못 재는 것(모션 그래픽 모양, 손글씨 강조 등)은 notes에 적어 두세요.\n"
                  "- 먼저 '전체 흐름' 사진을 모두(건너뛰지 말고) 보고 inventory를 만드세요: 시간 / 요소(자막·강조 자막·챕터 표시·자료 화면·작은 창·말하는 사람 작은 창·확대·컷·전환·글자 그래픽·효과음 자리) / 모양 / 위치 / 크기 / 움직임. 애매한 순간은 look_at_reference(start, end, every 0.1)로 확대해 보세요.\n"
                  "- inventory에서 콘봇이 아직 못 만드는 요소는 cannot_do에 적고 회원에게 솔직히 말하세요.\n"
@@ -750,6 +755,58 @@ class Server:
         return {"pages": [Path(p).name for p in pages], "folder": str(dst), "measured": checked,
                 "next": "회원에게 비교판을 보여 주고 줄마다 '좋아요/고쳐 주세요'를 물어보세요. '못 함'이 남아 있으면 숨기지 말고 그대로 알려요.",
                 "_images": pages}
+
+    def t_measure_graphic(self, a):
+        from PIL import Image
+        from . import motion
+        from . import style as SY
+        from . import video as V
+        d = SY.styles_dir() / SY.safe(a["name"])
+        rep = json.loads((d / "report.json").read_text(encoding="utf-8")) if (d / "report.json").exists() else {}
+        src = Path(rep.get("source") or d / "ref.mp4")
+        if not src.exists():
+            src = d / "ref.mp4"
+        if not src.exists():
+            raise Need("레퍼런스 영상이 없어요. analyze_edit_style을 먼저 불러 주세요.")
+        fr = Path(tempfile_dir()) / f"mg_{abs(hash((str(src), a['t']))) % 10**8}.png"
+        subprocess.run([V.ffmpeg(), "-v", "error", "-y", "-ss", f"{float(a['t']):.3f}", "-i", str(src), "-frames:v", "1",
+                        "-vf", "scale=1920:1080", str(fr)], check=True)
+        m = motion.measure(Image.open(fr), int(a["x"]) if a.get("x") is not None else None)
+        look = {"bg_mean": m["bg_mean"], "grain": m["grain"], "blotch": round(m["blotch"] * 1.15, 2),
+                "vignette": round(max(0.3, m["vignette"] - 0.07), 2)}
+        ls = sorted(m["lines"], key=lambda l: -sum(l["color"]))
+        whites = [l for l in m["lines"] if max(l["color"]) - min(l["color"]) < 30 and l["width"] >= 5]
+        yellows = [l for l in m["lines"] if l["color"][0] - l["color"][2] > 80]
+        if whites:
+            look.update(line_w=whites[0]["width"], white=whites[0]["color"])
+        if yellows:
+            y = yellows[0]
+            look.update(yellow=[y["color"][0], y["color"][1], min(y["color"][2], 60)], glow_yellow=round(min(2.0, y["glow"] * 12), 2),
+                        glow_r_yellow=max(8, y["glow_px"] // 2 - 3))
+        return {"measured": m, "look": look, "_images": [str(fr)],
+                "how": "look을 save_edit_style의 style.mg로 저장하세요(다른 값은 그대로 두기). 선이 하나도 안 잡히면 x를 선이 지나는 세로줄로 다시 주세요(look_at_reference t로 눈금을 보고)."}
+
+    def t_sound_check(self, a):
+        from . import style as SY
+        from . import video as V
+        evs = [(float(e.get("t") or 0), str(e.get("what") or "")) for e in (_jsonish(a.get("events")) or []) if isinstance(e, dict)]
+        if not evs:
+            raise Need("events가 비었어요. [{t: 초, what: '무슨 장면'}]으로 주세요.")
+        if a.get("source") == "mine":
+            src = self._out(a.get("folder") or "") / "최종.mp4"
+        else:
+            d = SY.styles_dir() / SY.safe(a.get("name") or "")
+            rep = json.loads((d / "report.json").read_text(encoding="utf-8")) if (d / "report.json").exists() else {}
+            src = Path(rep.get("source") or d / "ref.mp4")
+            if not src.exists():
+                src = d / "ref.mp4"
+        if not src.exists():
+            raise Need("소리를 볼 영상을 찾지 못했어요.")
+        out = Path(tempfile_dir()) / f"sound_{abs(hash((str(src), tuple(evs)))) % 10**8}.jpg"
+        SY.sound_picture(src, evs[:18], out, V.ffmpeg())
+        return {"_images": [str(out)], "how": "위=전체 소리, 아래=낮은 소리 확대, 하늘색 선=장면 시작. 짧은 한 음 덩어리=pop, 넓게 터진 뒤 길게 꼬리=boom, "
+                "점점 밝아지는 잡음=whoosh, 낮게 '쿵'=hit, 말소리 줄무늬만=없음('none'). style.sfx 칸: popup(작은 창·휴대폰), item(아이콘 목록 항목마다), "
+                "overlay(점 판 등 얹는 그래픽), broll(화면 가득 자료·모션그래픽), emphasis(강조 줄), zoom(순간 확대), chapter(챕터 화면)."}
 
     def t_motion_kinds(self, a):
         from . import motion
