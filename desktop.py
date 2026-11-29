@@ -111,6 +111,53 @@ class Api:
         R.save_settings(s)
         return True
 
+    # ---- 시리즈·편집 스타일·롤모델 관리 (화면에서 바로) ----
+    def series_save(self, item: dict, old_name: str = "") -> dict:
+        s = R.load_settings()
+        try:
+            cur = SR.upsert(s, item or {}, old_name or None, E.HOME)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        R.save_settings(s)
+        return {"ok": True, "series": cur}
+
+    def series_delete(self, name: str) -> dict:
+        s = R.load_settings()
+        try:
+            r = SR.remove(s, name, E.HOME)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        R.save_settings(s)
+        return {"ok": True, **r}
+
+    def style_list(self) -> dict:
+        from planner import style as SY
+        return {"mine": SY.list_styles(), "default": self._settings_or_empty().get("edit_style") or ""}
+
+    def style_rename(self, old: str, new: str) -> dict:
+        from planner import style as SY
+        try:
+            return {"ok": True, "name": SY.rename(old, new)}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def style_delete(self, name: str) -> dict:
+        from planner import style as SY
+        try:
+            return {"ok": True, "where": SY.remove(name)}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def role_remove(self, key: str) -> dict:
+        from planner import rolecheck
+        s = R.load_settings()
+        try:
+            r = rolecheck.remove_role(s, key, E.HOME)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        R.save_settings(s)
+        return {"ok": True, **r}
+
     # ---- 키워드·구독 리스트·포맷 ----
     def set_keywords(self, kws: list, auto: list) -> bool:
         s = R.load_settings()
