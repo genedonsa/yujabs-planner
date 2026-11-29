@@ -24,3 +24,19 @@ def test_clip_list_skips_finished_edits(tmp_path):
         (tmp_path / n).write_bytes(b"x")
     use, skipped = clip_list(tmp_path)
     assert [p.name for p in use] == ["b.mp4", "IMG_1548.MOV"] and len(skipped) == 2  # 대소문자 무시 이름 순
+
+
+def test_clip_list_mac_decomposed_names(tmp_path):
+    """맥 파일 이름(한글 자모 분리, NFD)이어도 '최종'을 알아본다."""
+    import unicodedata
+    (tmp_path / unicodedata.normalize("NFD", "유잡스_최종_v9.mp4")).write_bytes(b"x")
+    (tmp_path / "IMG_1.MOV").write_bytes(b"x")
+    use, skipped = clip_list(tmp_path)
+    assert [p.name for p in use] == ["IMG_1.MOV"] and len(skipped) == 1
+
+
+def test_flash_lines_merged_or_held():
+    its = [{"s": 0, "e": 1.5, "t": "그리고 막상 봤는데"}, {"s": 1.5, "e": 1.7, "t": "거예요"}, {"s": 1.7, "e": 4, "t": "그래서 이걸 올려야 되나 말아야 되나"}]
+    res = place(its, [(0, 10)])
+    assert len(res) == 2 and res[0][2].endswith("거예요")
+    assert all(b - a >= 0.5 for a, b, _ in res)
