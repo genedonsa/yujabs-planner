@@ -264,6 +264,26 @@ label{font-weight:800;font-size:14px;display:block}
 .empty-box{max-width:520px;margin:30px auto 0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}
 .empty-box img{width:130px}
 .prog .mw{width:140px;float:right;margin:-8px -6px 0 12px}
+.bgrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bgrow label{width:64px;font-weight:700;font-size:14px}
+.bgrow select{min-width:220px}
+.sb{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:18px}
+.sb li{display:flex;flex-direction:column;gap:8px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.sb li:last-child{border-bottom:0}
+.sb .cuth{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.sb .cuth b{font-variant-numeric:tabular-nums;font-size:13px;color:var(--muted);font-weight:700}
+.sb .cuth strong{font-size:16px}
+.sb .cuth q{color:var(--muted);font-size:14px;quotes:"“" "”"}
+.sb .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sb .opt{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:6px;border:2px solid var(--line);border-radius:10px;padding:6px;background:var(--panel)}
+.sb .opt:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.sb .opt img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;display:block;background:var(--soft)}
+.sb .opt .nm{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:14px;padding:0 4px}
+.sb .opt .ck{font-size:12px;font-weight:800;border-radius:999px;padding:1px 9px;visibility:hidden;background:var(--ink);color:var(--yellow)}
+.sb .opt .wy{font-size:13px;color:var(--muted);padding:0 4px 2px;line-height:1.5}
+.sb .opt.on{border-color:var(--yellow);background:var(--yellow-soft);box-shadow:0 0 0 2px var(--yellow)}
+.sb .opt.on .ck{visibility:visible}
+@media (max-width:640px){.sb .two{grid-template-columns:1fr}}
 .elist{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;max-height:420px;overflow:auto}
 .elist li{display:flex;gap:8px;align-items:center}
 .elist .tm{font-size:12px;color:var(--muted);width:56px;flex:none;font-variant-numeric:tabular-nums}
@@ -457,13 +477,18 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
     <div class="vstep"><span class="num">1</span><button class="btn primary" id="vPick">촬영 폴더 고르기</button><span id="vFolder" class="hint">아직 고르지 않았어요</span></div>
     <div class="vstep"><span class="num">2</span><label for="vStyle" style="font-weight:800">편집 스타일</label><select id="vStyle"></select><button class="lnk" id="vStyMg">이름 바꾸기·지우기</button></div>
     <p class="hint" style="margin:-4px 0 4px 34px">닮고 싶은 편집이 있으면 Claude 앱에 <b>"이 영상처럼 편집 스타일 만들어 줘" + 유튜브 링크</b>를 보내 주세요. 자막·로고 자리·색감·확대·끼워 넣기를 재서 시안을 보여 주고, 내 스타일로 저장해 여기서 고를 수 있어요.</p>
+    <div class="vstep" style="align-items:flex-start"><span class="num">3</span><div class="stack" style="gap:8px;flex:1">
+      <span style="font-weight:800">배경음악 <span class="hint" style="font-weight:400">(콘봇이 직접 연주해 만든 음악이라 저작권 걱정 없이 써도 돼요)</span></span>
+      <div class="bgrow"><label for="vIntro">인트로</label><select id="vIntro"></select><button class="btn sm" data-play="vIntro" aria-label="인트로 음악 들어보기">▶ 들어보기</button></div>
+      <div class="bgrow"><label for="vOutro">아웃트로</label><select id="vOutro"></select><button class="btn sm" data-play="vOutro" aria-label="아웃트로 음악 들어보기">▶ 들어보기</button></div>
+      <p class="hint" id="vBgHint" style="margin:0">인트로는 처음 8초, 아웃트로는 마지막 10초에 깔려요. 말이 나오면 음악이 저절로 작아져요.</p></div></div>
     <p class="err" id="vErr" hidden></p>
-    <div class="vstep"><span class="num">3</span><button class="btn go" id="vGo">편집 시작</button></div>
+    <div class="vstep"><span class="num">4</span><button class="btn go" id="vGo">편집 시작</button></div>
     <p class="claudebox">팁: Claude 앱에 콘봇을 연결했다면 Claude 앱에서 <b>"바탕화면 촬영 폴더 편집해 줘"</b>라고 말해도 돼요. 받아쓰기 오타 고치기·강조 문구·챕터 카드·유튜브 설명란까지 Claude가 해 줘요.</p>
     <div id="vRun" hidden><ol class="plist" id="vlist"></ol><div class="log" id="vlog"></div>
       <p class="hint" style="margin-top:8px">처음 한 번은 받아쓰기 모델(약 500MB)을 받느라 더 걸려요. 10분짜리 영상은 보통 5~15분 걸려요.</p></div>
     <div id="vDone" hidden class="stack" style="gap:10px"><h2 class="disp" style="font-size:22px">다 만들었어요</h2><p id="vSum"></p>
-      <div class="row"><button class="btn primary" id="vOpen">완성 폴더 열기</button><button class="btn" id="vEditBtn">자막·장면 고치기</button></div>
+      <div class="row"><button class="btn primary" id="vOpen">완성 폴더 열기</button><button class="btn" id="vEditBtn">자막·장면 고치기</button><button class="btn" id="vBoardBtn">스토리보드로 고르기</button></div>
       <p class="hint">'콘봇_완성' 폴더에 최종.mp4와 자막.srt가 있어요. 자막.srt는 유튜브에 올릴 때 자막 파일로 넣을 수 있어요.</p></div>
   </div>
 <div id="vEdit" hidden class="panel stack" style="margin:16px auto 0;max-width:580px">
@@ -472,6 +497,15 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   <ol class="elist" id="vLines"></ol>
   <p class="err" id="vEditErr" hidden></p>
   <div class="row" style="justify-content:flex-end"><button class="btn" id="vEditClose">닫기</button><button class="btn go" id="vRe">고친 대로 다시 만들기</button></div>
+</div>
+<div id="vBoard" hidden class="panel stack" style="margin:16px auto 0;max-width:980px">
+  <div><h2 class="disp" style="font-size:22px">스토리보드로 고르기</h2>
+    <p class="hint">자료가 들어가는 장면마다 두 가지로 미리 만들어 봤어요. 왼쪽은 레퍼런스를 잰 그대로, 오른쪽은 더 잘 보이게 다듬은 방식이에요. 장면마다 마음에 드는 쪽을 누르고 맨 아래 버튼을 누르면 고른 대로 다시 만들어요.</p></div>
+  <div id="vBoardRun" hidden><div class="log" id="vBoardLog"></div><p class="hint">장면 사진을 만드는 중이에요. 보통 1~2분 걸려요.</p></div>
+  <ol class="sb" id="vCuts"></ol>
+  <p class="err" id="vBoardErr" hidden></p>
+  <div class="row" style="justify-content:space-between;align-items:center"><span class="hint" id="vBoardSum"></span>
+    <span class="row"><button class="btn" id="vBoardAll">전부 더 개선된 방식으로</button><button class="btn" id="vBoardClose">닫기</button><button class="btn go" id="vBoardGo">고른 대로 영상 만들기</button></span></div>
 </div>
 
 </section>
@@ -590,7 +624,16 @@ document.addEventListener("click",e=>{if(e.target.closest("[data-start]")){fillS
 /* ---------- 영상 만들기 ---------- */
 let vFolder="", vRes=null;
 const VSTEPS=[["join","영상 이어 붙이기"],["stt","말 받아쓰기"],["cut","자를 곳 고르기"],["render","자막 넣고 최종본 만들기"]];
-async function openVideo(){const st=await api.video_styles();$("vStyle").innerHTML=st.map(x=>`<option>${esc(x)}</option>`).join("");}
+async function openVideo(){const st=await api.video_styles();$("vStyle").innerHTML=st.map(x=>`<option>${esc(x)}</option>`).join("");
+  try{const b=await api.bgm_list();const opts=sel=>`<option value="">음악 없음</option>`+b.list.map(x=>`<option value="${esc(x.name)}"${x.name===sel?" selected":""}>${esc(x.name)} · ${esc(x.use)}</option>`).join("");
+    $("vIntro").innerHTML=opts(b.intro);$("vOutro").innerHTML=opts(b.outro);}catch(e){}}
+let bgAudio=null,bgBtn=null;
+function bgStop(){if(bgAudio){bgAudio.pause();bgAudio=null;}if(bgBtn){bgBtn.textContent="▶ 들어보기";bgBtn=null;}}
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-play]");if(!b)return;
+  if(bgBtn===b){bgStop();return;}bgStop();const name=$(b.dataset.play).value;if(!name){toast("음악을 먼저 골라 주세요");return;}
+  b.textContent="만드는 중…";const r=await api.bgm_sample(name);if(!r.ok){b.textContent="▶ 들어보기";toast(r.error);return;}
+  bgAudio=new Audio(r.src);bgBtn=b;b.textContent="■ 멈추기";bgAudio.onended=bgStop;bgAudio.play().catch(()=>bgStop());});
+["vIntro","vOutro"].forEach(id=>$(id).addEventListener("change",()=>api.bgm_save($("vIntro").value,$("vOutro").value)));
 $("vPick").onclick=async()=>{const f=await api.pick_folder();if(!f)return;vFolder=f;$("vErr").hidden=true;
   let r=null;try{r=await api.folder_info(f);}catch(e){}
   if(!r||!r.ok){$("vFolder").textContent=f;return;}
@@ -620,6 +663,40 @@ $("vEditBtn").onclick=async()=>{const r=await api.video_edit_load(vRes.folder);i
 $("vEditClose").onclick=()=>{$("vEdit").hidden=true;};
 $("vRe").onclick=async()=>{$("vEditErr").hidden=true;const r=await api.video_rerender(vRes.folder,vItems);if(!r.ok){$("vEditErr").textContent=r.error;$("vEditErr").hidden=false;return;}
   $("vEdit").hidden=true;$("vDone").hidden=true;$("vRun").hidden=false;$("vGo").disabled=true;$("vPick").disabled=true;vpoll();};
+
+/* ---------- 스토리보드 ---------- */
+let vCuts=[];
+function drawBoard(){
+  $("vCuts").innerHTML=vCuts.map((c,i)=>`<li><div class="cuth"><b>${esc(c.time||"")}</b><strong>${esc(c.label||"")}</strong>${c.line?`<q>${esc(c.line)}</q>`:""}</div>
+    <div class="two" role="radiogroup" aria-label="${esc(c.label||"")} 방식">
+      ${[["ref","레퍼런스 방식","레퍼런스에서 잰 크기·자리 그대로"],["plus","더 개선된 방식",c.why||""]].map(([k,n,w])=>`<button class="opt${c.choice===k?" on":""}" role="radio" aria-checked="${c.choice===k}" data-cut="${i}" data-ch="${k}">
+        <img src="${c[k+"_img"]||""}" alt="${esc(n)} 미리보기"><span class="nm">${n}<span class="ck">고름</span></span><span class="wy">${esc(w)}</span></button>`).join("")}
+    </div></li>`).join("");
+  const n=vCuts.filter(c=>c.choice==="plus").length;
+  $("vBoardSum").textContent=vCuts.length?`장면 ${vCuts.length}개 중 ${n}개를 더 개선된 방식으로 골랐어요`:"";
+  $("vBoardGo").disabled=!vCuts.length;$("vBoardAll").hidden=!vCuts.length||n===vCuts.length;}
+async function choose(i,ch){const c=vCuts[i];if(!c||c.choice===ch)return;const r=await api.storyboard_choose(vRes.folder,c.key,ch);
+  if(!r.ok){toast(r.error);return;}c.choice=ch;drawBoard();}
+$("vCuts").addEventListener("click",e=>{const b=e.target.closest("[data-cut]");if(b)choose(+b.dataset.cut,b.dataset.ch);});
+$("vBoardAll").onclick=async()=>{for(let i=0;i<vCuts.length;i++){if(vCuts[i].choice!=="plus"){const r=await api.storyboard_choose(vRes.folder,vCuts[i].key,"plus");if(r.ok)vCuts[i].choice="plus";}}drawBoard();};
+async function bpoll(){const p=await api.video_progress();$("vBoardLog").textContent=(p.log||[]).join("\n");
+  if(p.running){setTimeout(bpoll,1000);return;}
+  $("vBoardRun").hidden=true;
+  if(p.error){$("vBoardErr").textContent=p.error;$("vBoardErr").hidden=false;return;}
+  const r=await api.storyboard_get(vRes.folder);if(!r.ok){$("vBoardErr").textContent=r.error;$("vBoardErr").hidden=false;return;}
+  vCuts=r.cuts;drawBoard();}
+$("vBoardBtn").onclick=async()=>{if(!vRes)return;$("vBoardErr").hidden=true;$("vBoard").hidden=false;
+  const r=await api.storyboard_get(vRes.folder);
+  if(r.ok&&r.cuts.length){vCuts=r.cuts;drawBoard();$("vBoard").scrollIntoView({behavior:"smooth"});return;}
+  vCuts=[];drawBoard();const m=await api.storyboard_make(vRes.folder);
+  if(!m.ok){$("vBoardErr").textContent=m.error;$("vBoardErr").hidden=false;return;}
+  $("vBoardRun").hidden=false;$("vBoard").scrollIntoView({behavior:"smooth"});bpoll();};
+$("vBoardClose").onclick=()=>{$("vBoard").hidden=true;};
+$("vBoardGo").onclick=async()=>{$("vBoardErr").hidden=true;const e=await api.video_edit_load(vRes.folder);
+  if(!e.ok){$("vBoardErr").textContent=e.error;$("vBoardErr").hidden=false;return;}
+  const r=await api.video_rerender(vRes.folder,e.items.map(x=>({...x,keep:true})));
+  if(!r.ok){$("vBoardErr").textContent=r.error;$("vBoardErr").hidden=false;return;}
+  $("vBoard").hidden=true;$("vDone").hidden=true;$("vRun").hidden=false;$("vGo").disabled=true;$("vPick").disabled=true;vpoll();};
 
 /* ---------- 시작 ---------- */
 async function boot(){
