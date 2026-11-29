@@ -195,15 +195,48 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
 .cact{padding:6px 0 4px}.cact .btn{width:100%;justify-content:center;display:flex}
 .wcard .wnote{padding:0 12px 6px}
 .toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;font-weight:700;z-index:30}
+/* 홈 */
+.home{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+.home h1{font-family:var(--display);font-weight:400;font-size:34px}
+.tasks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media (max-width:860px){.tasks{grid-template-columns:1fr}}
+.task{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:10px;text-align:left}
+.task.main{border:2px solid var(--ink);box-shadow:5px 5px 0 var(--yellow)}
+.task h2{font-family:var(--display);font-weight:400;font-size:24px}
+.task p{font-size:14px;color:var(--muted)}
+.task .st{font-size:13.5px;font-weight:700;color:var(--ink);background:var(--soft);border-radius:6px;padding:6px 10px}
+.task .btn{margin-top:auto;align-self:flex-start}
+.ready{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.ready li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:14.5px}
+.ready li:first-child{border-top:0}
+.ready .ck{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:800}
+.ready .on .ck{background:var(--ok);border-color:var(--ok);color:#fff}
+.ready small{color:var(--muted);display:block;font-size:12.5px}
+/* 단계(입력·기획) */
+.steps{display:flex;gap:6px;flex-wrap:wrap;list-style:none;margin:0;padding:0}
+.steps button{display:flex;gap:8px;align-items:center;border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 14px 5px 6px;cursor:pointer;font-weight:700;font-size:13.5px;color:var(--muted)}
+.steps .n{width:22px;height:22px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-size:12px}
+.steps button[aria-current=true]{border-color:var(--ink);color:var(--ink)}.steps button[aria-current=true] .n{background:var(--ink);color:var(--yellow)}
+.steps button.done .n{background:var(--ok);color:#fff}
+.sthead{display:flex;gap:10px;align-items:baseline}.sthead .num{font-family:var(--display);font-size:26px;line-height:1;background:var(--yellow);border:2px solid var(--ink);border-radius:6px;padding:2px 9px 4px}
+.sthead h3{font-family:var(--display);font-weight:400;font-size:22px}
+.foot{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px}
+.manual{border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:#fff}
+.manual>summary{cursor:pointer;font-weight:700}
+.waiting{display:flex;gap:10px;align-items:center;background:var(--yellow-soft);border:1px solid #EAD58A;border-radius:8px;padding:10px 14px;font-size:14px}
+.waiting .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink);border-top-color:transparent;animation:spin 1s linear infinite;flex:none}
+@media (prefers-reduced-motion:reduce){.waiting .spin{animation:none}}
+#cpText{min-height:180px;font-size:13px;background:var(--soft)}
 </style>
 </head>
 <body>
 <header class="top">
   <img src="logo_dark.svg" alt="콘봇 CornBot">
-  <button class="nav" data-nav="refs" hidden>레퍼런스</button>
-  <button class="nav" data-nav="role" hidden>롤모델 점검</button>
+  <button class="nav" data-nav="home" hidden>홈</button>
+  <button class="nav" data-nav="refs" hidden>영상 고르기</button>
   <button class="nav" data-nav="plans" hidden>내 기획안</button>
-  <button class="nav" data-nav="video" hidden>영상 만들기</button>
+  <button class="nav" data-nav="video" hidden>영상 편집</button>
+  <button class="nav" data-nav="role" hidden>나의 미래 채널</button>
   <button class="nav" data-nav="settings" hidden>설정</button>
   <span class="sp"></span>
   <span class="badge" id="monthBadge" hidden></span><span class="badge" id="ver"></span>
@@ -221,33 +254,64 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   </div></div>
 </section>
 
-<!-- 입력 (처음 / 설정에서 고치기) -->
+<!-- 홈 -->
+<section id="s-home" class="screen" hidden>
+  <div class="home">
+    <div class="row" style="flex-wrap:nowrap;gap:14px"><img src="cony_guide.webp" alt="" style="width:72px;flex:none"><div><h1>오늘은 무엇을 할까요?</h1><p class="hint">하고 싶은 일 하나를 고르세요. 순서대로 안내해 드려요.</p></div></div>
+    <div class="tasks">
+      <div class="task main" id="tPlan"><h2>이번 주 영상 기획하기</h2><p>잘된 영상을 하나 고르고 내 이야기를 적으면, Claude가 기획안과 대본을 써 줘요.</p><span class="st" id="tPlanSt">확인 중…</span><button class="btn go" data-nav="refs">영상 고르기</button></div>
+      <div class="task" id="tVideo"><h2>촬영본 편집하기</h2><p>촬영한 영상이 든 폴더를 고르면 말 없는 구간을 자르고 자막을 넣어요.</p><span class="st" id="tVideoSt">폴더만 고르면 돼요</span><button class="btn primary" data-nav="video">편집하러 가기</button></div>
+      <div class="task" id="tRole"><h2>나의 미래 채널</h2><p>롤모델이 간 길을 내 좋아하는 일·잘하는 일에 대입해서, 이 분야로 사업이 되는지 봐요.</p><span class="st" id="tRoleSt">확인 중…</span><button class="btn primary" data-nav="role">미래 채널 보기</button></div>
+    </div>
+    <div class="panel stack" style="gap:6px"><div class="row" style="justify-content:space-between"><b>준비 상태</b><span class="hint" id="readyN"></span></div>
+      <p class="hint">채울수록 기획안이 내 이야기에 가까워져요. 비어 있는 것만 채우면 돼요.</p>
+      <ul class="ready" id="ready"></ul></div>
+  </div>
+</section>
+
+<!-- 입력 (처음 / 설정에서 고치기): 4단계 -->
 <section id="s-setup" class="screen" hidden>
   <div class="setup panel stack">
-    <div><div class="row" style="flex-wrap:nowrap;gap:14px"><img src="cony_info.png" alt="" style="width:64px;flex:none"><h1 class="disp" style="font-size:30px">나와 롤모델을 알려 주세요</h1></div>
-      <p class="hint">좋아하는 일·잘하는 일과 롤모델로는 이 분야로 사업이 되는지 보고(롤모델 점검), 내 경험은 기획안에 녹이고, 내 시리즈의 예시 영상으로 레퍼런스를 찾아요. 모두 나중에 설정에서 바꿀 수 있어요.</p></div>
-    <div class="stack" style="gap:6px"><label for="myCh">내 채널 <span class="hint">아직 없으면 비워 두고 '저장만 하기'를 눌러도 돼요. 롤모델 점검은 채널 없이도 돼요</span></label><input type="text" id="myCh" placeholder="https://www.youtube.com/@내채널"></div>
-    <div class="stack" style="gap:6px"><label for="likes">좋아하는 일 <span class="hint">오래 해도 안 지치는 일. 매일 해도 괜찮은 것</span></label>
-      <textarea id="likes" rows="2" placeholder="예) 사람들 이야기 듣기, 새 도구 써 보고 정리하기"></textarea></div>
-    <div class="stack" style="gap:6px"><label for="strengths">잘하는 일 <span class="hint">남보다 잘하거나 성과·경력이 있는 일. 숫자가 있으면 좋아요</span></label>
-      <textarea id="strengths" rows="2" placeholder="예) 10년 차 회계 실무, 엑셀 자동화로 팀 업무 절반 줄임"></textarea></div>
-    <div class="stack" style="gap:6px"><label for="hours">일주일에 유튜브에 쓸 수 있는 시간</label>
-      <input type="text" id="hours" placeholder="예) 주 10시간 (평일 저녁 1시간 + 주말 5시간)"></div>
-    <div class="stack" style="gap:8px"><label>롤모델 채널 <span class="hint">닮고 싶은 큰 채널(구독자 30만 이상 권장) 1~3개. 이 사람이 간 길(수익 구조·시청자·하루 일과)을 나에게 대입해 '이 분야로 사업이 되나'를 봐요</span></label>
-      <div id="models" class="stack" style="gap:8px"></div>
-      <div><button class="btn" id="addModel">＋ 채널 추가</button></div></div>
-    <div class="stack" style="gap:6px"><label for="intro">내 경험·소개 <span class="hint">해 온 일, 숫자로 말할 수 있는 성과, 팔고 있거나 팔고 싶은 것. 길어도 돼요</span></label>
-      <textarea id="intro" rows="4"></textarea></div>
-    <div class="stack" style="gap:6px"><label for="aud">내 시청자와 상품 <span class="hint">한 줄로</span></label>
-      <input type="text" id="aud" placeholder="예) 유튜브로 지식 상품을 팔고 싶은 30~50대 직장인 / 유튜브 강의"></div>
-    <div class="stack" style="gap:8px"><label>나에 대한 정보가 더 있는 링크 <span class="hint">블로그, 인스타그램, 강의 상세페이지, 인터뷰 기사 등. 넣은 만큼 읽어서 내 경험으로 익혀요</span></label>
-      <div id="links" class="stack" style="gap:8px"></div>
-      <div><button class="btn" id="addLink">＋ 링크 추가</button></div></div>
-    <div class="stack" style="gap:8px"><label>내 시리즈 <span class="hint">내가 꾸준히 만들 콘텐츠 묶음이에요. <b>레퍼런스는 여기 넣은 예시 영상과 비슷한 영상으로 찾아요.</b> 찾는 기준은 모든 시리즈가 같고(<span class="ruleTxt">그 채널 평소의 3배 이상</span>), 영상이 올라온 기간만 골라요. 하나만 있어도 돼요</span></label>
+    <div class="row" style="flex-wrap:nowrap;gap:14px"><img src="cony_info.png" alt="" style="width:56px;flex:none"><div><h1 class="disp" style="font-size:28px">나와 롤모델을 알려 주세요</h1>
+      <p class="hint">4단계예요. 언제든 설정에서 바꿀 수 있어요.</p></div></div>
+    <ol class="steps" id="stepNav">
+      <li><button data-step-go="1"><span class="n">1</span>내 채널·롤모델</button></li>
+      <li><button data-step-go="2"><span class="n">2</span>좋아하는 일·잘하는 일</button></li>
+      <li><button data-step-go="3"><span class="n">3</span>내 시리즈</button></li>
+      <li><button data-step-go="4"><span class="n">4</span>더 알려 주기 (선택)</button></li>
+    </ol>
+    <div class="stack" data-step="1">
+      <div class="stack" style="gap:6px"><label for="myCh">내 채널 주소 <span class="hint">유튜브에서 내 채널을 열고 주소창을 복사해 붙여 넣어요. 아직 채널이 없으면 비워 두세요</span></label><input type="text" id="myCh" placeholder="https://www.youtube.com/@내채널"></div>
+      <div class="stack" style="gap:8px"><label>롤모델 채널 <span class="hint">닮고 싶은 큰 채널 1~3개 (구독자 30만 이상 권장)</span></label>
+        <div id="models" class="stack" style="gap:8px"></div>
+        <div><button class="btn" id="addModel">＋ 롤모델 더 넣기</button></div></div>
+    </div>
+    <div class="stack" data-step="2" hidden>
+      <div class="stack" style="gap:6px"><label for="likes">좋아하는 일 <span class="hint">오래 해도 안 지치는 일</span></label>
+        <textarea id="likes" rows="2" placeholder="예) 사람들 이야기 듣기, 새 도구 써 보고 정리하기"></textarea></div>
+      <div class="stack" style="gap:6px"><label for="strengths">잘하는 일 <span class="hint">경력이나 성과가 있는 일. 숫자가 있으면 좋아요</span></label>
+        <textarea id="strengths" rows="2" placeholder="예) 10년 차 회계 실무, 엑셀 자동화로 팀 업무 절반 줄임"></textarea></div>
+      <div class="stack" style="gap:6px"><label for="hours">일주일에 유튜브에 쓸 수 있는 시간</label>
+        <input type="text" id="hours" placeholder="예) 주 10시간 (평일 저녁 1시간 + 주말 5시간)"></div>
+    </div>
+    <div class="stack" data-step="3" hidden>
+      <p class="hint">내 시리즈는 꾸준히 만들 영상 묶음이에요. 시리즈마다 <b>소재로 쓰고 싶은 원본 영상</b>을 넣으면, 콘봇이 비슷하면서 크게 잘된 영상(<span class="ruleTxt">그 채널 평소의 3배 이상</span>)을 찾아 줘요. 하나만 있어도 되고, 지금 건너뛰어도 돼요.</p>
       <div id="serList" class="stack" style="gap:10px"></div>
-      <div><button class="btn" id="addSer">＋ 시리즈 추가</button></div></div>
+      <div><button class="btn" id="addSer">＋ 시리즈 추가</button></div>
+    </div>
+    <div class="stack" data-step="4" hidden>
+      <p class="hint">여기는 비워 둬도 돼요. 채울수록 대본에 내 경험이 자연스럽게 들어가요.</p>
+      <div class="stack" style="gap:6px"><label for="intro">내 경험·소개 <span class="hint">해 온 일, 숫자로 말할 수 있는 성과, 팔고 있거나 팔고 싶은 것</span></label>
+        <textarea id="intro" rows="4"></textarea></div>
+      <div class="stack" style="gap:6px"><label for="aud">내 시청자와 상품 <span class="hint">한 줄로</span></label>
+        <input type="text" id="aud" placeholder="예) 유튜브로 지식 상품을 팔고 싶은 30~50대 직장인 / 유튜브 강의"></div>
+      <div class="stack" style="gap:8px"><label>나에 대한 링크 <span class="hint">블로그, 인스타그램, 강의 페이지, 인터뷰 기사 등</span></label>
+        <div id="links" class="stack" style="gap:8px"></div>
+        <div><button class="btn" id="addLink">＋ 링크 추가</button></div></div>
+    </div>
     <p class="err" id="setupErr" hidden></p>
-    <div class="row" style="justify-content:flex-end"><button class="btn" id="saveOnly">저장만 하기</button><button class="btn go" id="runBtn">분석 시작</button></div>
+    <div class="foot"><div class="row"><button class="btn" id="stepPrev">이전</button><button class="btn" id="saveOnly">저장하고 홈으로</button></div>
+      <div class="row"><button class="btn primary" id="stepNext">다음</button><button class="btn go" id="runBtn" hidden>저장하고 분석 시작</button></div></div>
   </div>
 </section>
 
@@ -266,22 +330,21 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
 
 <!-- 롤모델 점검 -->
 <section id="s-role" class="screen stack" hidden>
-  <div class="lhead"><div><p class="hint">롤모델이 간 길을 내 좋아하는 일·잘하는 일에 대입해, 이 분야로 사업이 되는지 봐요</p><h1>롤모델 점검</h1></div>
+  <div class="lhead"><div><p class="hint">세 단계예요: 내 재료 확인 → 롤모델 점검 → Claude로 미래 채널 그리기</p><h1>나의 미래 채널</h1></div>
     <button class="btn sm" id="roleEdit">내 정보·롤모델 고치기</button></div>
   <div class="panel stack" id="meBox" style="gap:8px"></div>
   <div class="panel stack" id="rcBox" style="gap:10px">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><b>롤모델이 간 길</b> <span class="hint">운영 기간, 지금 업로드 속도, 평소 조회수, 무엇으로 돈을 버는지(최근 영상 설명란), 시청자 반응</span></div><button class="btn sm" id="rcBtn" style="flex:none">점검하기</button></div>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><div class="sthead"><span class="num">2</span><h3>롤모델이 간 길 보기</h3></div><span class="hint">운영 기간, 지금 업로드 속도, 평소 조회수, 무엇으로 돈을 버는지(최근 영상 설명란), 시청자 반응</span></div><button class="btn sm" id="rcBtn" style="flex:none">점검하기</button></div>
     <div id="rcBody"></div></div>
   <div class="panel stack" id="fuBox" style="gap:12px">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><b>나의 미래 채널</b> <span class="hint">롤모델의 길을 내 좋아하는 일·잘하는 일·경험에 대입해서 Claude가 그려요. 결정은 내가 해요</span></div><button class="btn sm go" id="fuBtn" style="flex:none">Claude로 그리기</button></div>
-    <p class="hint" style="margin:0">콘봇을 업데이트한 뒤에는 Claude 앱을 완전히 껐다 켠 다음 눌러 주세요(맥 ⌘Q). 그래야 Claude가 새 기능을 써요.</p>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><div class="sthead"><span class="num">3</span><h3>Claude로 미래 채널 그리기</h3></div><span class="hint">롤모델의 길을 내 좋아하는 일·잘하는 일·경험에 대입해서 Claude가 그려요. 결정은 내가 해요</span></div><button class="btn sm go" id="fuBtn" style="flex:none">Claude로 그리기</button></div>
     <div id="fuBody"></div></div>
 </section>
 
 <!-- 레퍼런스 -->
 <section id="s-refs" class="screen stack" hidden>
-  <div class="lhead"><div><p class="hint" id="refCrit"></p><h1>레퍼런스 영상 <em id="refN">0편</em></h1></div>
-    <div class="row"><p class="hint">마음에 드는 영상의 <b>기획하기</b>를 누르세요</p><button class="btn sm" id="rerun2">다시 찾기</button></div></div>
+  <div class="lhead"><div><p class="hint" id="refCrit"></p><h1>영상 고르기 <em id="refN">0편</em></h1></div>
+    <div class="row"><p class="hint">따라 만들고 싶은 영상의 <b>이 영상으로 기획하기</b>를 누르세요</p><button class="btn sm" id="rerun2">다시 찾기</button></div></div>
   <div class="filters" id="refFilters"><div class="fgroup" id="ftabs"></div></div>
   <div id="fmts"></div>
 </section>
@@ -298,14 +361,14 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
 <section id="s-video" class="screen" hidden>
   <div class="prog panel stack">
     <img class="mw" src="cony_work.webp" alt="">
-    <div><h1 class="disp" style="font-size:28px">영상 만들기</h1>
+    <div><h1 class="disp" style="font-size:28px">촬영본 편집하기</h1>
       <p class="hint">촬영한 원본 영상(롱폼)을 한 폴더에 넣고 고르세요. 여러 개면 파일 이름 순서대로 이어 붙여요.</p></div>
     <ul class="hint" style="margin:0;padding-left:18px;line-height:1.7"><li>말 없는 구간과 '어·음' 같은 추임새를 잘라요</li><li>찍다가 "다시"라고 말하면 틀린 부분을 지우고 다시 말한 부분만 남겨요</li><li>자막(한 줄 20자, 숫자는 노란색)을 넣고 목소리 크기를 맞춰요</li></ul>
     <p class="claudebox">Claude 앱에 콘봇을 연결했다면 Claude 앱에서 <b>"바탕화면 촬영 폴더 편집해 줘"</b>라고 말해도 돼요. 받아쓰기 오타 고치기·강조 문구·챕터 카드·유튜브 설명란까지 Claude가 해 줘요.</p>
     <div class="row"><button class="btn" id="vPick">폴더 고르기</button><span id="vFolder" class="hint">아직 고르지 않았어요</span></div>
     <div class="row"><label for="vStyle" style="font-weight:800">편집 스타일</label><select id="vStyle"></select></div>
     <p class="err" id="vErr" hidden></p>
-    <div class="row" style="justify-content:flex-end"><button class="btn go" id="vGo">영상 만들기</button></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn go" id="vGo">편집 시작</button></div>
     <div id="vRun" hidden><ol class="plist" id="vlist"></ol><div class="log" id="vlog"></div>
       <p class="hint" style="margin-top:8px">처음 한 번은 받아쓰기 모델(약 500MB)을 받느라 더 걸려요. 10분짜리 영상은 보통 5~15분 걸려요.</p></div>
     <div id="vDone" hidden class="stack" style="gap:10px"><h2 class="disp" style="font-size:22px">다 만들었어요</h2><p id="vSum"></p>
@@ -357,19 +420,40 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   <button class="btn go" id="resetGo">초기화하기</button>
   <button class="btn" id="resetNo" style="border:0;background:none;color:var(--muted)">그만두기</button>
 </div></div>
-<div class="toast" id="toast" hidden></div>
+<div class="modal" id="cpBox" hidden><div class="panel">
+  <h2 class="disp" style="font-size:22px">자동 복사가 안 됐어요</h2>
+  <p class="hint" id="cpWhy">아래 글을 직접 복사해 주세요. 글 상자를 한 번 누르면 전체가 선택돼요. 그다음 ⌘C(윈도우는 Ctrl+C)를 누르세요.</p>
+  <textarea id="cpText" readonly aria-label="복사할 글"></textarea>
+  <p class="hint" id="cpMsg"></p>
+  <div class="row" style="justify-content:flex-end"><button class="btn" id="cpClose">닫기</button><button class="btn primary" id="cpRetry">다시 복사하기</button></div>
+</div></div>
+<div class="toast" id="toast" role="status" hidden></div>
 
 <script>
 let api=null, state=null, R=null, curF="전체", plans=[], curPlan=null;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=n=>n==null?"-":n>=1e8?(n/1e8).toFixed(1).replace(/\.0$/,"")+"억":n>=1e4?(n/1e4).toFixed(1).replace(/\.0$/,"")+"만":n>=1e3?(n/1e3).toFixed(1).replace(/\.0$/,"")+"천":String(n);
-function toast(t){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").hidden=true,2600);}
+function toast(t,ms){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").hidden=true,ms||Math.max(2600,t.length*90));}
+/* 실제 결과 확인: 앱이 '됐다'고 확인한 것만 됐다고 말한다 */
+let cpSrc="";
+function cpFallback(text,why){cpSrc=text;$("cpText").value=text;$("cpMsg").textContent="";$("cpWhy").textContent=why||"아래 글을 직접 복사해 주세요. 글 상자를 한 번 누르면 전체가 선택돼요. 그다음 ⌘C(윈도우는 Ctrl+C)를 누르세요.";$("cpBox").hidden=false;setTimeout(()=>{$("cpText").focus();$("cpText").select();},50);}
+$("cpText").onclick=()=>$("cpText").select();
+$("cpClose").onclick=()=>{$("cpBox").hidden=true;};
+$("cpRetry").onclick=async()=>{let ok=false;try{ok=await api.copy_text(cpSrc);}catch(e){}
+  if(!ok){$("cpText").select();try{document.execCommand("copy");}catch(e){}try{ok=await api.clipboard_has(cpSrc);}catch(e){}}
+  if(ok){$("cpBox").hidden=true;toast("복사했어요. 붙여 넣을 곳에서 ⌘V(윈도우는 Ctrl+V)를 누르세요");}
+  else $("cpMsg").textContent="이번에도 복사되지 않았어요. 글 상자를 누르고 ⌘C(윈도우는 Ctrl+C)를 직접 눌러 주세요.";};
+async function copyText(text,okMsg){let ok=false;try{ok=await api.copy_text(text);}catch(e){}
+  if(ok){toast(okMsg||"복사했어요");return true;}cpFallback(text);return false;}
+async function openU(url){let ok=false;try{ok=await api.open_url(url);}catch(e){}if(!ok)cpFallback(url,"브라우저를 열지 못했어요. 아래 주소를 복사해서 인터넷 창 주소칸에 붙여 넣어 주세요.");return ok;}
+async function openF(path){let ok=false;try{ok=await api.open_folder(path);}catch(e){}if(!ok)toast("폴더를 열지 못했어요. Finder(윈도우는 파일 탐색기)에서 직접 열어 주세요: "+path,6000);return ok;}
+async function openClaude(){let ok=false;try{ok=await api.open_claude_app();}catch(e){}if(!ok)toast("Claude 앱을 열지 못했어요. Claude 앱을 직접 열어 주세요 (없으면 claude.ai/download에서 설치)",6000);return ok;}
 function show(id){document.querySelectorAll(".screen").forEach(s=>s.hidden=s.id!=="s-"+id);
   document.querySelectorAll(".nav").forEach(n=>n.setAttribute("aria-current",(n.dataset.nav==="plans"?"plan":n.dataset.nav)===id));window.scrollTo(0,0);}
 function navOn(on){document.querySelectorAll(".nav").forEach(n=>n.hidden=!on);$("monthBadge").hidden=!on;}
 document.addEventListener("click",e=>{if(e.target.closest("[data-start]")){fillSetup();show("setup");return;}const b=e.target.closest("[data-nav]");if(!b)return;const t=b.dataset.nav;
-  if(t==="refs")loadWeekly().then(renderRefs); if(t==="role")renderRole(); if(t==="plans")openPlans(); if(t==="settings")renderSettings(); if(t==="video")openVideo(); show(t==="plans"?"plan":t);});
+  if(t==="home")renderHome(); if(t==="refs")loadWeekly().then(renderRefs); if(t==="role")renderRole(); if(t==="plans")openPlans(); if(t==="settings")renderSettings(); if(t==="video")openVideo(); show(t==="plans"?"plan":t);});
 
 
 /* ---------- 영상 만들기 ---------- */
@@ -388,7 +472,7 @@ async function vpoll(){const p=await api.video_progress();const idx=VSTEPS.findI
   if(p.error){$("vRun").hidden=true;$("vErr").textContent=p.error;$("vErr").hidden=false;return;}
   if(p.result){vRes=p.result;$("vRun").hidden=true;$("vDone").hidden=false;
     const mmss=x=>(x>=60?Math.floor(x/60)+"분 ":"")+Math.round(x%60)+"초";$("vSum").textContent=`${mmss(p.result.before)} → ${mmss(p.result.after)}로 줄였어요. 자막 ${p.result.lines}줄.`;}}
-$("vOpen").onclick=()=>vRes&&api.open_folder(vRes.folder);
+$("vOpen").onclick=()=>vRes&&openF(vRes.folder);
 let vItems=[];
 const mm=x=>Math.floor(x/60)+":"+String(Math.floor(x%60)).padStart(2,"0");
 function drawLines(){$("vLines").innerHTML=vItems.map((it,i)=>{const open=it._deco||it.emph||it.chapter;return `<li class="${it.keep===false?"off":""}"><span class="tm">${mm(it.s)}</span><input type="text" data-i="${i}" value="${esc(it.t)}" aria-label="${i+1}번째 자막"><button class="btn sm" data-deco="${i}" aria-expanded="${!!open}">꾸미기</button><button class="btn sm" data-drop="${i}">${it.keep===false?"되살리기":"빼기"}</button>
@@ -409,8 +493,9 @@ async function boot(){
   if(!state.code_ok){ show("lock"); if(state.access_error){$("codeErr").textContent=state.access_error;$("codeErr").hidden=false;}
     else if(state.had_password){$("codeErr").textContent=state.legacy_password?"이번 달 암호가 바뀌었어요. 학원월드에서 받은 회원 코드를 넣어 주세요.":"회원 코드를 다시 확인해 주세요. 계속 안 되면 학원월드에 문의해 주세요.";$("codeErr").hidden=false;} return;}
   navOn(true); await loadWeekly();
-  if(!state.settings.my_channel){if((state.settings.role_models||[]).length){renderRole();show("role");}else{fillSetup();show("setup");}return;}
-  if(R){renderRefs();show("refs");} else {fillSetup();show("setup");toast("내 채널과 롤모델을 확인하고 분석을 시작해 주세요");}
+  const s0=state.settings||{};
+  if(!s0.my_channel&&!(s0.role_models||[]).length){fillSetup();show("setup");return;}
+  renderHome();show("home");
 }
 document.addEventListener("input",e=>{if(e.target.closest&&e.target.closest("#s-setup"))$("setupErr").hidden=true;});
 $("code").onkeydown=e=>{if(e.key==="Enter")$("codeBtn").click();};
@@ -428,13 +513,44 @@ function tagEditor(el,list,ph,onchange){
   el.querySelectorAll(".tg button").forEach(b=>b.onclick=()=>{list.splice(+b.dataset.i,1);tagEditor(el,list,ph,onchange);onchange&&onchange();});
   const inp=el.querySelector(".tgin");inp.onkeydown=e=>{if(e.key==="Enter"&&inp.value.trim()){e.preventDefault();const v=inp.value.trim().normalize("NFC");if(list.some(x=>x.normalize("NFC")===v)){inp.value="";return;}list.push(v);tagEditor(el,list,ph,onchange);onchange&&onchange();el.querySelector(".tgin").focus();}};
 }
-function fillSetup(){const s=state.settings||{};
+/* ---------- 홈 ---------- */
+async function renderHome(){const s=state.settings||{};let ps=[],fu=[],lk={};
+  try{ps=await api.list_plans()||[];}catch(e){} try{fu=await api.future_list()||[];}catch(e){} try{lk=await api.claude_link_status()||{};}catch(e){}
+  const wk=(W&&W.items)||[],done=ps.filter(x=>x.plan).length;
+  $("tPlanSt").textContent=`이번 주 급상승 ${wk.length}편${R?` · 내 분야 ${R.refs.length}편`:""} · 만든 기획안 ${done}개`;
+  const nm=(s.role_models||[]).filter(Boolean).length;
+  $("tRoleSt").textContent=!nm?"롤모델을 먼저 넣어 주세요":fu.length?`그린 미래 채널 ${fu.length}개`:`롤모델 ${nm}개 · 아직 그리기 전`;
+  const items=[
+    ["내 채널",!!s.my_channel,"분석(내 분야 영상 찾기)에 필요해요. 없어도 급상승 영상으로 기획할 수 있어요",1],
+    ["롤모델 채널",nm>0,"미래 채널을 그릴 때 써요",1],
+    ["좋아하는 일·잘하는 일",!!(s.likes&&s.strengths),"기획안과 미래 채널이 내 이야기에 가까워져요",2],
+    ["내 시리즈",(state.series||[]).length>0,"내 분야에서 잘된 영상을 찾는 기준이에요",3],
+    ["내 분야 분석",!!R,R?`${R.date} 분석`:"내 채널과 시리즈를 넣고 분석을 시작하면 돼요",R?0:-1],
+    ["Claude 앱 연결",!!(lk.linked),lk.linked?"Claude가 기획안을 써서 콘봇에 저장해요":"연결하면 버튼 한 번으로 Claude가 기획안을 써요",-2]];
+  $("readyN").textContent=`${items.filter(x=>x[1]).length}/${items.length} 준비됨`;
+  $("ready").innerHTML=items.map(([t,on,h,go])=>`<li class="${on?"on":""}"><span class="ck">${on?"✓":""}</span><div>${esc(t)}<small>${esc(h)}</small></div>${on?"":go>0?`<button class="btn sm" data-goto-step="${go}">채우기</button>`:go===-1?`<button class="btn sm" data-goto-step="${s.my_channel?4:1}">분석하러 가기</button>`:go===-2?`<button class="btn sm" data-nav="settings">연결하러 가기</button>`:""}</li>`).join("");
+  document.querySelectorAll("#ready [data-goto-step]").forEach(b=>b.onclick=()=>{fillSetup(+b.dataset.gotoStep);show("setup");});}
+
+/* ---------- 입력 4단계 ---------- */
+let curStep=1;
+function goStep(n){readSer();curStep=Math.max(1,Math.min(4,n));
+  document.querySelectorAll("#s-setup [data-step]").forEach(d=>d.hidden=+d.dataset.step!==curStep);
+  document.querySelectorAll("#stepNav [data-step-go]").forEach(b=>{b.setAttribute("aria-current",+b.dataset.stepGo===curStep);});
+  $("stepPrev").hidden=curStep===1;$("stepNext").hidden=curStep===4;$("runBtn").hidden=curStep!==4;}
+document.querySelectorAll("#stepNav [data-step-go]").forEach(b=>b.onclick=()=>goStep(+b.dataset.stepGo));
+$("stepPrev").onclick=()=>goStep(curStep-1);
+$("stepNext").onclick=()=>{const e=checkStep(curStep);if(e){setupErr(e,curStep);return;}$("setupErr").hidden=true;goStep(curStep+1);};
+function checkStep(n){if(n!==1)return "";const my=$("myCh").value.trim();
+  if(my&&!/youtube\.com|youtu\.be/.test(my))return "내 채널 칸에는 유튜브 채널 주소를 넣어 주세요.";
+  if(!vals($("models")).length)return "롤모델 채널을 하나 이상 넣어 주세요.";return "";}
+function fillSetup(step){const s=state.settings||{};
   $("myCh").value=s.my_channel||""; $("intro").value=s.intro||""; $("aud").value=s.audience||"";
   $("likes").value=s.likes||""; $("strengths").value=s.strengths||""; $("hours").value=s.hours||"";
   $("models").innerHTML=""; (s.role_models&&s.role_models.length?s.role_models:["",""]).forEach(v=>rowInput($("models"),v,"https://www.youtube.com/@롤모델채널"));
   $("links").innerHTML=""; (s.links&&s.links.length?s.links:[""]).forEach(v=>rowInput($("links"),v,"https://"));
   sers=(state.series||[]).map(x=>({...x,_daysTouched:true}));if(!sers.length)sers=[{name:"",desc:"",days:30,examples:[],channels:[],keywords:[]}];renderSer();
-  api.get_rule().then(r=>{if(r&&r.rule&&r.rule!==state.rule){state.rule=r.rule;renderSer();}}).catch(()=>{});}
+  api.get_rule().then(r=>{if(r&&r.rule&&r.rule!==state.rule){state.rule=r.rule;renderSer();}}).catch(()=>{});
+  $("setupErr").hidden=true;goStep(step||1);}
 let sers=[];
 function readSer(){document.querySelectorAll("#serList .sercard").forEach((c,i)=>{const x=sers[i];if(!x)return;
   x.name=c.querySelector("[data-k=name]").value.trim();x.desc=c.querySelector("[data-k=desc]").value.trim();
@@ -465,22 +581,22 @@ $("addModel").onclick=()=>rowInput($("models"),"","https://www.youtube.com/@롤�
 $("addLink").onclick=()=>rowInput($("links"),"","https://");
 $("editSetup").onclick=()=>{fillSetup();show("setup");};
 const vals=box=>[...box.querySelectorAll("input")].map(i=>i.value.trim()).filter(Boolean);
-function setupErr(t){$("setupErr").textContent=t;$("setupErr").hidden=false;return false;}
+function setupErr(t,step){if(step&&step!==curStep)goStep(step);$("setupErr").textContent=t;$("setupErr").hidden=false;return false;}
 async function saveSetup(needChannel){
   const my=$("myCh").value.trim(), models=vals($("models"));
-  if(needChannel&&!/youtube\.com|youtu\.be/.test(my))return setupErr("분석하려면 내 채널 주소가 필요해요. (유튜브에서 내 채널을 열고 주소창을 복사) 채널이 아직 없으면 '저장만 하기'를 눌러 롤모델 점검부터 해 보세요.");
-  if(my&&!/youtube\.com|youtu\.be/.test(my))return setupErr("내 채널 칸에는 유튜브 채널 주소를 넣어 주세요.");
-  if(!models.length)return setupErr("롤모델 채널을 하나 이상 넣어 주세요.");
+  if(needChannel&&!/youtube\.com|youtu\.be/.test(my))return setupErr("분석하려면 내 채널 주소가 필요해요. (유튜브에서 내 채널을 열고 주소창을 복사) 채널이 아직 없으면 '저장하고 홈으로'를 눌러 급상승 영상으로 기획하거나 미래 채널부터 그려 보세요.",1);
+  if(my&&!/youtube\.com|youtu\.be/.test(my))return setupErr("내 채널 칸에는 유튜브 채널 주소를 넣어 주세요.",1);
+  if(!models.length)return setupErr("롤모델 채널을 하나 이상 넣어 주세요.",1);
   readSer();const names=sers.map(x=>x.name).filter(Boolean);
-  if(new Set(names).size!==names.length)return setupErr("시리즈 이름이 겹쳐요. 이름을 다르게 해 주세요.");
-  if(names.some(n=>["급상승 영상","롤모델 채널","시리즈 미정"].includes(n)))return setupErr("'급상승 영상'·'롤모델 채널'·'시리즈 미정'은 콘봇이 쓰는 목록 이름이라 시리즈 이름으로 쓸 수 없어요.");
+  if(new Set(names).size!==names.length)return setupErr("시리즈 이름이 겹쳐요. 이름을 다르게 해 주세요.",3);
+  if(names.some(n=>["급상승 영상","롤모델 채널","시리즈 미정"].includes(n)))return setupErr("'급상승 영상'·'롤모델 채널'·'시리즈 미정'은 콘봇이 쓰는 목록 이름이라 시리즈 이름으로 쓸 수 없어요.",3);
   $("setupErr").hidden=true;
   await api.save_settings({my_channel:my,role_models:models,intro:$("intro").value,audience:$("aud").value.trim(),
     likes:$("likes").value.trim(),strengths:$("strengths").value.trim(),hours:$("hours").value.trim(),
     links:vals($("links")),series:sers.filter(x=>x.name).map(({_exinfo,_daysTouched,...x})=>x)});
   state=await api.get_state();return true;}
 $("runBtn").onclick=async()=>{if(await saveSetup(true))runAnalysis();};
-$("saveOnly").onclick=async()=>{if(!await saveSetup(false))return;toast("저장했어요");navOn(true);renderRole();show("role");};
+$("saveOnly").onclick=async()=>{if(!await saveSetup(false))return;toast("저장했어요");navOn(true);renderHome();show("home");};
 
 /* ---------- 분석 ---------- */
 const STEPS=[["me","내 채널과 내 경험 읽기 (영상 대본·소개·링크)"],["models","롤모델 채널 읽기"],["search","내 시리즈 예시 영상·검색어로 찾기"],["bench","소재 채널 확인"],["pick","기준을 넘은 영상 고르기"]];
@@ -512,11 +628,11 @@ function renderRC(st){const b=$("rcBody");if(!b)return;
     ${r.good.length?`<div class="hint">평소보다 잘된 영상: ${r.good.map(g=>`<a href="#" data-url="${esc(g.url)}">${esc(g.title)}</a> (평소의 ${g.ratio}배)`).join(" · ")}</div>`:""}</div>`;}).join("")
    +(R2.summary&&R2.summary.sell_others&&R2.summary.sell_others.length?`<p class="hint">💡 남의 상품(제휴 링크·공동구매)으로도 수익화하는 롤모델: <b>${esc(R2.summary.sell_others.join(", "))}</b> — 아직 내 상품이 없다면 이렇게 먼저 시작할 수도 있어요.</p>`:"")
    +`<p class="hint">노란색은 내 상품(강의·컨설팅·전자책·멤버십), 초록색은 남의 상품, 회색은 광고·협찬이에요. 최근 영상 설명란으로 추정한 것이라 실제 매출은 아니에요. 운영 기간과 업로드 수는 유튜브 목록의 'N년 전' 표시로 센 근사치예요. (${esc(R2.date)} 점검)</p>`;
-  b.querySelectorAll("[data-url]").forEach(a=>a.onclick=e=>{e.preventDefault();api.open_url(a.dataset.url);});}
+  b.querySelectorAll("[data-url]").forEach(a=>a.onclick=e=>{e.preventDefault();openU(a.dataset.url);});}
 let rcState=null;
 async function rcLoad(){let st;try{st=await api.role_check_status();}catch(e){return;}rcState=st;renderRC(st);if(st.running)setTimeout(rcLoad,3000);}
 function renderMe(){const s=state.settings||{};const miss=[!s.likes&&"좋아하는 일",!s.strengths&&"잘하는 일"].filter(Boolean);
-  $("meBox").innerHTML=`<div><b>내 재료</b> <span class="hint">이걸 롤모델의 길에 대입해요</span></div>
+  $("meBox").innerHTML=`<div><div class="sthead"><span class="num">1</span><h3>내 재료 확인</h3></div><span class="hint">이걸 롤모델의 길에 대입해요</span></div>
    <dl class="mefacts"><dt>좋아하는 일</dt><dd>${esc(s.likes||"(아직 없어요)")}</dd><dt>잘하는 일</dt><dd>${esc(s.strengths||"(아직 없어요)")}</dd>
    <dt>주당 쓸 수 있는 시간</dt><dd>${esc(s.hours||"(아직 없어요)")}</dd><dt>내 채널</dt><dd>${esc(s.my_channel||"아직 없어요 — 가상의 채널로 그려요")}</dd>
    <dt>롤모델</dt><dd>${esc((s.role_models||[]).join(", ")||"(아직 없어요)")}</dd></dl>
@@ -550,7 +666,9 @@ async function futureLoad(){try{FU=await api.future_list()||[];}catch(e){FU=[];}
 function renderRole(){renderMe();rcLoad();futureLoad();}
 $("roleEdit").onclick=()=>{fillSetup();show("setup");};
 $("fuBtn").onclick=async()=>{if(!rcState||!rcState.result||!rcState.result.roles){toast("먼저 '점검하기'를 눌러 주세요");return;}
-  const r=await api.ask_claude_future();toast(r.copied?"할 말을 복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요":"Claude 앱에 이렇게 말해 주세요: "+r.text);
+  let r=null;try{r=await api.ask_claude_future();}catch(e){}if(!r){toast("Claude 앱을 열지 못했어요");return;}
+  if(r.copied)toast(r.opened===false?"할 말을 복사했어요. Claude 앱을 직접 열고 입력창에 붙여 넣어 주세요":"할 말을 복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요",6000);
+  else cpFallback(r.text,"자동 복사가 안 됐어요. 아래 글을 복사(⌘C / Ctrl+C)해서 Claude 입력창에 붙여 넣어 주세요.");
   const n0=FU.length,start=Date.now();clearInterval(fuPoll);fuPoll=setInterval(async()=>{if(Date.now()-start>15*60e3){clearInterval(fuPoll);return;}
     let L=[];try{L=await api.future_list()||[];}catch(e){}if(JSON.stringify(L)!==JSON.stringify(FU)){FU=L;fuCur=0;renderFuture();if(L.length>=n0)toast("나의 미래 채널이 도착했어요");}},5000);};
 /* ---------- 레퍼런스 ---------- */
@@ -584,43 +702,69 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   $("refN").textContent=showG.reduce((a,g)=>a+g.items.length,0)+"편";
   document.querySelectorAll("[data-widen]").forEach(b=>b.onclick=async()=>{const n=b.dataset.widen,d=+b.dataset.days;
     const S=(state.series||[]).map(x=>x.name===n?{...x,days:d}:x);await api.save_settings({series:S});state=await api.get_state();runAnalysis();});
-  document.querySelectorAll("[data-goedit]").forEach(b=>b.onclick=()=>{fillSetup();show("setup");});
+  document.querySelectorAll("[data-goedit]").forEach(b=>b.onclick=()=>{fillSetup(3);show("setup");});
   const all=[...wk,...(R?R.refs:[])];
   document.querySelectorAll("[data-plan]").forEach(b=>b.onclick=()=>startPlan(all.find(r=>r.id===b.dataset.plan)));
-  document.querySelectorAll(".ctitle[data-url]").forEach(t=>t.onclick=()=>api.open_url(t.dataset.url));}
+  document.querySelectorAll(".ctitle[data-url]").forEach(t=>t.onclick=()=>openU(t.dataset.url));}
 
 /* ---------- 기획 ---------- */
 async function openPlans(){plans=await api.list_plans();if(!curPlan&&plans.length)curPlan=plans[0];renderPlan();}
 function startPlan(v){if(!v.code&&R&&R.refs){const i=R.refs.findIndex(r=>r.id===v.id);if(i>=0)v.code="R"+(i+1);}curPlan={folder:"",video:v,plan:""};plans=[curPlan,...plans.filter(p=>p.video.id!==v.id)];renderPlan();show("plan");}
 function renderSide(){$("planSide").innerHTML='<span class="hint" style="padding:0 8px;font-weight:800">내 기획안</span>'+(plans.map((p,i)=>`<button aria-current="${p===curPlan}" data-pi="${i}"><img src="${esc(p.video.thumb)}" alt=""><span>${esc(p.video.title)}</span></button>`).join("")||'<p class="hint" style="padding:8px">아직 없어요</p>');
   document.querySelectorAll("[data-pi]").forEach(b=>b.onclick=()=>{curPlan=plans[+b.dataset.pi];renderPlan();});}
-function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTML='<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">아직 기획안이 없어요</h2><p class="hint">레퍼런스 화면에서 마음에 드는 영상의 기획하기를 눌러 주세요.</p><button class="btn go" data-nav="refs">레퍼런스 보러 가기</button></div>';return;}const v=P.video;
+let LINK=null,planPoll=0;
+async function linkInfo(){if(LINK)return LINK;try{LINK=await api.claude_link_status()||{};}catch(e){LINK={};}return LINK;}
+function stopPlanPoll(){clearInterval(planPoll);planPoll=0;}
+function watchPlan(P,t0){stopPlanPoll();const start=Date.now();
+  planPoll=setInterval(async()=>{if(Date.now()-start>20*60e3){stopPlanPoll();const w=$("askWait");if(w)w.innerHTML='<span>20분이 지나도 기획안이 오지 않았어요. Claude 앱에서 답이 끝났는지 확인하고, 끝났다면 Claude에게 "콘봇에 저장해 줘"라고 말해 주세요.</span>';return;}
+    let r=null;try{r=await api.plan_for(P.video.id);}catch(e){}
+    if(r&&r.plan&&r.mtime>t0){stopPlanPoll();for(const x of [P,...plans])if(x.video&&x.video.id===P.video.id){x.plan=r.plan;x.folder=r.folder;}if(curPlan&&curPlan.video.id===P.video.id){renderPlan();}else{renderSide();}toast("Claude가 쓴 기획안이 도착했어요");}},4000);}
+function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTML='<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">아직 기획안이 없어요</h2><p class="hint">영상 고르기에서 따라 만들고 싶은 영상의 \'이 영상으로 기획하기\'를 눌러 주세요.</p><button class="btn go" data-nav="refs">영상 고르러 가기</button></div>';return;}const v=P.video;
   const head=`<div class="row" style="align-items:start;flex-wrap:nowrap;gap:16px"><img src="${esc(v.thumb)}" alt="" style="width:220px;border-radius:6px;flex:none">
     <div class="stack" style="gap:4px"><b style="font-size:17px;line-height:1.4">${esc(v.title)}</b><span class="hint">${esc(v.channel)} · 조회 ${fmtN(v.views)} · ${v.ratio?`평소의 ${v.ratio}배 · `:""}${esc(v.format||"시리즈 미정")}</span>
     <div class="row"><button class="btn sm" data-u="${esc(v.url)}">유튜브에서 보기</button></div></div></div>`
     +(v.note?`<div class="panel"><b>학원월드 게시글 분석</b><p class="wnote" style="max-height:none">${esc(v.note)}</p><p class="hint" style="margin:6px 0 0">이 분석도 기획 자료에 함께 들어가요.</p></div>`:"");
-  if(P.plan){$("planBody").innerHTML=head+`<div class="row"><button class="btn sm" id="cpPlan">기획안 복사</button><button class="btn sm" id="rePlan">다시 만들기</button></div><div class="panel md">${md(P.plan)}</div>`;
-    $("cpPlan").onclick=async()=>{await api.copy_text(P.plan);toast("복사했어요");};$("rePlan").onclick=()=>{P.plan="";renderPlan();};}
-  else{$("planBody").innerHTML=head+`
-    <div class="panel stack"><div><h3 class="disp" style="font-size:22px">내 이야기 넣기 <span class="req">꼭 필요해요</span></h3>
-      <p class="hint">원본을 옮기기만 하면 시청자는 원본을 보면 돼요. <b>내 경험이나 생각이 들어가야 내 영상을 볼 이유</b>가 생겨요. 이 영상 전체 내용을 보고(유튜브에서 보기), 하고 싶은 이야기를 전부 적어 주세요. 동의하는 점, 반대하는 점, 내가 해 보니 달랐던 점, 내 시청자에게 꼭 해 주고 싶은 말, 떠오르는 아이디어 무엇이든 좋아요.</p></div>
-      <textarea id="story" rows="8">${esc(P.story||"")}</textarea>
-      <p class="hint">콘봇이 익힌 내 경험도 함께 넣어요. 길게 쓸수록 대본이 풍부해져요.</p></div>
-    <div class="panel stack"><h3 style="font-size:17px">Claude로 기획안 만들기</h3>
-      <p class="claudebox">Claude 앱에 콘봇을 연결했다면 Claude 앱에서 <b>"${esc(v.code||"이 영상")}로 기획안이랑 대본 써 줘"</b>처럼 말하면 돼요. 다 쓰면 여기 '내 기획안'에 저절로 저장돼요. 연결 전이라면 아래 순서대로 하세요.</p>
-      <ol class="howto">
+  if(P.plan){$("planBody").innerHTML=head+`<div class="row"><button class="btn sm" id="cpPlan">기획안 복사</button>${P.folder?`<button class="btn sm" data-f="${esc(P.folder)}">저장된 폴더 열기</button>`:""}<button class="btn sm" id="rePlan">다시 만들기</button></div><div class="panel md">${md(P.plan)}</div>`;
+    $("cpPlan").onclick=()=>copyText(P.plan,"기획안을 복사했어요. 붙여 넣을 곳에서 ⌘V(윈도우는 Ctrl+V)");$("rePlan").onclick=()=>{P.plan="";renderPlan();};}
+  else{const waiting=!!planPoll&&P._asked;
+    $("planBody").innerHTML=head+`
+    <div class="panel stack"><div class="sthead"><span class="num">1</span><h3>내 이야기 쓰기 <span class="req">꼭 필요해요</span></h3></div>
+      <p class="hint">원본을 옮기기만 하면 시청자는 원본을 보면 돼요. <b>내 경험이나 생각이 들어가야 내 영상을 볼 이유</b>가 생겨요. 영상을 보고(유튜브에서 보기) 동의하는 점, 반대하는 점, 내가 해 보니 달랐던 점, 내 시청자에게 꼭 해 주고 싶은 말을 적어 주세요.</p>
+      <textarea id="story" rows="7" placeholder="예) 나도 처음 6개월은 수익이 0원이었다. 조회수보다 상품을 먼저 만들었어야 했다.">${esc(P.story||"")}</textarea>
+      <p class="hint" id="storyN"></p></div>
+    <div class="panel stack"><div class="sthead"><span class="num">2</span><h3>Claude에게 기획안 부탁하기</h3></div>
+      <div id="askArea" class="stack" style="gap:10px"></div>
+      <details class="manual" id="manual"><summary>Claude 앱 연결 없이 직접 하기 (자료 복사 → 붙여 넣기)</summary>
+      <ol class="howto" style="margin-top:12px">
         <li><div><b>자료 복사</b><p class="hint">원본 자막·댓글, 내 경험, 내 이야기, 지시문이 한 번에 복사돼요. 영상 정보를 가져오느라 10~30초 걸려요.</p><div class="row" style="margin-top:6px"><button class="btn primary" id="mkMat" disabled>자료 복사</button><span class="hint" id="matMsg"></span></div></div></li>
-        <li><div><b>Claude에 붙여 넣고 보내기</b><p class="hint">새 대화에 붙여 넣고(⌘V / Ctrl+V) 보내요.</p><div class="row" style="margin-top:6px"><button class="btn" id="openC">Claude 열기</button></div></div></li>
-        <li><div><b>Claude가 쓴 기획안 전체를 복사해서 붙여 넣기</b><p class="hint">답 아래 복사 버튼을 누르고 여기에 붙여 넣으세요.</p><textarea id="paste" rows="5" style="margin-top:6px"></textarea><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn go" id="savePlan" disabled>기획안 불러오기</button></div></div></li>
-      </ol></div>`;
-    const st=$("story");const okS=()=>{$("mkMat").disabled=st.value.trim().length<10;P.story=st.value;};st.oninput=okS;okS();
-    $("mkMat").onclick=async()=>{$("mkMat").disabled=true;$("matMsg").textContent="영상 정보를 가져오는 중…";const r=await api.make_material(v,st.value);$("mkMat").disabled=false;
-      if(!r.ok){$("matMsg").textContent=r.error;return;}P.folder=r.folder;$("matMsg").textContent=r.partial?`복사했어요 (${r.chars.toLocaleString()}자). 다만 유튜브가 이번엔 원본 ${r.only_subs?"자막":"자막·댓글"}을 막았어요. 잠시 뒤 다시 누르면 받아질 수 있어요. 지금 붙여 넣어도 기획안은 나와요.`:`복사했어요 (${r.chars.toLocaleString()}자). 이제 Claude에 붙여 넣으세요.`;};
-    $("openC").onclick=()=>api.open_claude_app();
+        <li><div><b>Claude에 붙여 넣고 보내기</b><p class="hint">Claude 새 대화 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내요.</p><div class="row" style="margin-top:6px"><button class="btn" id="openC">Claude 열기</button></div></div></li>
+        <li><div><b>Claude가 쓴 기획안을 복사해서 여기에 붙여 넣기</b><p class="hint">Claude 답 아래 복사 버튼을 누르고 여기에 붙여 넣으세요.</p><textarea id="paste" rows="5" style="margin-top:6px"></textarea><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn go" id="savePlan" disabled>기획안 저장</button></div></div></li>
+      </ol></details></div>`;
+    const st=$("story");const okS=()=>{const n=st.value.trim().length;P.story=st.value;$("mkMat").disabled=n<10;const a=$("askC");if(a)a.disabled=n<10;$("storyN").textContent=n<10?`${10-n}자만 더 쓰면 다음 단계로 갈 수 있어요`:`${n}자 · 길게 쓸수록 대본이 풍부해져요`;};
+    linkInfo().then(l=>{const A=$("askArea");if(!A)return;
+      if(l.linked){A.innerHTML=`<p class="hint">버튼을 누르면 부탁할 말이 복사되고 Claude 앱이 열려요. <b>입력창에 붙여 넣고(⌘V / Ctrl+V) 보내기만 하면</b>, Claude가 다 쓴 기획안이 이 화면에 저절로 나타나요.</p>
+        <div class="row"><button class="btn go" id="askC">Claude에게 부탁하기</button></div><div id="askWait">${waiting?'<div class="waiting"><span class="spin"></span><span>Claude 입력창에 붙여 넣고 보냈다면, Claude가 다 쓴 기획안이 여기에 저절로 나타나요. (보통 2~5분)</span></div>':""}</div>`;
+        $("askC").onclick=async()=>{const b=$("askC");b.disabled=true;let r=null;try{r=await api.ask_claude_plan(v,st.value);}catch(e){}b.disabled=false;
+          if(!r||!r.ok){toast("부탁할 말을 만들지 못했어요. 아래 '직접 하기'로 해 주세요");return;}
+          if(r.folder)P.folder=r.folder;P._asked=true;const t0=Date.now()/1000-2;
+          if(!r.copied)cpFallback(r.text,"자동 복사가 안 됐어요. 아래 글을 복사(⌘C / Ctrl+C)해서 Claude 입력창에 붙여 넣어 주세요.");
+          else toast(r.opened?"복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요":"복사했어요. Claude 앱을 직접 열고 입력창에 붙여 넣어 주세요",6000);
+          $("askWait").innerHTML='<div class="waiting"><span class="spin"></span><span>Claude 입력창에 붙여 넣고 보냈다면, Claude가 다 쓴 기획안이 여기에 저절로 나타나요. (보통 2~5분)</span></div>';watchPlan(P,t0);};
+      }else{A.innerHTML=`<p class="warn">Claude 앱 연결이 아직 안 됐어요. <b>설정 → Claude 앱 연결</b>에서 '연결하기'를 누르면, 버튼 한 번으로 Claude가 기획안을 써서 여기에 넣어 줘요. 지금은 아래 '직접 하기'로 할 수 있어요.</p><div><button class="btn sm" data-nav="settings">연결하러 가기</button></div>`;$("manual").open=true;}
+      okS();});
+    st.oninput=okS;okS();
+    $("mkMat").onclick=async()=>{$("mkMat").disabled=true;$("matMsg").textContent="영상 정보를 가져오는 중…";let r=null;try{r=await api.make_material(v,st.value);}catch(e){r={ok:false,error:"자료를 만들지 못했어요"};}$("mkMat").disabled=false;
+      if(!r.ok){$("matMsg").textContent=r.error;return;}P.folder=r.folder;
+      const part=r.partial?` 다만 유튜브가 이번엔 원본 ${r.only_subs?"자막":"자막·댓글"}을 막았어요. 잠시 뒤 다시 누르면 받아질 수 있어요. 지금 붙여 넣어도 기획안은 나와요.`:"";
+      if(r.copied)$("matMsg").textContent=`복사했어요 (${r.chars.toLocaleString()}자). 이제 Claude에 붙여 넣으세요.`+part;
+      else{$("matMsg").textContent=`자료는 만들었는데 자동 복사가 안 됐어요. 열린 창에서 직접 복사해 주세요.`+part;cpFallback(r.text);}};
+    $("openC").onclick=()=>openClaude();
     $("paste").oninput=()=>$("savePlan").disabled=$("paste").value.trim().length<50;
-    $("savePlan").onclick=async()=>{P.plan=$("paste").value;if(!P.folder){const r=await api.make_material(v,st.value);P.folder=r.folder||"";}await api.save_plan(P.folder,P.plan);toast("기획안을 저장했어요");renderPlan();};}
-  document.querySelectorAll("#planBody [data-u]").forEach(b=>b.onclick=()=>api.open_url(b.dataset.u));
-  document.querySelectorAll("#planBody [data-f]").forEach(b=>b.onclick=()=>api.open_folder(b.dataset.f));}
+    $("savePlan").onclick=async()=>{const text=$("paste").value;let r=null;try{r=await api.save_plan(P.folder||"",text,v);}catch(e){}
+      if(!r||!r.ok){toast((r&&r.error)||"기획안을 저장하지 못했어요",6000);return;}
+      P.plan=text;P.folder=r.folder;stopPlanPoll();toast("기획안을 저장했어요");renderPlan();};}
+  document.querySelectorAll("#planBody [data-u]").forEach(b=>b.onclick=()=>openU(b.dataset.u));
+  document.querySelectorAll("#planBody [data-f]").forEach(b=>b.onclick=()=>openF(b.dataset.f));}
 
 /* 아주 작은 마크다운 변환기 (제목·굵게·목록·표·코드·링크) */
 function md(src){const L=src.replace(/\r/g,"").split("\n");let o="",i=0;const inl=t=>esc(t).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" data-ext="$2">$1</a>').replace(/`([^`]+)`/g,"<code>$1</code>");
@@ -635,7 +779,7 @@ function md(src){const L=src.replace(/\r/g,"").split("\n");let o="",i=0;const in
     if(!l.trim()){i++;continue;}
     let p=[];while(i<L.length&&L[i].trim()&&!/^(#{1,4}\s|```|\s*\||\s*[-*]\s|\s*\d+\.\s)/.test(L[i]))p.push(L[i++]);o+=`<p>${inl(p.join(" "))}</p>`;}
   return o;}
-document.addEventListener("click",e=>{const a=e.target.closest("a[data-ext]");if(a){e.preventDefault();api.open_url(a.dataset.ext);}});
+document.addEventListener("click",e=>{const a=e.target.closest("a[data-ext]");if(a){e.preventDefault();openU(a.dataset.ext);}});
 
 /* ---------- 설정 ---------- */
 async function renderLink(){const l=await api.claude_link_status();
@@ -644,7 +788,7 @@ async function renderLink(){const l=await api.claude_link_status();
 $("linkBtn").onclick=async()=>{const r=await api.claude_link();toast(r.ok?"연결했어요. Claude 앱을 완전히 끄고 다시 열어 주세요":(r.error||"연결하지 못했어요"));renderLink();};
 function renderSettings(){renderLink();}
 $("rcBtn").onclick=async()=>{const r=await api.role_check_start();if(!r.ok){toast(r.error);return;}rcLoad();};
-$("openHome").onclick=()=>api.open_folder(state.home||"");
+$("openHome").onclick=()=>openF(state.home||"");
 $("resetBtn").onclick=()=>{$("resetAll").checked=false;$("resetErr").hidden=true;$("resetBox").hidden=false;};
 $("resetNo").onclick=()=>{$("resetBox").hidden=true;};
 $("resetGo").onclick=async()=>{const b=$("resetGo");b.disabled=true;const r=await api.reset($("resetAll").checked);b.disabled=false;
