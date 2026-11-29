@@ -78,6 +78,48 @@ label{font-weight:800;font-size:14px;display:block}
 .yj dl{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;margin:8px 0 0;font-size:14px}.yj dt{color:var(--muted)}.yj dd{margin:0}
 .mefacts{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:14.5px}.mefacts dt{color:var(--muted)}.mefacts dd{margin:0}
 .fu-tabs{display:flex;gap:6px;flex-wrap:wrap}
+/* 나의 미래 채널 v2: 이렇게 벌어요(B) → 나는 이 순서로 → 2년 뒤의 나(A) → 이런 날이 와요 → 이 길이 맞나요 */
+.fu-roles{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fu-roles .rchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 6px 4px 12px;font-weight:700;font-size:14px;cursor:pointer}
+.fu-roles .rchip[aria-pressed=true]{border:2px solid var(--ink);background:var(--yellow-soft)}
+.fu-roles .rchip .x{border:0;background:none;color:var(--muted);font-size:15px;width:24px;height:24px;border-radius:50%;cursor:pointer}
+.fu-roles .rchip .x:hover{background:var(--soft);color:var(--err)}
+.fu2 h2.sec{font-family:var(--display);font-weight:400;font-size:25px;margin:26px 0 4px}
+.earn{display:grid;grid-template-columns:280px 1fr;gap:18px}
+.earn .who{display:flex;gap:12px;align-items:center}.earn .who b{font-size:19px}
+.earn .hl{background:var(--soft);border-radius:8px;padding:10px 12px;margin-top:10px}.earn .hl small{display:block;color:var(--muted);font-weight:700;font-size:12.5px}
+.earn .hl b{font-family:var(--display);font-weight:400;font-size:22px}
+.stream{display:grid;grid-template-columns:130px 1fr 170px;gap:12px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:#fff;margin-bottom:8px}
+.stream .k{font-weight:800}.stream .amt{text-align:right;font-weight:800}.stream .amt small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.meter{height:8px;border-radius:4px;background:var(--soft);margin-top:6px;overflow:hidden}.meter i{display:block;height:100%;background:var(--yellow)}
+.take{background:var(--ink);color:#fff;border-radius:8px;padding:12px 16px;font-weight:700}
+.srcs{font-size:12px;color:var(--muted);margin-top:6px}.srcs a{color:var(--muted)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:10px}
+.step2{border:1px solid var(--line);border-radius:8px;background:#fff;padding:14px;display:flex;flex-direction:column;gap:6px}
+.step2:first-child{border:2px solid var(--ink);background:var(--yellow-soft)}
+.step2 .n{font-family:var(--display);font-size:28px;line-height:1}.step2 h4{margin:0;font-size:16px}
+.step2 dl{margin:0;display:grid;grid-template-columns:44px 1fr;gap:3px 8px;font-size:13.5px}.step2 dt{color:var(--muted);font-weight:700}.step2 dd{margin:0}
+.step2 .first{border-top:1px dashed var(--line);padding-top:6px;font-size:13.5px}.step2 .first b{color:var(--usink)}
+.hero2{display:grid;grid-template-columns:1fr 320px;gap:16px}
+.me2{display:flex;gap:14px;align-items:center}.me2 .av{width:68px;height:68px;border-radius:50%;background:var(--ink);color:var(--yellow);display:grid;place-items:center;font-family:var(--display);font-size:30px;overflow:hidden;flex:none}
+.me2 .av img{width:100%;height:100%;object-fit:cover}.me2 .nm{font-family:var(--display);font-size:26px;line-height:1.1}
+.grow2{display:grid;grid-template-columns:repeat(3,1fr);margin-top:14px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.grow2 div{padding:10px 12px;border-left:1px solid var(--line)}.grow2 div:first-child{border-left:0}
+.grow2 small{display:block;color:var(--muted);font-size:12.5px;font-weight:700}.grow2 b{font-size:17px}
+.week2{background:var(--soft);border-radius:8px;padding:14px}.week2 h4{margin:0 0 6px;font-size:14px}
+.wbar{display:flex;height:20px;border-radius:5px;overflow:hidden;margin:6px 0 8px}
+.wleg{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;color:var(--muted)}.wleg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.day2{display:grid;grid-template-columns:80px 1fr;margin-top:10px}
+.day2 .t{font-weight:800;padding:10px 14px 10px 0;text-align:right;border-right:3px solid var(--line)}
+.day2 .e{padding:8px 0 8px 18px;position:relative}.day2 .e:before{content:"";position:absolute;left:-8px;top:15px;width:13px;height:13px;border-radius:50%;background:#fff;border:3px solid var(--ink)}
+.day2 .fwhy{color:var(--muted);font-size:13px}
+.tg2{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:4px;margin-right:6px}
+.tg2.job{background:#E9EEF5;color:#3B5576}.tg2.channel{background:var(--yellow-soft);color:var(--usink)}.tg2.money{background:#E6F2EA;color:var(--ok)}.tg2.rest{background:var(--soft);color:var(--muted)}
+.cps2{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:10px}
+.cp2{border:1px solid var(--line);border-radius:8px;padding:14px;background:#fff;display:flex;flex-direction:column;gap:7px}
+.cp2 .when{font-size:12.5px;font-weight:800;color:var(--usink)}.cp2 h4{margin:0;font-size:15.5px}
+.cp2 .ev{font-size:12px;color:var(--muted)}.cp2 .do{background:var(--yellow-soft);border-radius:6px;padding:8px 10px;font-size:14px}
+.cp2 .happy{background:#EEF6F0;border-radius:6px;padding:8px 10px;font-size:14px}.cp2 .happy b{color:var(--ok)}
 /* 나의 미래 채널 — 유튜브 채널 페이지처럼 */
 .ytp{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 20px 22px}
 .ytp .ban{border-radius:12px;aspect-ratio:6.2/1;min-height:92px;display:flex;align-items:center;padding:0 6%;color:#fff;font-family:var(--display);font-size:clamp(17px,2.4vw,26px);line-height:1.3;position:relative;overflow:hidden}
@@ -745,45 +787,69 @@ function fuVideo(x,i){const v=typeof x==="string"?{title:x}:(x||{});const th=Str
   const pal=FU_PAL[(i+2)%FU_PAL.length];const l1=th[0]||"",l2=th.length>1?th.slice(1).join(" "):"";
   return `<div class="ytv"><div class="th" style="background:linear-gradient(150deg,${pal[0]},${pal[1]})">${esc(l1)}${l2?`<em>${esc(l2)}</em>`:""}${v.length?`<span class="len">${esc(v.length)}</span>`:""}</div>
    <div class="tt">${esc(v.title||"")}</div><div class="vm">${esc([v.views,v.when].filter(Boolean).join(" · "))}</div></div>`;}
+function fuRoleChips(){return `<div class="fu-roles"><span class="hint">롤모델</span>${FU.map((x,i)=>`<span class="rchip" role="button" tabindex="0" aria-pressed="${i===fuCur}" data-fu="${i}">${esc(x.role)}<button class="x" title="롤모델에서 빼기" aria-label="${esc(x.role)} 롤모델에서 빼기" data-furm="${i}">✕</button></span>`).join("")}</div>`;}
+function fuEarn(f){const e=f.earn;const rc=((rcState&&rcState.result&&rcState.result.roles)||[]).find(r=>r.name===f.role)||{};
+  let streams=(e&&e.streams)||[];
+  if(!e){streams=(f.money||[]).filter(m=>/롤모델/.test(m.step||"")).map(m=>({name:"지금 버는 방식",how:m.how||"",amount:"",amount_note:""}));}
+  if(!streams.length&&!(e&&e.headline&&e.headline.length))return "";
+  const hl=((e&&e.headline)||[]).map(h=>`<div class="hl"><small>${esc(h.label||"")}${h.source?` · ${esc(h.source)}`:""}</small><b>${esc(h.value||"")}</b></div>`).join("");
+  return `<h2 class="sec">롤모델은 이렇게 벌어요</h2>
+   <div class="panel earn"><div><div class="who"><div class="me2"><div class="av" style="width:52px;height:52px;font-size:22px">${rc.avatar?`<img src="${esc(rc.avatar)}" alt="">`:esc((f.role||"?").slice(0,1))}</div></div>
+     <div><b>${esc(f.role)}</b>${rc.subs?`<div class="hint">구독자 ${fmtN(rc.subs)} · 주 ${esc(rc.per_week||"")}편 · 평소 조회 ${fmtN(rc.avg_views)}</div>`:""}</div></div>${hl}</div>
+    <div>${streams.map(x=>`<div class="stream"><span class="k">${esc(x.name||"")}</span><div>${esc(x.how||"")}${x.weight!=null?`<div class="meter"><i style="width:${Math.max(4,Math.min(100,Math.round(+x.weight*100)))}%"></i></div>`:""}</div>
+      <div class="amt">${esc(x.amount||"")}${x.amount_note?`<small>${esc(x.amount_note)}</small>`:""}</div></div>`).join("")}
+     ${e&&e.takeaway?`<div class="take">${esc(e.takeaway)}</div>`:""}
+     ${e&&(e.sources||[]).length?`<p class="srcs">출처: ${e.sources.map(x=>x.url?`<a href="#" data-url="${esc(x.url)}">${esc(x.title||x.url)}</a>`:esc(x.title||"")).join(" · ")}</p>`:""}</div></div>`;}
+function fuSteps(f){let st=f.my_steps||[];
+  if(!st.length)st=(f.money||[]).filter(m=>!/롤모델/.test(m.step||"")).map(m=>({title:m.how||"",when:m.step||""}));
+  if(!st.length)return "";
+  return `<h2 class="sec">나는 이 순서로</h2><p class="hint">내가 이미 가진 것부터, 조건이 채워지는 순서대로</p>
+   <div class="steps">${st.map((x,i)=>`<div class="step2"><span class="n">${i+1}</span><h4>${esc(x.title||"")}</h4>
+     <dl>${x.when?`<dt>언제</dt><dd>${esc(x.when)}</dd>`:""}${x.condition?`<dt>조건</dt><dd>${esc(x.condition)}</dd>`:""}${x.income?`<dt>수입</dt><dd>${esc(x.income)}</dd>`:""}</dl>
+     ${x.first?`<div class="first"><b>${i?"미리 할 일":"이번 주 할 일"}</b> ${esc(x.first)}</div>`:""}</div>`).join("")}</div>`;}
+const WCOL=["#F3D27A","#FCC956","#E0B640","#9FC7A8","#C9C1B4"];
+function fuFuture(f){const c=f.me_channel||{},u=f.future||{};const av=(typeof R!=="undefined"&&R&&R.me&&R.me.avatar)?R.me.avatar:"";
+  const grow=u.grow||[];const wk=u.week||null;
+  let day=u.day||(f.day||[]).map(x=>{const m=String(x).match(/^((?:[월화수목금토일]\s*)?\d{1,2}:\d{2})\s*(.*)$/);return m?{time:m[1],text:m[2],tag:"channel"}:{time:"",text:String(x),tag:"channel"};});
+  const tot=wk?(wk.parts||[]).reduce((a,p)=>a+(+p.hours||0),0)||1:1;
+  return `<h2 class="sec">${esc(u.title||(c.when?c.when+"의 나":"미래의 나"))}</h2>
+   <div class="hero2"><div class="panel"><div class="me2"><div class="av">${av?`<img src="${esc(av)}" alt="">`:esc((c.name||"나").slice(0,1))}</div>
+     <div><div class="nm">${esc(c.name||"나의 채널")}</div><div class="hint">${esc([c.handle,c.subs_goal&&"구독자 "+c.subs_goal,c.when].filter(Boolean).join(" · "))}</div>${c.tagline?`<div style="font-weight:700;margin-top:3px">${esc(c.tagline)}</div>`:""}</div></div>
+     ${grow.length?`<div class="grow2">${grow.slice(0,3).map(g=>`<div><small>${esc(g.label||"")}</small><b>${esc(g.now||"")}</b> <span class="hint">→</span> <b>${esc(g.then||"")}</b></div>`).join("")}</div>`:""}</div>
+    ${wk?`<div class="week2"><h4>일주일 ${esc(wk.hours||"")}시간을 이렇게 써요</h4><div class="wbar">${(wk.parts||[]).map((p,i)=>`<span style="width:${(+p.hours||0)/tot*100}%;background:${WCOL[i%5]}"></span>`).join("")}</div>
+      <div class="wleg">${(wk.parts||[]).map((p,i)=>`<span><i style="background:${WCOL[i%5]}"></i>${esc(p.label||"")} ${esc(p.hours||"")}h</span>`).join("")}</div>${wk.note?`<p class="hint" style="margin-top:6px">${esc(wk.note)}</p>`:""}</div>`:"<div></div>"}</div>
+   ${day.length?`<h2 class="sec" style="font-size:21px">${esc(u.day_title||"그 무렵 어느 하루")}</h2>${u.basis?`<p class="hint">${esc(u.basis)}</p>`:""}
+    <div class="day2">${day.map(x=>`<div class="t">${esc(x.time||"")}</div><div class="e"><span class="tg2 ${esc(x.tag||"channel")}">${{job:"회사",channel:"채널",money:"돈 되는 일",rest:"쉼"}[x.tag]||"채널"}</span>${esc(x.text||"")}${x.why?`<div class="fwhy">${esc(x.why)}</div>`:""}</div>`).join("")}</div>`:""}`;}
+function fuHard(f){const hard=Array.isArray(f.hard_times)?f.hard_times:[];if(!hard.length)return "";
+  return `<h2 class="sec">이런 날이 와요 — 그날 할 일</h2><p class="hint">포기하는 순간은 대부분 이런 날이에요. 미리 정해 두면 넘어가요</p>
+   <div class="cps2">${hard.map((h,i)=>`<div class="cp2">${h.when?`<span class="when">${esc(h.when)}</span>`:""}<h4>${esc(h.event||"")}</h4>${h.evidence?`<span class="ev">${esc(h.evidence)}</span>`:""}
+     ${h.do?`<div class="do">그날 할 일: ${esc(h.do)}</div>`:""}${h.why_happy?`<div class="happy"><b>그래도 롤모델이 매일 즐거운 이유</b><br>${esc(h.why_happy)}</div>`:""}
+     ${h.ask?`<div style="font-weight:700;font-size:14px">${esc(h.ask)}</div>`:""}${ansRow(f,"h"+i)}</div>`).join("")}</div>`;}
+function fuFit(f){const fit=Array.isArray(f.fit)?f.fit:[];if(!fit.length)return "";
+  return `<h2 class="sec">이 길이 나와 맞나요?</h2><div class="cps2">${fit.map((q,i)=>`<div class="cp2"><h4>${esc(q.q||"")}</h4>${q.read?`<p style="font-size:14px">${esc(q.read)}</p>`:""}${q.try?`<div class="do">직접 확인해 보기: ${esc(q.try)}</div>`:""}${ansRow(f,"f"+i)}</div>`).join("")}</div>`;}
 function renderFuture(){const b=$("fuBody");const box=$("fuBox"),sec=$("s-role");
-  $("fuNum").hidden=!!FU.length;$("fuH").textContent=FU.length?"롤모델의 길로 그려 본 내 채널":"Claude로 미래 채널 그리기";$("fuBtn").textContent=FU.length?"다시 그리기":"Claude로 그리기";
+  $("fuNum").hidden=!!FU.length;$("fuH").textContent=FU.length?"롤모델의 길로 그려 본 나":"Claude로 미래 채널 그리기";$("fuBtn").textContent=FU.length?"다시 그리기":"Claude로 그리기";
+  const hint=sec&&sec.querySelector(".lhead .hint");if(hint)hint.hidden=!!FU.length;
   if(!FU.length){if(box&&sec&&box!==sec.lastElementChild)sec.appendChild(box);
-    b.innerHTML=`<p class="hint">아직 그린 미래 채널이 없어요. ① 위에서 '점검하기' → ② '<b>Claude로 그리기</b>'를 누르면 할 말이 복사되고 Claude 앱이 열려요 → ③ 붙여 넣고 보내면, Claude가 롤모델의 길을 나에게 대입해 <b>유튜브 채널 페이지처럼 생긴 나의 미래 채널</b>과, <b>이 하루를 살 만큼 좋아하는 일인지 · 돈이 안 벌려도 괜찮은지 · 힘든 일이 터져도 괜찮은지</b>를 솔직하게 짚어 여기에 저장해요.</p>`;return;}
-  // 미래 채널이 있으면 맨 위로, 내 재료·롤모델 점검은 아래로
+    b.innerHTML=`<p class="hint">아직 그린 미래 채널이 없어요. ① 위에서 '점검하기' → ② '<b>Claude로 그리기</b>'를 누르면 할 말이 복사되고 Claude 앱이 열려요 → ③ 붙여 넣고 보내면 롤모델이 버는 방식, 내가 갈 순서, 2년 뒤 나의 하루가 여기에 그려져요.</p>`;return;}
   const head=sec&&sec.querySelector(".lhead");if(head&&head.nextElementSibling!==box)head.after(box);
-  if(fuCur>=FU.length)fuCur=0;const f=FU[fuCur],c=f.me_channel||{},t=f.target||{};
-  const vids=(c.videos||[]).slice(0,6),pal=fuHue(c.name||f.role),av=(typeof R!=="undefined"&&R&&R.me&&R.me.avatar)?R.me.avatar:"";
-  const fit=Array.isArray(f.fit)?f.fit:[],hard=Array.isArray(f.hard_times)?f.hard_times:[];
-  const ans=f.answers||{},nAns=Object.keys(ans).length,nHard=Object.values(ans).filter(v=>v==="hard").length,nQ=fit.length+hard.length;
-  b.innerHTML=(FU.length>1?`<div class="fu-tabs">${FU.map((x,i)=>`<button class="pill" aria-pressed="${i===fuCur}" data-fu="${i}">${esc(x.role)} 기준</button>`).join("")}</div>`:"")
-   +`<div class="ytp">
-    <div class="ban" style="background:linear-gradient(120deg,${pal[0]},${pal[1]})">${esc(c.tagline||"")}</div>
-    <div class="head"><div class="av">${av?`<img src="${esc(av)}" alt="">`:esc((c.name||"나").slice(0,1))}</div>
-     <div><div class="nm">${esc(c.name||"나의 채널")}</div>
-      <div class="meta"><b>${esc(c.handle||"")}</b>${c.subs_goal?` · 구독자 ${esc(c.subs_goal)}`:""}${c.video_count?` · 동영상 ${esc(c.video_count)}`:""}</div>
-      ${c.about||f.calling?`<div class="about" id="fuAbout">${esc(c.about||f.calling)}</div>`:""}
-      <span class="sub" aria-hidden="true">구독</span>${c.when?`<span class="when">${esc(c.when)}의 내 채널</span>`:""}</div></div>
-    <div class="tabs" aria-hidden="true"><span>홈</span><span class="on">동영상</span><span>Shorts</span><span>게시물</span></div>
-    ${vids.length?`<div class="grid">${vids.map(fuVideo).join("")}</div>`:""}
-    <p class="note">${esc(f.role)}의 길을 나에게 대입해 그려 본 가상의 채널이에요${c.basis?` · ${esc(String(c.basis).replace(/[.。\s]+$/,""))}`:""}. 조회수·구독자는 약속이 아니라 가능성이에요.</p></div>`
-   +(fit.length?`<div class="sthead" style="margin-top:8px"><h3>이 길이 나와 맞나요?</h3></div><p class="hint">솔직하게 짚어 봤어요. 질문마다 지금 마음에 가까운 답을 골라 보세요. 답은 이 컴퓨터에만 남아요.</p>
-    <div class="fitbox">${fit.map((q,i)=>`<div class="fitq"><h4>${esc(q.q||"")}</h4>${q.read?`<p class="read">${esc(q.read)}</p>`:""}${q.try?`<div class="try">직접 확인해 보기: ${esc(q.try)}</div>`:""}${ansRow(f,"f"+i)}</div>`).join("")}</div>`:"")
-   +(hard.length?`<div class="sthead" style="margin-top:8px"><h3>이런 날이 와도 괜찮을까요?</h3></div><p class="hint">이 분야에서 실제로 일어나는 일을 장면으로 그려 봤어요.</p>
-    <div class="hardl">${hard.map((h,i)=>`<div class="hard"><div class="ev">${esc(h.event||"")}</div>${h.evidence?`<div class="evd">근거: ${esc(h.evidence)}</div>`:""}${h.ask?`<div class="ask">${esc(h.ask)}</div>`:""}${ansRow(f,"h"+i)}</div>`).join("")}</div>`:"")
-   +(nQ?`<div class="fusum" id="fuSum">${nAns?`${nQ}개 중 ${nAns}개에 답했어요.${nHard?` '힘들 것 같아요'가 ${nHard}개예요 — 그 부분을 Claude와 더 이야기해 보거나 다른 롤모델의 길과 비교해 보세요.`:" 지금까지는 이 길을 견딜 수 있다고 느끼고 있어요."}`:"답을 고르면 여기에 정리돼요."}</div>`:"")
-   +`<details class="yj" open style="margin-top:4px"><summary>자세히 — 타깃·문제·가치·수익 구조·하루·가는 길</summary><div class="fgrid" style="margin-top:10px">
-    ${f.calling?`<div class="fcell wide calling">${esc(f.calling)}</div>`:""}
-    <div class="fcell"><h4>롤모델의 타깃 → 나의 타깃</h4><p>${esc([t.age,t.gender].filter(Boolean).join(" · "))}</p>${t.who?`<p>${esc(t.who)}</p>`:""}${t.basis?`<p class="hint">${esc(t.basis)}</p>`:""}</div>
-    <div class="fcell"><h4>타깃이 겪는 문제</h4><ul>${li(f.problems)}</ul></div>
-    <div class="fcell"><h4>내가 콘텐츠로 줄 가치</h4><ul>${li(f.value)}</ul></div>
-    <div class="fcell"><h4>수익 구조 — 롤모델 지금 → 나</h4><ul>${(f.money||[]).map(m=>`<li>${m.step?`<b>${esc(m.step)}</b> `:""}${esc(m.how||(typeof m==="string"?m:""))}</li>`).join("")}</ul></div>
-    <div class="fcell wide"><h4>미래의 내 하루</h4><p class="hint">실제 운영자의 일과가 아니라, 이 채널이 만들어지는 방식대로 그려 본 하루예요</p><ul>${li(f.day)}</ul></div>
-    ${(f.roadmap||[]).length?`<div class="fcell wide"><h4>거기까지 가는 길</h4><table class="rmap"><tr><th>기간</th><th>할 일</th><th>확인할 숫자</th></tr>${f.roadmap.map(r=>`<tr><td>${esc(r.period||"")}</td><td>${esc(r.do||"")}</td><td>${esc(r.metric||"")}</td></tr>`).join("")}</table></div>`:""}
-    ${(f.questions||[]).length?`<div class="fcell wide"><h4>스스로 물어볼 것</h4><ul>${li(f.questions)}</ul></div>`:""}
-   </div>${f.basis?`<p class="hint" style="margin-top:8px">숫자 근거: ${esc(f.basis)}</p>`:""}</details>
-   <p class="hint">롤모델의 숫자는 공개된 영상·설명란으로 추정한 것이고, 미래의 모습은 가능성을 그려 본 것이에요. 수익을 약속하지 않아요. ${esc(f.date||"")}</p>`;
-  const ab=$("fuAbout");if(ab)ab.onclick=()=>ab.classList.toggle("open");
-  b.querySelectorAll("[data-fu]").forEach(x=>x.onclick=()=>{fuCur=+x.dataset.fu;renderFuture();});
+  if(fuCur>=FU.length)fuCur=0;const f=FU[fuCur],c=f.me_channel||{};
+  const ans=f.answers||{},nAns=Object.keys(ans).length,nHard=Object.values(ans).filter(v=>v==="hard").length,nQ=(f.fit||[]).length+(f.hard_times||[]).length;
+  const vids=(c.videos||[]).slice(0,6);
+  b.innerHTML=`<div class="fu2">${fuRoleChips()}${fuEarn(f)}${fuSteps(f)}${fuFuture(f)}${fuHard(f)}${fuFit(f)}
+   ${nQ?`<div class="fusum" id="fuSum" style="margin-top:12px">${nAns?`${nQ}개 중 ${nAns}개에 답했어요.${nHard?` '힘들 것 같아요'가 ${nHard}개예요 — 그 부분만 Claude와 더 이야기해 보세요.`:" 지금까지는 이 길을 견딜 수 있다고 느끼고 있어요."}`:"답을 고르면 여기에 정리돼요."}</div>`:""}
+   ${vids.length?`<details class="yj" style="margin-top:14px"><summary>그 무렵 내 채널 영상 미리보기</summary><div class="ytp" style="border:0;padding:8px 0 0"><div class="grid">${vids.map(fuVideo).join("")}</div></div></details>`:""}
+   ${(f.target||f.problems||f.roadmap)?`<details class="yj" style="margin-top:8px"><summary>자세히 — 시청자·문제·가는 길</summary><div class="fgrid" style="margin-top:10px">
+     ${f.calling?`<div class="fcell wide calling">${esc(f.calling)}</div>`:""}
+     ${f.target?`<div class="fcell"><h4>나의 시청자</h4><p>${esc([f.target.age,f.target.gender].filter(Boolean).join(" · "))}</p>${f.target.who?`<p>${esc(f.target.who)}</p>`:""}</div>`:""}
+     ${(f.problems||[]).length?`<div class="fcell"><h4>시청자가 겪는 문제</h4><ul>${li(f.problems)}</ul></div>`:""}
+     ${(f.value||[]).length?`<div class="fcell"><h4>내가 줄 가치</h4><ul>${li(f.value)}</ul></div>`:""}
+     ${(f.roadmap||[]).length?`<div class="fcell wide"><h4>거기까지 가는 길</h4><table class="rmap"><tr><th>기간</th><th>할 일</th><th>확인할 숫자</th></tr>${f.roadmap.map(r=>`<tr><td>${esc(r.period||"")}</td><td>${esc(r.do||"")}</td><td>${esc(r.metric||"")}</td></tr>`).join("")}</table></div>`:""}
+   </div></details>`:""}
+   <p class="hint" style="margin-top:10px">ⓘ 롤모델 숫자는 공개 자료로 본 것이고 미래 모습은 가능성이에요. 수익을 약속하지 않아요. ${esc(f.date||"")}</p></div>`;
+  b.querySelectorAll("[data-fu]").forEach(x=>x.onclick=e=>{if(e.target.closest("[data-furm]"))return;fuCur=+x.dataset.fu;renderFuture();});
+  b.querySelectorAll("[data-furm]").forEach(x=>x.onclick=e=>{e.stopPropagation();const r=FU[+x.dataset.furm];const rc=((rcState&&rcState.result&&rcState.result.roles)||[]).find(y=>y.name===r.role);roleRemove(rc?rc.url:r.role,r.role);});
+  b.querySelectorAll("[data-url]").forEach(a=>a.onclick=e=>{e.preventDefault();openU(a.dataset.url);});
   b.querySelectorAll("[data-ans]").forEach(x=>x.onclick=async()=>{const k=x.dataset.ans,v=x.dataset.v;f.answers=Object.assign({},f.answers,{[k]:v});renderFuture();
     try{const r=await api.future_answer(f.role,k,v);if(!r||!r.ok)toast("답을 저장하지 못했어요");}catch(e){toast("답을 저장하지 못했어요");}});}
 async function futureLoad(){try{FU=await api.future_list()||[];}catch(e){FU=[];}renderFuture();}
