@@ -496,7 +496,7 @@ def write_subs(subs, folder: Path, st: dict, w: int = 1920, h: int = 1080, extra
         box = bool(sub.get("box"))
         y = int(sub.get("y") or 950)
         margin_v = max(10, int(h - y - size * 0.40))  # 가운데 y → 아래 여백 (글자 높이 약 0.8em)
-        em_size = int(emo.get("size") or size * 1.45)
+        em_size = int((emo.get("size") or size * 1.45) * float(emo.get("scale") or 1))
         em_col = ass_color(emo.get("color") or sub.get("color"))
         hi = sub.get("highlight_numbers")
         hi_col = ass_color(hi) if hi else None
@@ -651,6 +651,24 @@ def _reveal(t: str, keys: list[str], dur: float, hl: str | None, base: str, glow
     return "".join(("\\N" if i == cut else " " if i else "") + x for i, x in enumerate(out))
 
 
+def apply_board(look: dict | None, board: dict | None) -> dict | None:
+    """스토리보드에서 회원이 고른 '더 개선된 방식'을 스타일에 얹는다(강조 자막·긴 말하기 구간). 끼워 넣기는 plan_inserts가 컷마다."""
+    if not look or not board:
+        return look
+    lk = json.loads(json.dumps(look))
+    if board.get("emph") == "plus":  # 감독판 강조: 얼굴로 확 당기는 컷(1.22) + 더 큰 강조 자막 + 핵심어 튀기 + 주변 어둡게
+        e = lk.setdefault("emphasis", {})
+        e["pop_keys"] = True
+        e["darken"] = max(float(e.get("darken") or 0), 0.75)
+        e["zoom"] = True
+        e["scale"] = 1.2
+        e["max_chars"] = max(12, int(int(e.get("max_chars") or 22) / 1.2))
+        lk["zoom"] = {**(lk.get("zoom") or {}), "face": True, "emphasis": "punch", "emph_scale": 1.22, "emph_ease": 0.001}
+    if board.get("talk") == "plus":  # 감독판 말하기: 두 줄마다 가까운 컷(1.18, 얼굴 쪽)으로 바꿔 카메라 두 대처럼
+        lk["zoom"] = {**(lk.get("zoom") or {}), "face": True, "breath": {"every": 2, "scale": 1.18}}
+    return lk
+
+
 def resolve(style_name: str) -> tuple[dict, dict | None]:
     """스타일 이름 → (자르기 규칙, 화면 스타일). 기본 스타일 두 개 말고는 회원이 저장한 '편집 스타일'(style.py)."""
     if style_name in STYLES:
@@ -765,6 +783,7 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
     if not ivs:
         raise RuntimeError("남은 장면이 없어요. 한 줄 이상은 남겨 주세요.")
     log("고친 자막으로 다시 만드는 중…")
+    look = apply_board(look, d.get("board"))
     d2 = dict(d, intervals=ivs, items=keep)
     lost: list = []
     ins, zms = plan_inserts(d2, look, out.parent, lost)
@@ -790,7 +809,10 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
     roots = [r for r in [folder, (folder / "자료") if folder else None, folder.parent if folder else None,
                          (folder.parent / "자료") if folder else None,
                          Path(d.get("src_folder") or "."), Path(d.get("src_folder") or ".") / "자료"] if r]
-    for x in d.get("inserts") or []:
+    board = d.get("board") or {}
+    for n, x in enumerate(d.get("inserts") or []):
+        if board.get(f"ins:{n}") and not x.get("variant"):  # 스토리보드에서 고른 방식
+            x = {**x, "variant": board[f"ins:{n}"]}
         if "s" in x:
             src_s = float(x["s"])
         else:
@@ -801,7 +823,7 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
         if (x.get("kind") == "mg") or x.get("mg"):  # 모션그래픽: 파일 없이 틀·데이터로 콘봇이 그린다
             out.append({"kind": "mg", "mg": x.get("mg"), "data": x.get("data") or {}, "at": round(_remap(src_s, ivs), 2),
                         "dur": float(x.get("dur") or 5), "file": "", "label": x.get("label") or "",
-                        **{k: x[k] for k in ("x", "y", "pip", "keywords", "sfx") if k in x}})
+                        **{k: x[k] for k in ("x", "y", "pip", "keywords", "sfx", "variant") if k in x}})
             continue
         f = Path(str(x.get("file", "")))
         if not f.is_absolute():
@@ -814,7 +836,7 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
         out.append({"kind": x.get("kind") or "full", "file": str(f), "at": round(at, 2),
                     "dur": float(x.get("dur") or avg), "start": float(x.get("start") or 0),
                     "label": x.get("label") or "", "subs": x.get("subs") or [],
-                    **{k: x[k] for k in ("x", "y", "frame", "scale", "pip", "crop", "keywords", "aspect", "focus_x", "tilt", "sfx") if k in x}})
+                    **{k: x[k] for k in ("x", "y", "frame", "scale", "pip", "crop", "keywords", "aspect", "focus_x", "tilt", "sfx", "variant") if k in x}})
     for a, b in d.get("zooms") or []:
         zooms.append((round(_remap(float(a), ivs), 2), round(_remap(float(b), ivs), 2)))
     return sorted(out, key=lambda z: z["at"]), zooms
@@ -831,14 +853,14 @@ def source_time(t: float, ivs: list[tuple[float, float]]) -> float:
 
 
 def preview(out_folder: str, look: dict | None, times: list[float], dest: str, source: str | None = None,
-            fonts: str | None = None) -> list[str]:
+            fonts: str | None = None, edit_json: Path | None = None) -> list[str]:
     """편집 시안: 영상을 다시 만들지 않고, 고른 순간의 완성 화면(색·챕터 탭·끼워 넣기·작은 창·제목 화면·자막)을 사진으로. 몇 초면 끝난다."""
     from . import compose
     import numpy as np
     from PIL import Image
     out, dst = Path(out_folder), Path(dest)
     dst.mkdir(parents=True, exist_ok=True)
-    d = json.loads((out / "작업" / "edit.json").read_text(encoding="utf-8"))
+    d = json.loads(Path(edit_json or (out / "작업" / "edit.json")).read_text(encoding="utf-8"))
     ivs, its = [tuple(x) for x in d["intervals"]], d["items"]
     st, _ = resolve(d.get("style") or "유잡스 기본")
     src = Path(source or d["source"])
@@ -901,7 +923,8 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
             fr = dst / f"_ins_{i}.png"
             if it.get("kind") == "mg":  # 모션그래픽: 그 순간의 한 장
                 from . import motion
-                st_ = motion.still(str(it.get("mg")), {**({"values": True} if (lk.get("mg") or {}).get("values") else {}), **(it.get("data") or {})},
+                st_ = motion.still(str(it.get("mg")), {**({"values": True} if (lk.get("mg") or {}).get("values") else {}),
+                                                       **({"director": True} if compose.is_plus(it, lk) else {}), **(it.get("data") or {})},
                                    b - a, at=min(t - a, b - a - 0.05),
                                    look=lk.get("mg")).convert("RGBA")
                 if motion.KINDS.get(str(it.get("mg")), {}).get("type") == "overlay":
@@ -926,11 +949,27 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
                 if fx is None and phone and fp is not None and fp.suffix.lower() not in compose.IMG_EXT:
                     fx = compose.subject_x(fp)  # 완성본과 같은 방식(사람 쪽)으로 자른다
                 sc = float(it.get("scale") or (pop.get("phone_scale", 0.2) if phone else pop.get("scale", 0.4)))
-                cp = compose.card(fr, dst / f"_card_{i}.png", width=int(1920 * sc),
-                                  border=int(pop.get("border", 6)), radius=int(pop.get("radius", 14)), frame=frm,
-                                  aspect=compose._f(it.get("aspect", None if phone else pop.get("aspect"))), focus_x=fx,
+                plus = compose.is_plus(it, lk)
+                D = compose.DIRECTOR
+                asp = compose._f(it.get("aspect", None if phone else pop.get("aspect")))
+                cw = int(1920 * sc)
+                if plus:
+                    cw = int(1920 * D["phone_scale"]) if phone else (int(1080 * D["card_h"] * (asp or 0.75)) if (asp or 0) < 1.2 else 960)
+                cp = compose.card(fr, dst / f"_card_{i}.png", width=cw,
+                                  border=int(pop.get("border", 6) * (1.4 if plus and not phone else 1)), radius=int(pop.get("radius", 14)), frame=frm,
+                                  aspect=asp, focus_x=fx,
                                   shadow=pop.get("shadow", True), phone_aspect=float(pop.get("phone_aspect", 2.05)))
                 cim = Image.open(cp).convert("RGBA")
+                if plus:  # 감독판: 뒤는 어둡고 흐리게, 자료를 크게 왼쪽에
+                    from PIL import ImageFilter
+                    im = im.filter(ImageFilter.BoxBlur(D["blur"]))
+                    im.alpha_composite(Image.new("RGBA", im.size, (0, 0, 0, int(255 * D["dim"]))))
+                    cim = cim.rotate(-(D["phone_tilt"] if phone else D["card_tilt"]), resample=Image.BICUBIC, expand=True)
+                    cx, cy = (D["phone_cx"], D["phone_cy"]) if phone else (D["card_cx"], D["card_cy"])
+                    px_, py_ = int(1920 * cx - cim.width / 2), int(1080 * cy - cim.height / 2)
+                    im.alpha_composite(cim, (px_, py_))
+                    _box(cim, px_, py_, i)
+                    continue
                 if phone:  # 완성본처럼 살짝 기울이고 휴대폰 자리에
                     cim = cim.rotate(-float(it.get("tilt", pop.get("phone_tilt", -4))), resample=Image.BICUBIC, expand=True)
                     px_, py_ = int(it.get("x", pop.get("phone_x", 70))), int(it.get("y", pop.get("phone_y", 110)))
@@ -953,10 +992,22 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
                 if isinstance(cr, (list, tuple)) and len(cr) == 4:
                     pic = pic.crop((int(cr[0]), int(cr[1]), int(cr[0]) + int(cr[2]), int(cr[1]) + int(cr[3])))
                 s_ = max(1920 / pic.width, 1080 / pic.height)
+                if compose.is_plus(it, lk) and it.get("kind") != "mg" and not it.get("mg"):  # 감독판: 천천히 다가가기(완성본과 같게)
+                    s_ *= 1 + 0.08 * min(1.0, max(0.0, (t - a) / max(b - a, 0.5)))
                 pic = pic.resize((int(pic.width * s_ + 1), int(pic.height * s_ + 1)))
                 pic = pic.crop(((pic.width - 1920) // 2, (pic.height - 1080) // 2, (pic.width - 1920) // 2 + 1920, (pic.height - 1080) // 2 + 1080))
                 im = pic.convert("RGBA")
-                if it.get("pip", pipc.get("enabled", False)):
+                if compose.is_plus(it, lk) and it.get("kind") != "mg" and not it.get("mg"):
+                    yy, xx = np.mgrid[0:1080, 0:1920].astype(np.float32)
+                    r2 = ((xx - 960) / 960) ** 2 + ((yy - 540) / 540) ** 2
+                    vig = Image.fromarray(np.clip(r2 * 70, 0, 120).astype(np.uint8))
+                    im.paste(Image.new("RGBA", im.size, (0, 0, 0, 255)), (0, 0), vig)
+                bub = (not it.get("pip", pipc.get("enabled", False)) and compose.is_plus(it, lk)
+                       and it.get("kind") != "mg" and not it.get("mg"))
+                if it.get("pip", pipc.get("enabled", False)) or bub:
+                    pipc_keep = pipc
+                    if bub:  # 감독판: 말하는 사람 동그란 창(완성본과 같게)
+                        pipc = dict(compose.BUBBLE, _sx=pipc.get("_sx")) if pipc.get("_sx") is not None else dict(compose.BUBBLE)
                     pw, ph = int(pipc.get("w", 424)), int(pipc.get("h", 604))
                     px, py = int(pipc.get("x", 1438)), int(pipc.get("y", 148))
                     r, bd = int(pipc.get("radius", 30)), int(pipc.get("border", 3))
@@ -973,6 +1024,8 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
                     im.alpha_composite(pl, (px - bd - 24, py - bd - 24))
                     mk = Image.open(compose.rounded_mask(pw, ph, r, dst / "_mask.png")).convert("L")
                     im.paste(sp.convert("RGB"), (px, py), mk)
+                    if bub:
+                        pipc = dict(pipc_keep, _sx=pipc.get("_sx")) if pipc.get("_sx") is not None else pipc_keep
         title = False
         for k, (a, name) in enumerate(chs):
             if mode in ("title", "tabs+title") and a <= t <= a + tdur:
@@ -1085,12 +1138,26 @@ def render_mg(inserts: list[dict], work: Path, fps: int, log: Callable[[str], No
             dat = dict(it.get("data") or {})
             if (mg_look or {}).get("values"):
                 dat.setdefault("values", True)
+            if it.get("variant") == "plus" or (mg_look or {}).get("director"):  # 감독판 그래프
+                dat.setdefault("director", True)
             f, typ = motion.render(str(it.get("mg")), dat, float(it["dur"]), work / f"mg_{k}", fps=30, ffmpeg=ffmpeg(),
                                    look=mg_look)
             out.append({**it, "file": str(f), "kind": "full" if typ == "full" else "overlay", "start": 0})
         except Exception as e:  # noqa: BLE001
             log(f"모션그래픽을 못 그렸어요({it.get('mg')}): {str(e)[:80]}")
     return out
+
+
+def bgm_cfg(look: dict | None) -> dict | None:
+    """배경음악 설정: 편집 스타일에 있으면 그것, 없으면 앱 설정(영상 만들기 화면에서 고른 것)."""
+    if isinstance(look, dict) and isinstance(look.get("bgm"), dict):
+        return look["bgm"]
+    try:
+        from . import run as R
+        b = R.load_settings().get("bgm")
+    except Exception:  # noqa: BLE001
+        return None
+    return b if isinstance(b, dict) and any(b.get(k) not in (None, "", "none") for k in ("intro", "outro", "under")) else None
 
 
 def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: Path, work: Path,
@@ -1139,6 +1206,9 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
     ass_arg = str(ass).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     fonts_arg = str(fonts).replace("\\", "/").replace(":", "\\:")
     final = out / "최종.mp4"
+    bcfg = bgm_cfg(look)
+    if bcfg and not (look or {}).get("bgm"):
+        look = {**(look or {}), "bgm": bcfg}
     if look or inserts or zooms:
         from . import compose
 
@@ -1167,3 +1237,121 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
         p.unlink(missing_ok=True)
     return {"final": str(final), "srt": str(srt), "folder": str(out),
             "after": round(float(sum(b - a for a, b in ivs)), 1), "cuts": len(ivs), "lines": len(subs)}
+
+
+# ---------- 스토리보드: 컷마다 '레퍼런스 방식'과 '더 개선된 방식' 사진을 나란히, 회원이 골라서 만든다 ----------
+PLUS_WHY = {  # 사진만으로 안 보이는 움직임까지, 개선 방식이 무엇을 바꾸는지 한 줄로
+    "talk": "두 줄마다 얼굴 쪽으로 가까운 컷(1.18배)으로 바꿔, 카메라 두 대로 찍은 것처럼 지루함을 덜어요",
+    "emph": "강조 줄에서 화면을 확 당기고(1.22배), 강조 자막을 1.2배 크게, 핵심어가 톡 튀어나와요",
+    "사진 카드": "자료를 화면 높이의 78%로 크게, 뒤는 흐리고 어둡게 깔아 자료에만 눈이 가요",
+    "휴대폰 속 영상": "휴대폰을 크게 왼쪽에 띄우고 뒤는 흐리게, 살짝 둥실 떠 있어요",
+    "화면 가득 자료": "자료가 천천히 다가오고 가장자리를 어둡게, 오른쪽 위 동그란 창에 내가 계속 보여요",
+    "막대 그래프": "말하는 막대만 빛나고 나머지는 흐리게, 숫자가 올라가며 세어져요",
+    "선 그래프": "두 선 사이를 색으로 채우고 '격차'를 짚어 줘서 차이가 한눈에 보여요",
+    "아이콘 목록": "아이콘과 글씨를 크게, 왼쪽을 어둡게 깔아 멀리서도 읽혀요",
+}
+
+
+def _plus_why(key: str, label: str) -> str:
+    if key in PLUS_WHY:
+        return PLUS_WHY[key]
+    return next((v for k, v in PLUS_WHY.items() if k in label), "레퍼런스보다 크고 또렷하게 보여 줘요")
+
+
+MG_NAMES = {"bars": "막대 그래프", "lines": "선 그래프", "counter": "숫자 세기", "title": "큰 글씨", "list": "아이콘 목록", "dots": "점 판"}
+
+
+def _cut_label(x: dict) -> str:
+    if x.get("kind") == "mg" or x.get("mg"):
+        return "모션그래픽 · " + MG_NAMES.get(str(x.get("mg")), str(x.get("mg")))
+    if x.get("kind") == "popup":
+        return "휴대폰 속 영상" if str(x.get("frame") or "") == "phone" else "사진 카드"
+    return "화면 가득 자료"
+
+
+def storyboard(out_folder: str, log: Callable[[str], None] = lambda m: None) -> dict:
+    """끼워 넣기·강조 자막·긴 말하기 구간을 컷으로 나눠, 컷마다 두 방식의 시안 사진을 만든다(영상은 만들지 않음, 1분 안팎).
+    결과는 작업/스토리보드/storyboard.json. 회원이 고른 것은 edit.json의 board에 남고 다시 만들 때 반영된다."""
+    from . import compose
+    from . import style as SY
+    out = Path(out_folder)
+    work = out / "작업"
+    d = json.loads((work / "edit.json").read_text(encoding="utf-8"))
+    _, look = resolve(d.get("style") or "유잡스 기본")
+    if not look:
+        raise RuntimeError("스토리보드는 레퍼런스로 만든 편집 스타일에서 쓸 수 있어요. 편집 스타일을 먼저 골라 주세요.")
+    ivs, its = [tuple(x) for x in d["intervals"]], d["items"]
+    board = d.get("board") or {}
+    base = {k: v for k, v in look.items() if k != "plus"}
+    cuts = []
+    for n, x in enumerate(d.get("inserts") or []):
+        if "s" in x:
+            src_s = float(x["s"])
+        else:
+            i = int(x.get("line", 0)) - 1
+            if not (0 <= i < len(its)):
+                continue
+            src_s = its[i]["s"]
+        at, dur = _remap(src_s, ivs), float(x.get("dur") or 5)
+        line = next((it["t"] for it in its if it["s"] <= src_s + 0.05 <= it["e"] + 0.3), "")
+        if str(x.get("mg")) in ("dots", "counter", "title"):  # 아직 개선 방식이 없는 틀은 고를 게 없어서 빼요
+            continue
+        cuts.append({"key": f"ins:{n}", "label": _cut_label(x), "t": round(at + max(0.3, min(dur * 0.75, dur - 0.4)), 2),
+                     "line": line, "choice": board.get(f"ins:{n}", "ref")})
+    ex = overlays(its, ivs)
+    ems = [(a, b, t) for a, b, t, k in ex if k == "emph"]
+    if ems:
+        a, b, t = ems[0]
+        cuts.append({"key": "emph", "label": "강조 자막 (모든 강조 줄에 같이)", "t": round(max(a + 0.2, b - 0.25), 2), "line": t,
+                     "choice": board.get("emph", "ref")})
+    lines_ = [(a, b) for a, b, _ in place(its, ivs)]
+    ins0, zms0 = plan_inserts(d, base, out.parent, [])
+    plan = compose.zoom_plan({**apply_board(base, {"talk": "plus"}), "_lines": lines_, "_inserts": ins0},
+                             zms0, [(a, b) for a, b, _ in ems])
+    talk = next((p for p in plan if p[2] == "cut" and p[0] > 10), None)
+    if talk:
+        cuts.append({"key": "talk", "label": "긴 말하기 구간 (한자리 촬영)", "t": round((talk[0] + talk[1]) / 2, 2),
+                     "line": next((t for a, b, t in place(its, ivs) if a <= (talk[0] + talk[1]) / 2 <= b), ""),
+                     "choice": board.get("talk", "ref")})
+    cuts.sort(key=lambda c: c["t"])
+    dst = work / "스토리보드"
+    dst.mkdir(parents=True, exist_ok=True)
+    times = [c["t"] for c in cuts]
+    log(f"컷 {len(cuts)}개 시안 만드는 중…")
+    d_ref = dict(d, board={})
+    d_plus = dict(d, board={c["key"]: "plus" for c in cuts})
+    (work / "_sb_ref.json").write_text(json.dumps(d_ref, ensure_ascii=False), encoding="utf-8")
+    (work / "_sb_plus.json").write_text(json.dumps(d_plus, ensure_ascii=False), encoding="utf-8")
+    ref_imgs = preview(str(out), base, times, str(dst / "레퍼런스"), edit_json=work / "_sb_ref.json")
+    plus_look = apply_board(SY.with_plus({**base, "plus": {"items": ["numbers"]}}), {"emph": "plus", "talk": "plus"})
+    plus_imgs = preview(str(out), plus_look, times, str(dst / "개선"), edit_json=work / "_sb_plus.json")
+    for c, r, p in zip(cuts, ref_imgs, plus_imgs):
+        c["ref_img"], c["plus_img"] = r, p
+        c["time"] = f"{int(c['t'] // 60)}:{int(c['t'] % 60):02d}"
+        c["why"] = _plus_why(c["key"], c["label"])
+    res = {"cuts": cuts, "folder": str(out), "made": datetime_now()}
+    (dst / "storyboard.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    return res
+
+
+def datetime_now() -> str:
+    from datetime import datetime
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+def board_choose(out_folder: str, key: str, choice: str) -> dict:
+    """스토리보드에서 컷 하나의 방식을 고른다('ref' 레퍼런스 방식 / 'plus' 더 개선된 방식)."""
+    if choice not in ("ref", "plus"):
+        raise ValueError("choice는 'ref' 또는 'plus'예요.")
+    work = Path(out_folder) / "작업"
+    d = json.loads((work / "edit.json").read_text(encoding="utf-8"))
+    d.setdefault("board", {})[key] = choice
+    (work / "edit.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    sb = work / "스토리보드" / "storyboard.json"
+    if sb.exists():
+        j = json.loads(sb.read_text(encoding="utf-8"))
+        for c in j.get("cuts", []):
+            if c["key"] == key:
+                c["choice"] = choice
+        sb.write_text(json.dumps(j, ensure_ascii=False, indent=1), encoding="utf-8")
+    return d["board"]

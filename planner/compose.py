@@ -408,6 +408,21 @@ def _esc(p: Path) -> str:
     return str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
 
 
+# 감독판(더 개선된 방식)의 자리·크기. 레퍼런스 방식보다 자료를 크게, 뒤는 어둡고 흐리게, 톡 튀어나오며 등장.
+DIRECTOR = {"card_h": 0.78, "card_cx": 0.29, "card_cy": 0.47, "card_tilt": -2.0,
+            "phone_scale": 0.235, "phone_cx": 0.26, "phone_cy": 0.5, "phone_tilt": -3.0, "dim": 0.5, "blur": 10}
+
+
+BUBBLE = {"w": 300, "h": 300, "x": 1556, "y": 64, "radius": 150, "border": 5}  # 감독판 화면 가득 자료 위 말하는 사람 동그란 창
+
+
+def is_plus(it: dict, look: dict | None) -> bool:
+    v = it.get("variant")
+    if v:
+        return v == "plus"
+    return bool(((look or {}).get("plus") or {}).get("inserts"))
+
+
 def zoom_plan(look: dict | None, punches: list, emph: list) -> list[tuple]:
     """화면 확대 계획. 레퍼런스(애드 스타일)에서 잰 규칙:
     - 강조 줄('push'): 줄이 시작되면 1.0에서 천천히 계속 당겨(초당 약 0.06) 최대 1.2, 줄이 끝나면 바로 1.0으로(컷). 효과음 없음.
@@ -427,7 +442,8 @@ def zoom_plan(look: dict | None, punches: list, emph: list) -> list[tuple]:
             if mode == "push":
                 out.append((a, b, "push", float(z.get("push_to") or 1.2), float(z.get("push_rate") or 0.06)))
             else:
-                out.append((a, b, "punch", float(z.get("scale") or 1.1), float(z.get("ease") or 0.12)))
+                out.append((a, b, "punch", float(z.get("emph_scale") or z.get("scale") or 1.1),
+                            float(z["emph_ease"]) if z.get("emph_ease") is not None else float(z.get("ease") or 0.12)))
     br = z.get("breath")
     if br and lk.get("_lines"):  # 개선 방식: 다른 확대·강조가 없는 긴 말하기 구간에서 몇 줄마다 화면을 살짝 당겼다 놓기(컷)
         busy = [(a - 1, b + 1) for a, b in emph or []] + [(a - 1, b + 1) for a, b in punches or []]
@@ -473,6 +489,64 @@ def zoom_expr(plan: list) -> str:
         elif kind == "open":
             terms.append(f"{win}*{v[0] - 1:.4f}*pow(1-(t-{a:.3f})/{b - a:.3f},2)")
     return "1+" + "+".join(terms) if terms else "1"
+
+
+def bgm_parts(cfg: dict | None, total: float) -> list[tuple[str, str, float, float, float]]:
+    """배경음악을 놓을 자리: [(이름, 자리, 시작초, 길이초, 크기dB)]. 자리는 intro·outro·under(영상 전체 밑).
+    크기는 목소리 기준. 말소리가 나오면 덕킹으로 더 작아진다."""
+    if not isinstance(cfg, dict) or total <= 0:
+        return []
+    out = []
+    under = cfg.get("under")
+    if under and under != "none":
+        out.append((str(under), "under", 0.0, total, float(cfg.get("under_db", -24))))
+    g = float(cfg.get("gain_db", -12))
+    isec, osec = float(cfg.get("intro_sec", 8)), float(cfg.get("outro_sec", 10))
+    if cfg.get("intro") and cfg["intro"] != "none" and not under:
+        out.append((str(cfg["intro"]), "intro", 0.0, min(isec, total), g))
+    if cfg.get("outro") and cfg["outro"] != "none" and not under:
+        a = max(0.0, total - osec)
+        if out and out[-1][1] == "intro" and a < out[-1][3]:  # 아주 짧은 영상: 인트로와 겹치지 않게
+            a = out[-1][3]
+        if total - a > 1.5:
+            out.append((str(cfg["outro"]), "outro", a, total - a, g))
+    return out
+
+
+def bgm_chains(cfg: dict | None, work: Path, total: float, inputs: list, chains: list, n: int) -> list[str]:
+    """배경음악 입력과 필터(이어 돌리기 → 자르기 → 들어오고 나가기 → 목소리 밑으로 덕킹)를 붙이고 섞을 이름표를 돌려준다.
+    [voice]는 덕킹 신호로 쓰려고 나눠 둔다(asplit)."""
+    parts = bgm_parts(cfg, total)
+    if not parts:
+        return []
+    from . import bgm as B
+    duck = (cfg or {}).get("duck", True) is not False
+    if duck:
+        chains.append(f"[voice]asplit={len(parts) + 1}[voice]" + "".join(f"[sc{i}]" for i in range(len(parts))))
+    tags = []
+    for i, (name, where, a, d, g) in enumerate(parts):
+        try:
+            wav = B.cached(name, work)
+        except Exception:  # noqa: BLE001
+            if duck:
+                chains.append(f"[sc{i}]anullsink")
+            continue
+        inputs.extend(["-stream_loop", "-1", "-i", str(wav)])
+        fi = 1.0 if where != "intro" else 0.05
+        fo = 2.5 if where != "under" else 3.0
+        ms = int(round(a * 1000))
+        c = (f"[{n + len(tags)}:a]aresample=48000,atrim=0:{d:.3f},asetpts=PTS-STARTPTS,volume={g}dB,"
+             f"afade=t=in:st=0:d={fi},afade=t=out:st={max(0.0, d - fo):.3f}:d={fo},adelay={ms}|{ms}")
+        if duck:
+            # 말소리가 나오면 배경음악을 약 8~10dB 낮춘다(말이 끝나면 0.5초에 걸쳐 돌아옴)
+            chains.append(f"{c}[bg{i}]")
+            ratio = 3 if where == "under" else 6  # 영상 전체 밑에 깔 때는 살짝만, 인트로·아웃트로는 말이 나오면 확
+            chains.append(f"[bg{i}][sc{i}]sidechaincompress=threshold=0.03:ratio={ratio}:attack=15:release=500:makeup=1[bgd{i}]")
+            tags.append(f"[bgd{i}]")
+        else:
+            chains.append(f"{c}[bgd{i}]")
+            tags.append(f"[bgd{i}]")
+    return tags
 
 
 def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict | None, inserts: list[dict],
@@ -530,13 +604,20 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
         elif it.get("kind") == "popup" and f.suffix.lower() not in IMG_EXT and str(it.get("frame") or "") == "phone":
             # 휴대폰 목업 안에서 세로 영상이 실제로 재생된다(레퍼런스 방식). 살짝 기울임.
             pop = look.get("broll", {}).get("popup", {}) if isinstance(look.get("broll"), dict) else {}
-            pw = int(W * float(it.get("scale") or pop.get("phone_scale", 0.2)))
+            plus = is_plus(it, look)
+            pw = int(W * (DIRECTOR["phone_scale"] if plus else float(it.get("scale") or pop.get("phone_scale", 0.2))))
             pa = float(pop.get("phone_aspect", 2.05))
             bez, (sx, sy, sw, sh) = phone_bezel(pw, work / f"phone_{pw}_{pa}.png", pa)
             smask = rounded_mask(sw, sh, max(8, int(sw * 0.11)), work / f"phonescr_{sw}x{sh}.png")
-            ang = float(it.get("tilt", pop.get("phone_tilt", -4)))
+            ang = DIRECTOR["phone_tilt"] if plus else float(it.get("tilt", pop.get("phone_tilt", -4)))
             x = it.get("x", pop.get("phone_x", 70))
             y = it.get("y", pop.get("phone_y", 110))
+            if plus:  # 감독판: 휴대폰을 크게(화면 높이 약 85%), 왼쪽 1/4 자리에, 뒤는 어둡고 흐리게, 살짝 떠 있게
+                x = f"{W * DIRECTOR['phone_cx']:.0f}-w/2"
+                y = f"{H * DIRECTOR['phone_cy']:.0f}-h/2+6*sin(2*PI*(t-{a:.2f})/3)"
+                chains.append(f"{v}boxblur={DIRECTOR['blur']}:2:enable='between(t,{a:.2f},{a + d:.2f})',"
+                              f"drawbox=x=0:y=0:w=iw:h=ih:color=black@{DIRECTOR['dim']}:t=fill:enable='between(t,{a:.2f},{a + d:.2f})'[pd{k}]")
+                v = f"[pd{k}]"
             # 가로 자료면 가운데가 아니라 사람·움직임이 있는 쪽을 세로로 잘라 낸다(가운데 자르기는 노트북 화면 조각만 남았다)
             fx = float(it["focus_x"]) if it.get("focus_x") is not None else subject_x(f)
             chains.append(f"{_vid(f, float(it.get('start') or 0), d)},crop='min(iw,ih*{sw}/{sh})':ih:'(iw-ow)*{fx:.3f}':0,"
@@ -547,7 +628,7 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
             chains.append(f"{_img(bez, d + 0.5, fps)},format=rgba[pb{k}]")
             chains.append(f"[pb{k}][ps{k}]overlay=x={sx}:y={sy}:shortest=1,rotate={ang}*PI/180:c=none:ow=rotw(iw):oh=roth(ih),"
                           f"fade=t=in:st=0:d=0.2:alpha=1,setpts=PTS-STARTPTS+{a:.3f}/TB[ph{k}]")
-            chains.append(f"{v}[ph{k}]overlay=x={x}:y={y}:enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
+            chains.append(f"{v}[ph{k}]overlay=x='{x}':y='{y}':enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
         elif it.get("kind") == "popup":
             png = work / f"card_{k}.png"
             src = f
@@ -555,17 +636,33 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 src = work / f"card_src_{k}.png"
                 run(["-y", "-ss", str(float(it.get("start") or 0)), "-i", str(f), "-frames:v", "1", str(src)])
             pop = look.get("broll", {}).get("popup", {}) if isinstance(look.get("broll"), dict) else {}
-            card(src, png, width=int(W * float(it.get("scale") or pop.get("scale", 0.4))), border=int(pop.get("border", 6)),
+            plus = is_plus(it, look)
+            asp = _f(it.get("aspect", pop.get("aspect")))
+            cw = int(W * float(it.get("scale") or pop.get("scale", 0.4)))
+            if plus:  # 감독판: 카드 높이를 화면의 78%로(비율 유지), 왼쪽 1/3 자리
+                cw = int(H * DIRECTOR["card_h"] * (asp or 0.75)) if (asp or 0) < 1.2 else int(W * 0.5)
+            card(src, png, width=cw, border=int(pop.get("border", 6) * (1.4 if plus else 1)),
                  radius=int(pop.get("radius", 14)), frame=str(it.get("frame") or pop.get("frame") or "white"),
-                 aspect=_f(it.get("aspect", pop.get("aspect"))), focus_x=_f(it.get("focus_x")), shadow=pop.get("shadow", True))
+                 aspect=asp, focus_x=_f(it.get("focus_x")), shadow=pop.get("shadow", True))
+            if plus and DIRECTOR["card_tilt"]:
+                from PIL import Image as _I
+                _I.open(png).rotate(-DIRECTOR["card_tilt"], resample=_I.BICUBIC, expand=True).save(png)
             x = it.get("x", pop.get("x", "(W-w)/2"))
             y = it.get("y", pop.get("y", "(H-h)/2-60"))
-            # 뒤를 살짝 어둡게 + 카드가 살짝 커지며 등장
-            if pop.get("dim", True):  # 뒤를 살짝 어둡게 (스타일에 따라 끔)
-                chains.append(f"{v}drawbox=x=0:y=0:w=iw:h=ih:color=black@0.35:t=fill:enable='between(t,{a:.2f},{a + d:.2f})'[d{k}]")
+            if plus:
+                chains.append(f"{v}boxblur={DIRECTOR['blur']}:2:enable='between(t,{a:.2f},{a + d:.2f})',"
+                              f"drawbox=x=0:y=0:w=iw:h=ih:color=black@{DIRECTOR['dim']}:t=fill:enable='between(t,{a:.2f},{a + d:.2f})'[d{k}]")
+                # 톡 튀어나오며 등장: 0.25초 동안 0.86배 → 1배
+                chains.append(f"{_img(png, d + 0.5, fps)},format=rgba,fade=t=in:st=0:d=0.2:alpha=1,"
+                              f"scale=w='trunc(iw*(0.86+0.14*min(1,t/0.25))/2)*2':h=-2:eval=frame,setpts=PTS+{a:.3f}/TB[c{k}]")
+                x, y = f"{W * DIRECTOR['card_cx']:.0f}-w/2", f"{H * DIRECTOR['card_cy']:.0f}-h/2"
             else:
-                chains.append(f"{v}null[d{k}]")
-            chains.append(f"{_img(png, d + 0.5, fps)},format=rgba,fade=t=in:st=0:d=0.18:alpha=1,setpts=PTS+{a:.3f}/TB[c{k}]")
+                # 뒤를 살짝 어둡게 + 카드가 살짝 커지며 등장
+                if pop.get("dim", True):  # 뒤를 살짝 어둡게 (스타일에 따라 끔)
+                    chains.append(f"{v}drawbox=x=0:y=0:w=iw:h=ih:color=black@0.35:t=fill:enable='between(t,{a:.2f},{a + d:.2f})'[d{k}]")
+                else:
+                    chains.append(f"{v}null[d{k}]")
+                chains.append(f"{_img(png, d + 0.5, fps)},format=rgba,fade=t=in:st=0:d=0.18:alpha=1,setpts=PTS+{a:.3f}/TB[c{k}]")
             chains.append(f"[d{k}][c{k}]overlay=x='{x}':y='{y}':enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
         else:
             if f.suffix.lower() in IMG_EXT:
@@ -574,10 +671,17 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 src = _vid(f, float(it.get("start") or 0), d)
             cr = it.get("crop")  # 화면 녹화의 플레이어 막대·여백 잘라 내기 [x, y, w, h] (원본 픽셀)
             crop = f"crop={int(cr[2])}:{int(cr[3])}:{int(cr[0])}:{int(cr[1])}," if isinstance(cr, (list, tuple)) and len(cr) == 4 else ""
-            chains.append(f"{src},{crop}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={fps},format=yuv420p,"
+            kb = ""
+            if is_plus(it, look) and not it.get("mg"):  # 감독판: 자료 화면도 천천히 다가가고(1→1.08) 가장자리를 살짝 어둡게
+                kb = (f"scale=w='trunc({W}*(1+0.08*min(1,t/{max(d, 0.5):.2f}))/2)*2':h=-2:eval=frame,crop={W}:{H},vignette=PI/5,")
+            chains.append(f"{src},{crop}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={fps},{kb}format=yuv420p,"
                           f"setpts=PTS-STARTPTS+{a:.3f}/TB[b{k}]")
             use_pip = it.get("pip", pip_cfg.get("enabled", False))
-            if use_pip:  # 자료 화면 위 오른쪽에 말하는 사람 작은 창(둥근 모서리·흰 테두리)
+            pcfg = pip_cfg
+            if not use_pip and is_plus(it, look) and not it.get("mg"):  # 감독판: 자료가 화면을 덮어도 말하는 사람이 오른쪽 위 동그란 창에 남아 있게
+                use_pip, pcfg = True, dict(BUBBLE)
+            if use_pip:
+                pip_cfg_saved, pip_cfg = pip_cfg, pcfg  # 자료 화면 위 오른쪽에 말하는 사람 작은 창(둥근 모서리·흰 테두리)
                 pw, ph = int(pip_cfg.get("w", 424)), int(pip_cfg.get("h", 604))
                 px, py = int(pip_cfg.get("x", 1438)), int(pip_cfg.get("y", 148))
                 r, bd = int(pip_cfg.get("radius", 30)), int(pip_cfg.get("border", 3))
@@ -607,6 +711,7 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 chains.append(f"{v}[b{k}]overlay={en}:eof_action=pass[ob{k}]")
                 chains.append(f"[ob{k}][pl{k}]overlay=x={px - bd - 24}:y={py - bd - 24}:{en}:eof_action=pass[op{k}]")
                 chains.append(f"[op{k}][spm{k}]overlay=x={px}:y={py}:{en}:eof_action=pass[o{k}]")
+                pip_cfg = pip_cfg_saved
             else:
                 chains.append(f"{v}[b{k}]overlay=enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
         v = f"[o{k}]"
@@ -652,6 +757,9 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
         for i, (a, _) in enumerate(chapters):
             add_fx(fx.get("chapter"), a, f"h{i}")
     chains.append(f"[0:a]loudnorm=I={loudness}:TP=-1.5:LRA=11,aresample=48000[voice]")
+    for tag in bgm_chains(look.get("bgm"), work, total, inputs, chains, n):
+        fxi.append(tag)
+        n += 1
     if fxi:
         chains.append(f"[voice]{''.join(fxi)}amix=inputs={len(fxi) + 1}:normalize=0:duration=first,alimiter=limit=0.95[a]")
     else:

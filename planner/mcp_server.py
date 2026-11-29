@@ -97,15 +97,21 @@ TOOLS = [
     {"name": "video_status", "description": "make_video / edit_video 진행 상황.", "inputSchema": _o({})},
     {"name": "analyze_edit_style", "description": "편집 스타일 따라 하기 1단계: 회원이 준 유튜브 링크(또는 내 컴퓨터 영상 파일)를 받아 1초 2장씩 재서 자막 위치·크기·테두리, 로고 자리, 색감, 확대 빈도, 화면 가득 B롤·작은 창의 빈도와 길이, 효과음을 숫자로 내고, 대표 장면 사진을 돌려준다. 처음 부르면 시작하고(2~5분), 다시 부르면 결과. 결과에는 처음부터 끝까지 1초마다 한 장씩 모은 '전체 흐름' 사진(timeline)도 있다: 한 장도 건너뛰지 말고 모두 보고 편집 요소 목록(inventory)을 만든 뒤, 애매한 순간은 look_at_reference로 프레임 단위로 확대해 본다. 그다음 how_to_use대로 스타일을 정해 save_edit_style로 저장한다.",
      "inputSchema": _o({"url": S, "file": S, "name": {"type": "string", "description": "스타일 이름(예: '인도소년 스타일')"}}, ["name"])},
-    {"name": "compare_board", "description": "작업 전 확인용 '좌·우 비교판': 레퍼런스 요소마다 왼쪽에 레퍼런스 장면(ref_t초), 오른쪽에 회원 영상에 이 스타일을 입힌 시안(our_t초, 완성본 시간)을 나란히 놓은 사진을 만든다. rows: [{what: '강조 자막', ref_t: 103.5, our_t: 76.8, status: '같음'|'비슷'|'다름'|'못 함', note: '다른 점', ref_box: [x,y,w,h], our_box: [x,y,w,h]}]. ref_box(1920×1080 기준, look_at_reference t로 잰 값)를 주면(자료 카드·휴대폰의 our_box는 콘봇이 놓은 자리를 자동으로 씀) 크기·비율·자리 차이를 계산해 적고, 크기·비율이 10% 넘게 또는 자리가 60px 넘게 다르면 '같음/비슷'이라 적어도 '다름'으로 바꾼다. 정직하게 status를 적고, 회원에게 줄마다 '좋아요/고쳐 주세요'를 받은 뒤 영상을 만든다. 사진은 스타일 폴더 '비교판'에도 저장돼 회원이 볼 수 있다. three:true면 '레퍼런스 원본 | 기존 방식 | 레퍼런스 방식 | 더 개선된 방식' 네 칸으로 보여 주고(행마다 old_note·ref_note·plus_note), 회원이 레퍼런스 방식과 개선 방식 중 고르게 한다.",
+    {"name": "compare_board", "description": "작업 전 확인용 '좌·우 비교판': 레퍼런스 요소마다 왼쪽에 레퍼런스 장면(ref_t초), 오른쪽에 회원 영상에 이 스타일을 입힌 시안(our_t초, 완성본 시간)을 나란히 놓은 사진을 만든다. rows: [{what: '강조 자막', ref_t: 103.5, our_t: 76.8, status: '같음'|'비슷'|'다름'|'못 함', note: '다른 점', ref_box: [x,y,w,h], our_box: [x,y,w,h]}]. ref_box(1920×1080 기준, look_at_reference t로 잰 값)를 주면(자료 카드·휴대폰의 our_box는 콘봇이 놓은 자리를 자동으로 씀) 크기·비율·자리 차이를 계산해 적고, 크기·비율이 10% 넘게 또는 자리가 60px 넘게 다르면 '같음/비슷'이라 적어도 '다름'으로 바꾼다. 정직하게 status를 적고, 회원에게 줄마다 '좋아요/고쳐 주세요'를 받은 뒤 영상을 만든다. 사진은 스타일 폴더 '비교판'에도 저장돼 회원이 볼 수 있다. three:true면 '레퍼런스 원본 | 레퍼런스 방식 | 더 개선된 방식' 세 칸으로 보여 주고(행마다 ref_note·plus_note, 콘봇 기본 방식은 보여 주지 않음), 회원이 레퍼런스 방식과 개선 방식 중 고르게 한다.",
      "inputSchema": _o({"name": S, "folder": S, "rows": {"type": "array", "items": {"type": "object"}}, "three": {"type": "boolean"},
                         "plus_items": {"type": "array", "items": {"type": "string"}}}, ["name", "folder", "rows"])},
+    {"name": "storyboard", "description": "스토리보드: 회원 영상의 자료 장면·강조 자막·긴 말하기 구간마다 '레퍼런스 방식'(왼쪽)과 '더 개선된 방식'(오른쪽, 감독판: 자료를 크게·뒤 흐리게, 그래프 강조, 말하는 사람 동그란 창, 강조 줄 확 당기기 등) 사진을 나란히 만든다. action 'make'(1~2분, 사진 돌려줌) → 회원에게 장면마다 고르게 하고 → action 'choose'(choices: {key: 'ref'|'plus'}) → edit_video나 콘봇 앱 '고른 대로 영상 만들기'로 반영. action 'get'은 만든 것 다시 보기. 콘봇 기본(기존 방식)은 보여 주지 않는다.",
+     "inputSchema": _o({"folder": S, "action": {"type": "string", "enum": ["make", "get", "choose"]},
+                        "choices": {"type": "object"}}, ["folder", "action"])},
     {"name": "measure_graphic", "description": "레퍼런스 모션그래픽 장면 한 장(t초)에서 배경 질감(밝기·고운 입자·얼룩·가장자리 어둡기)과 x 세로줄을 지나는 선들의 굵기·색·빛번짐을 숫자로 잰다. 결과 look을 save_edit_style의 style.mg에 넣으면 콘봇이 그리는 그래프 선 두께·빛번짐·배경 질감이 레퍼런스와 같아진다(line_w, white, yellow, glow_white, glow_yellow, glow_r, glow_r_yellow, axis_w, bg_mean, grain, blotch, vignette).",
      "inputSchema": _o({"name": S, "t": {"type": "number"}, "x": {"type": "integer"}}, ["name", "t"])},
     {"name": "sound_check", "description": "효과음 확인: 장면마다 앞 1초~뒤 2초 소리를 그림으로 본다. source 'reference'면 편집 스타일 레퍼런스 영상(name 필요), 'mine'이면 회원 완성본(folder 필요). events: [{t: 초, what: '챕터 화면'}]. 레퍼런스에서 장면 종류마다(작은 창·휴대폰·아이콘 목록 항목·화면 가득 자료·강조 줄·챕터) 효과음이 있는지와 종류를 보고 style.sfx에 그대로 적고(없으면 'none'), 영상을 만든 뒤 mine으로 같은 자리에 소리가 들어갔는지 확인하세요.",
      "inputSchema": _o({"source": S, "name": S, "folder": S, "events": {"type": "array", "items": {"type": "object"}}}, ["source", "events"])},
     {"name": "sfx_list", "description": "콘봇 효과음 모음(60가지 넘음, 모두 콘봇이 코드로 만든 저작권 없는 소리): 이름·분류(전환·나타남·임팩트·확대·좋음·나쁨·글자·숫자)·쓰는 자리. style.sfx 칸(popup·item·overlay·broll·emphasis·zoom·chapter)에 이 이름을 적는다. 레퍼런스 소리 그림과 가장 비슷한 것을 고르고, 같은 소리만 반복되지 않게 장면 성격(좋은 소식=coin·success, 나쁜 소식=wrong·downer, 숫자=count_blips·ding)에 맞춰 inserts의 sfx로 하나씩 바꿀 수도 있다.",
      "inputSchema": _o({})},
+    {"name": "background_music", "description": "콘봇 배경음악(콘봇이 코드로 직접 연주해 만든 저작권 없는 음악 8가지: 잔잔한 피아노·밝은 팝·로파이·시네마틱·희망 엔딩·테크·어쿠스틱·긴장감). action 'list'는 목록과 지금 설정, 'set'은 앞으로 만들 영상에 넣을 음악을 저장(intro·outro: 이름 또는 '' / under: 영상 전체 밑에 깔 이름, intro_sec·outro_sec 초), 'reel'은 전부 12초씩 이어 붙인 들어보기 파일을 회원 폴더(folder)에 만든다. 말이 나오면 음악이 저절로 작아진다(덕킹). 편집 스타일마다 다르게 하려면 save_edit_style의 style.bgm에 같은 모양으로 적는다.",
+     "inputSchema": _o({"action": {"type": "string", "enum": ["list", "set", "reel"]}, "intro": S, "outro": S, "under": S,
+                        "intro_sec": {"type": "number"}, "outro_sec": {"type": "number"}, "folder": S}, ["action"])},
     {"name": "motion_kinds", "description": "콘봇이 직접 그리는 모션그래픽 틀 목록(이름·화면 가득/얹기·데이터 모양·쓰는 때). edit_video inserts의 kind 'mg'에 쓴다.", "inputSchema": _o({})},
     {"name": "look_at_reference", "description": "편집 스타일 레퍼런스 영상을 프레임 단위로 본다. page를 주면 '전체 흐름' 사진 그 장(1부터), start·end·every(초, 최소 0.04=프레임 하나)를 주면 그 구간을 촘촘히(최대 24장, 크게). 자막이 어떻게 나타나는지, 모션 그래픽이 어떻게 움직이는지, 컷·확대가 언제 들어가는지 등을 확인할 때. t(초)만 주면 그 장면 한 장을 1920×1080 좌표 눈금과 함께 — 요소의 자리·크기·비율·테두리를 눈대중 말고 재서 스타일에 넣을 때(zoom [x,y,w,h]로 일부만 크게).",
      "inputSchema": _o({"name": S, "page": {"type": "integer"}, "start": {"type": "number"}, "end": {"type": "number"}, "every": {"type": "number"},
@@ -689,7 +695,7 @@ class Server:
                  "- 먼저 '전체 흐름' 사진을 모두(건너뛰지 말고) 보고 inventory를 만드세요: 시간 / 요소(자막·강조 자막·챕터 표시·자료 화면·작은 창·말하는 사람 작은 창·확대·컷·전환·글자 그래픽·효과음 자리) / 모양 / 위치 / 크기 / 움직임. 애매한 순간은 look_at_reference(start, end, every 0.1)로 확대해 보세요.\n"
                  "- inventory에서 콘봇이 아직 못 만드는 요소는 cannot_do에 적고 회원에게 솔직히 말하세요.\n"
                  "- 모션그래픽: 레퍼런스의 모션그래픽 장면마다 motion_kinds의 틀 중 같은 방식(막대 비교·벌어지는 그래프·카운트업·큰 글씨·아이콘 목록·점 판)을 골라 inventory에 적어 두고, 편집할 때 inserts kind 'mg'로 넣어요. 휴대폰 안에서 쇼츠가 재생되는 장면은 popup + frame 'phone'(세로 영상이 실제로 재생돼요).\n"
-                 "저장한 뒤: edit_video로 회원 영상에 넣을 자리를 정하고(아직 만들지 않아도 돼요), compare_board(three: true)로 '기존 방식·레퍼런스 방식·더 개선된 방식'을 나란히 보여 주고 회원이 레퍼런스 방식과 개선 방식 중 고르게 한 뒤(고른 대로 style.plus 저장), compare_board로 레퍼런스(왼쪽)와 시안(오른쪽)을 요소마다 나란히 보여 주고(ref_box·our_box를 꼭 재서 넣기) '같음/비슷/다름/못 함'을 정직하게 표시해요. 회원이 줄마다 좋다고 하면 그때 영상을 만들어요. 콘봇이 못 하는 요소를 다른 것으로 몰래 바꾸지 마세요.")
+                 "저장한 뒤: edit_video로 회원 영상에 넣을 자리를 정하고(아직 만들지 않아도 돼요), storyboard(make)로 장면마다 '레퍼런스 방식·더 개선된 방식' 사진을 만들어 회원이 장면마다 고르게 하고(콘봇 앱 '스토리보드로 고르기'에서도 고를 수 있어요, 기존 방식은 보여 주지 않아요), compare_board로 레퍼런스(왼쪽)와 시안(오른쪽)을 요소마다 나란히 보여 주고(ref_box·our_box를 꼭 재서 넣기) '같음/비슷/다름/못 함'을 정직하게 표시해요. 회원이 줄마다 좋다고 하면 그때 영상을 만들어요. 콘봇이 못 하는 요소를 다른 것으로 몰래 바꾸지 마세요.")
 
     def t_analyze_edit_style(self, a):
         from . import style as SY
@@ -843,6 +849,56 @@ class Server:
         return {"measured": m, "look": look, "_images": [str(fr)],
                 "how": "look을 save_edit_style의 style.mg로 저장하세요(다른 값은 그대로 두기). 선이 하나도 안 잡히면 x를 선이 지나는 세로줄로 다시 주세요(look_at_reference t로 눈금을 보고)."}
 
+    def t_storyboard(self, a):
+        from . import video as V
+        out = self._out(a["folder"])
+        act = a.get("action") or "get"
+        if act == "choose":
+            ch = _jsonish(a.get("choices")) or {}
+            if not isinstance(ch, dict) or not ch:
+                raise Need("choices를 {key: 'ref' 또는 'plus'}로 주세요. key는 storyboard get의 cuts[].key예요.")
+            board = {}
+            for k, v in ch.items():
+                board = V.board_choose(str(out), str(k), "plus" if str(v) in ("plus", "개선", "더 개선된 방식") else "ref")
+            return {"board": board, "next": "edit_video(또는 콘봇 앱 '고른 대로 영상 만들기')로 다시 만들면 고른 방식이 들어가요."}
+        sb = out / "작업" / "스토리보드" / "storyboard.json"
+        if act == "make" or not sb.exists():
+            res = V.storyboard(str(out))
+        else:
+            res = json.loads(sb.read_text(encoding="utf-8"))
+        cuts = res.get("cuts") or []
+        pages = self._board_pages(cuts, out / "작업" / "스토리보드")
+        return {"cuts": [{k: c.get(k) for k in ("key", "time", "label", "line", "choice", "why")} for c in cuts], "_images": pages,
+                "how": "사진마다 왼쪽=레퍼런스 방식, 오른쪽=더 개선된 방식. 회원에게 장면마다 why(개선 방식이 바꾸는 것)를 한 줄로 설명하고 고르게 하세요."}
+
+    @staticmethod
+    def _board_pages(cuts, dst: Path) -> list[str]:
+        from PIL import Image, ImageDraw, ImageFont
+        from . import compose
+        fp = str(compose.Path(compose.__file__).resolve().parents[1] / "ui" / "fonts" / "Pretendard-Bold.otf")
+        f26 = ImageFont.truetype(fp, 26)
+        tw, th, head, gap, per = 720, 405, 52, 14, 4
+        pages = []
+        for pi in range(0, len(cuts), per):
+            chunk = cuts[pi:pi + per]
+            page = Image.new("RGB", (tw * 2 + gap * 3, (head + th + gap) * len(chunk) + gap), (24, 24, 24))
+            dr = ImageDraw.Draw(page)
+            for k, c in enumerate(chunk):
+                y = gap + k * (head + th + gap)
+                dr.text((gap, y + 10), f"{c.get('time', '')}  {c.get('label', '')}  [{c.get('key')}]", font=f26, fill=(255, 255, 255))
+                for j, key in enumerate(("ref_img", "plus_img")):
+                    x = gap + j * (tw + gap)
+                    try:
+                        page.paste(Image.open(c[key]).convert("RGB").resize((tw, th)), (x, y + head))
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if (c.get("choice") == "plus") == (j == 1):
+                        dr.rectangle((x - 3, y + head - 3, x + tw + 2, y + head + th + 2), outline=(252, 201, 86), width=4)
+            p = dst / f"스토리보드_{pi // per + 1:02d}.jpg"
+            page.save(p, quality=82)
+            pages.append(str(p))
+        return pages
+
     def t_sound_check(self, a):
         from . import style as SY
         from . import video as V
@@ -865,12 +921,38 @@ class Server:
                 "점점 밝아지는 잡음=whoosh, 낮게 '쿵'=hit, 말소리 줄무늬만=없음('none'). style.sfx 칸: popup(작은 창·휴대폰), item(아이콘 목록 항목마다), "
                 "overlay(점 판 등 얹는 그래픽), broll(화면 가득 자료·모션그래픽), emphasis(강조 줄), zoom(순간 확대), chapter(챕터 화면)."}
 
+    def t_background_music(self, a):
+        from . import bgm as B
+        from . import run as R
+        act = a.get("action") or "list"
+        s = R.load_settings()
+        cur = dict(s.get("bgm") or {})
+        if act == "set":
+            for k in ("intro", "outro", "under"):
+                if k in a:
+                    v = str(a.get(k) or "")
+                    if v and v not in B.CATALOG:
+                        raise Need(f"없는 음악이에요: {v}. 있는 것: {', '.join(B.CATALOG)}")
+                    cur[k] = v
+            for k in ("intro_sec", "outro_sec"):
+                if a.get(k) is not None:
+                    cur[k] = max(2.0, min(60.0, float(a[k])))
+            s["bgm"] = cur
+            R.save_settings(s)
+            return {"saved": cur, "next": "다음에 만드는(또는 edit_video로 다시 만드는) 영상부터 들어가요."}
+        if act == "reel":
+            f = self._folder(a.get("folder") or "")
+            p = B.reel(f / "콘봇_배경음악_들어보기.wav")
+            return {"file": str(p), "order": list(B.CATALOG), "how": "회원에게 파일을 열어 들어 보라고 하세요. 12초씩 목록 순서대로 나와요."}
+        return {"music": B.names(), "now": cur}
+
     def t_sfx_list(self, a):
         from . import sfx
         return {"sounds": sfx.names(), "count": len(sfx.CATALOG)}
 
     def _board_three(self, a, rows):
-        """세 가지 비교: 레퍼런스 원본 | 기존 방식(콘봇 기본) | 레퍼런스 방식 | 더 개선된 방식. 회원이 레퍼런스 방식과 개선 방식 중 고른다."""
+        """비교: 레퍼런스 원본 | 레퍼런스 방식 | 더 개선된 방식(감독판). 회원이 레퍼런스 방식과 개선 방식 중 고른다.
+        콘봇 기본(기존 방식)은 회원에게 보여 주지 않는다(회원 요청)."""
         from PIL import Image, ImageDraw, ImageFont
         from . import style as SY
         from . import video as V
@@ -888,21 +970,25 @@ class Server:
         out = self._out(a["folder"])
         dst = d / "비교판"
         ts = [float(r.get("our_t") or 0) for r in rows]
-        old = V.preview(str(out), None, ts, str(dst / "_old"))
         mine = V.preview(str(out), base_look, ts, str(dst / "_ref"))
-        plus = V.preview(str(out), plus_look, ts, str(dst / "_plus"))
+        ej = out / "작업" / "edit.json"
+        ed = json.loads(ej.read_text(encoding="utf-8"))
+        tmp = out / "작업" / "_three_plus.json"
+        tmp.write_text(json.dumps(dict(ed, board={f"ins:{n}": "plus" for n in range(len(ed.get("inserts") or []))}),
+                                  ensure_ascii=False), encoding="utf-8")
+        plus = V.preview(str(out), V.apply_board(plus_look, {"emph": "plus", "talk": "plus"}), ts, str(dst / "_plus"), edit_json=tmp)
         fp = str(compose.Path(compose.__file__).resolve().parents[1] / "ui" / "fonts" / "Pretendard-Bold.otf")
         f30, f22 = ImageFont.truetype(fp, 30), ImageFont.truetype(fp, 22)
         tw, th, head, gap = 600, 338, 60, 12
-        cols = ["레퍼런스 원본", "기존 방식", "레퍼런스 방식", "더 개선된 방식"]
+        cols = ["레퍼런스 원본", "레퍼런스 방식", "더 개선된 방식"]
         pages, per = [], 3
         for pi in range(0, len(rows), per):
             chunk = rows[pi:pi + per]
-            W = tw * 4 + gap * 5
+            W = tw * 3 + gap * 4
             page = Image.new("RGB", (W, 110 + (head + th + 70) * len(chunk)), (24, 24, 24))
             dr = ImageDraw.Draw(page)
             for c, name in enumerate(cols):
-                dr.text((gap + c * (tw + gap), 30), name, font=f30, fill=(255, 210, 0) if c == 3 else (255, 255, 255))
+                dr.text((gap + c * (tw + gap), 30), name, font=f30, fill=(255, 210, 0) if c == 2 else (255, 255, 255))
             for k, r in enumerate(chunk):
                 y = 90 + k * (head + th + 70)
                 dr.rectangle((0, y, W, y + head - 10), fill=(40, 40, 40))
@@ -915,14 +1001,14 @@ class Server:
                     imgs.append(str(fr))
                 except Exception:  # noqa: BLE001
                     imgs.append(None)
-                imgs += [old[pi + k], mine[pi + k], plus[pi + k]]
+                imgs += [mine[pi + k], plus[pi + k]]
                 for c, p in enumerate(imgs):
                     x = gap + c * (tw + gap)
                     if p:
                         page.paste(Image.open(p).convert("RGB").resize((tw, th)), (x, y + head))
-                    if c == 3:
+                    if c == 2:
                         dr.rectangle((x - 3, y + head - 3, x + tw + 2, y + head + th + 2), outline=(255, 210, 0), width=3)
-                for c, key in ((1, "old_note"), (2, "ref_note"), (3, "plus_note")):
+                for c, key in ((1, "ref_note"), (2, "plus_note")):
                     if r.get(key):
                         dr.text((gap + c * (tw + gap), y + head + th + 10), str(r[key])[:30], font=f22, fill=(200, 200, 200))
             p = dst / f"세가지비교_{pi // per + 1:02d}.jpg"

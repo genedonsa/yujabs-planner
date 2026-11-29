@@ -117,6 +117,26 @@ def measure(img: Image.Image, x: int | None = None) -> dict:
     return out
 
 
+def _push(im: Image.Image, t: float, dur: float, amt: float = 0.05, cx: float = 0.5, cy: float = 0.5) -> Image.Image:
+    """감독판: 그래픽 쪽으로 천천히 다가가기(처음 1.0 → 끝 1+amt)."""
+    z = 1 + amt * max(0.0, min(1.0, t / max(dur, 0.1)))
+    if z <= 1.0005:
+        return im
+    w, h = im.size
+    cw, ch = w / z, h / z
+    x0, y0 = (w - cw) * cx, (h - ch) * cy
+    return im.crop((int(x0), int(y0), int(x0 + cw), int(y0 + ch))).resize((w, h), Image.BICUBIC)
+
+
+def _glow_box(im: Image.Image, box, color, alpha: float = 1.0, r: int = 18):
+    lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    d.rounded_rectangle(box, r, fill=color + (int(46 * alpha),), outline=color + (int(230 * alpha),), width=3)
+    glow = lay.filter(ImageFilter.GaussianBlur(14))
+    im.paste(glow, (0, 0), glow)
+    im.paste(lay, (0, 0), lay)
+
+
 def _yt_icon(d: ImageDraw.ImageDraw, x: int, y: int, s: int = 44):
     d.rounded_rectangle((x, y, x + s, y + int(s * 0.72)), int(s * 0.22), outline=WHITE, width=3)
     cx, cy = x + s / 2, y + s * 0.36
@@ -127,20 +147,30 @@ def frame_bars(t: float, dur: float, data: dict, bg: Image.Image, area: int = W 
     im = bg.copy()
     d = ImageDraw.Draw(im)
     items = data.get("items") or []
-    x0, y0, rowh = 120, 230, 160
+    dire = bool(data.get("director"))
+    x0, y0, rowh = (120, 250, 190) if dire else (120, 230, 160)
     if data.get("icon", "youtube"):
         _yt_icon(d, x0, 120, 64)
-    f = _font(60, "ExtraBold")
-    seg, gap = 32, 9
+    f = _font(72 if dire else 60, "ExtraBold")
+    seg, gap = (36, 10) if dire else (32, 9)
     nseg = 12
-    bx = x0 + 520
+    bx = x0 + (560 if dire else 520)
+    # 감독판: 강조 줄이 나오면 그 줄만 빛 상자로 띄우고 나머지는 흐리게
+    hi_t = next((float(it["at"]) if it.get("at") is not None else 0.25 + i * 0.35
+                 for i, it in enumerate(items[:5]) if it.get("highlight")), None)
+    dim = 1.0 - 0.6 * _ease((t - hi_t - 0.3) / 0.5) if (dire and hi_t is not None) else 1.0
     for i, it in enumerate(items[:5]):
         t0 = float(it["at"]) if it.get("at") is not None else 0.25 + i * 0.35  # 말할 때 그 줄이 나오게(at초)
         a = _ease((t - t0) / 0.5)
         if a <= 0:
             continue
         y = y0 + i * rowh
-        d.line((x0, y + rowh - 30, x0 + area - 120, y + rowh - 30), fill=(70, 70, 70), width=2)
+        if dire and it.get("highlight"):
+            _glow_box(im, (x0 - 30, y - 6, x0 + area - 80, y + rowh - 44), YELLOW, a)
+            d = ImageDraw.Draw(im)
+        elif dire:
+            a *= dim
+        d.line((x0, y + rowh - 30, x0 + area - 120, y + rowh - 30), fill=tuple(int(70 * a) for _ in range(3)), width=2)
         col = YELLOW if it.get("highlight") else WHITE
         d.text((x0, y + 20), str(it.get("label", "")), font=f, fill=tuple(int(c * a) for c in col))
         fillv = float(it.get("value", 0.5)) * _ease((t - t0 - 0.2) / 0.9)
@@ -148,11 +178,13 @@ def frame_bars(t: float, dur: float, data: dict, bg: Image.Image, area: int = W 
             xx = bx + k * (seg + gap)
             on = (k + 1) / nseg <= fillv + 1e-6
             c = (YELLOW if it.get("highlight") else WHITE) if on else (60, 60, 60)
-            d.rounded_rectangle((xx, y + 18, xx + seg, y + 84), 5, fill=c)
-        if data.get("values") and fillv > 0.02:  # 개선 방식: 막대 끝에 숫자(보는 사람이 바로 비교)
-            d.text((bx + nseg * (seg + gap) + 24, y + 51), it.get("value_text") or f"{fillv * 100:.0f}%", font=_font(48, "ExtraBold"),
-                   fill=YELLOW if it.get("highlight") else WHITE, anchor="lm")
-    return im
+            c = tuple(int(v * (a if dire else 1)) for v in c)
+            d.rounded_rectangle((xx, y + 18, xx + seg, y + (90 if dire else 84)), 5, fill=c)
+        if (data.get("values") or dire) and fillv > 0.02:  # 막대 끝에 숫자(올라가며 세어짐)
+            d.text((bx + nseg * (seg + gap) + 24, y + 54), it.get("value_text") if fillv >= float(it.get("value", 0.5)) - 1e-3 and it.get("value_text")
+                   else f"{fillv * 100:.0f}%", font=_font(56 if dire else 48, "ExtraBold"),
+                   fill=tuple(int(v * (a if dire else 1)) for v in (YELLOW if it.get("highlight") else WHITE)), anchor="lm")
+    return _push(im, t, dur, 0.05, 0.3, 0.45) if dire else im
 
 
 def frame_lines(t: float, dur: float, data: dict, bg: Image.Image, look: dict | None = None) -> Image.Image:
@@ -191,6 +223,35 @@ def frame_lines(t: float, dur: float, data: dict, bg: Image.Image, look: dict | 
         lay = lay.resize((W, H), Image.LANCZOS)
         im.paste(lay, (0, 0), lay)
         d = ImageDraw.Draw(im)
+        if data.get("director") and len(up) > 2:  # 감독판: 벌어지는 틈을 노랗게 칠하고, 끝점이 빛나고, 끝에 '격차' 괄호
+            lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            poly = up + dn[::-1]
+            mask = Image.new("L", im.size, 0)
+            ImageDraw.Draw(mask).polygon(poly, fill=255)
+            grad = Image.linear_gradient("L").rotate(90).resize(im.size)  # 왼쪽 0 → 오른쪽 255
+            grad = grad.point(lambda v: int(v * 0.62))
+            lay.paste(Image.new("RGBA", im.size, L["yellow"] + (255,)), (0, 0), Image.composite(grad, Image.new("L", im.size, 0), mask))
+            im.paste(lay, (0, 0), lay)
+            d = ImageDraw.Draw(im)
+            d.line(up, fill=L["white"], width=lw, joint="curve")
+            d.line(dn, fill=L["yellow"], width=lw, joint="curve")
+            for (ex, ey), colr in ((up[-1], L["white"]), (dn[-1], L["yellow"])):
+                g = Image.new("RGBA", im.size, (0, 0, 0, 0))
+                ImageDraw.Draw(g).ellipse((ex - 22, ey - 22, ex + 22, ey + 22), fill=colr + (160,))
+                g = g.filter(ImageFilter.GaussianBlur(10))
+                im.paste(g, (0, 0), g)
+                d = ImageDraw.Draw(im)
+                d.ellipse((ex - 11, ey - 11, ex + 11, ey + 11), fill=colr)
+            ga = _ease((p - 0.8) / 0.2)
+            if ga > 0:
+                bx_ = up[-1][0] + 34  # 괄호는 선 끝 바로 오른쪽, 글씨는 칠한 틈 안쪽(오른쪽 말하는 사람 창과 겹치지 않게)
+                lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
+                ld = ImageDraw.Draw(lay)
+                ld.line((bx_, up[-1][1], bx_ + 18, up[-1][1], bx_ + 18, dn[-1][1], bx_, dn[-1][1]), fill=L["yellow"] + (int(255 * ga),), width=4)
+                ld.text((up[-1][0] - 30, (up[-1][1] + dn[-1][1]) / 2), str(data.get("gap_text") or "격차"), font=_font(60, "ExtraBold"),
+                        fill=(255, 255, 255, int(255 * ga)), anchor="rm", stroke_width=3, stroke_fill=(0, 0, 0, int(150 * ga)))
+                im.paste(lay, (0, 0), lay)
+                d = ImageDraw.Draw(im)
         f = _font(52, "ExtraBold")
         if data.get("labels", True):  # 레퍼런스: 말이 나올 때 선 끝에 이름이 서서히(up_at·down_at초, 없으면 선이 1/3쯤 그려졌을 때)
             for key, pts, colr, dy in (("up", up, L["white"], -70), ("down", dn, L["yellow"], 20)):
@@ -198,9 +259,10 @@ def frame_lines(t: float, dur: float, data: dict, bg: Image.Image, look: dict | 
                 a_ = _ease((t - float(at)) / 0.25) if at is not None else (1.0 if p > 0.35 else 0.0)
                 if a_ > 0 and data.get(key):
                     lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
-                    ImageDraw.Draw(lay).text((pts[-1][0] - 40, pts[-1][1] + dy), str(data[key]), font=f, fill=colr + (int(255 * a_),))
+                    lab = str(data[key]) + (f" {data[key + '_value']}" if data.get(key + "_value") else "")
+                    ImageDraw.Draw(lay).text((pts[-1][0] - 40, pts[-1][1] + dy), lab, font=f, fill=colr + (int(255 * a_),))
                     im.paste(lay, (0, 0), lay)
-    return im
+    return _push(im, t, dur, 0.06, 0.35, 0.5) if data.get("director") else im
 
 
 def frame_counter(t: float, dur: float, data: dict, bg: Image.Image) -> Image.Image:
@@ -235,15 +297,19 @@ def frame_title(t: float, dur: float, data: dict, bg: Image.Image) -> Image.Imag
 
 
 def frame_list(t: float, dur: float, data: dict) -> Image.Image:
-    im = Image.new("RGBA", (720, 900), (0, 0, 0, 0))
+    dire = bool(data.get("director"))
+    im = Image.new("RGBA", (900, 1040) if dire else (720, 900), (0, 0, 0, 0))
+    if dire:  # 감독판: 왼쪽을 어둡게 깔아 말하는 사람과 목록을 떼어 놓고, 아이콘·글씨를 크게
+        g = Image.linear_gradient("L").rotate(90).resize(im.size).point(lambda v: int((255 - v) * 0.62 * _ease(t / 0.4)))
+        im.paste(Image.new("RGBA", im.size, (0, 0, 0, 255)), (0, 0), g)
     d = ImageDraw.Draw(im)
-    f = _font(52, "ExtraBold")
-    s_ = 104
+    f = _font(66 if dire else 52, "ExtraBold")
+    s_ = 136 if dire else 104
     for i, it in enumerate((data.get("items") or [])[:6]):
         a = _ease((t - 0.1 - i * 0.45) / 0.35)
         if a <= 0:
             continue
-        y = 40 + i * 150
+        y = (60 + i * 185) if dire else (40 + i * 150)
         x = 40 - int(30 * (1 - a))
         icon = it.get("image")  # 회원이 넣은 아이콘 그림(앱 로고 등)이 있으면 그걸 쓴다
         if icon and Path(icon).exists():
@@ -256,7 +322,7 @@ def frame_list(t: float, dur: float, data: dict) -> Image.Image:
             col = it.get("color") or "#FFFFFF"
             rgb = tuple(int(col.lstrip("#")[k:k + 2], 16) for k in (0, 2, 4))
             d.rounded_rectangle((x, y, x + s_, y + s_), 24, fill=rgb + (int(255 * a),))
-            d.text((x + s_ // 2, y + s_ // 2), str(it.get("text", "?"))[:1], font=_font(50, "Black"), fill=(255, 255, 255, int(255 * a)), anchor="mm")
+            d.text((x + s_ // 2, y + s_ // 2), str(it.get("text", "?"))[:1], font=_font(64 if dire else 50, "Black"), fill=(255, 255, 255, int(255 * a)), anchor="mm")
         d.text((x + s_ + 34, y + s_ // 2), str(it.get("text", "")), font=f, fill=(255, 255, 255, int(255 * a)), anchor="lm",
                stroke_width=3, stroke_fill=(0, 0, 0, int(160 * a)))
     return im
