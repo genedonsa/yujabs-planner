@@ -252,7 +252,7 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
         return {"found": False}
     h = float(np.median(heights))
     big = [x for x in heights if x > h * 1.45]
-    return {"found": True, "y": int(np.median(ys)), "text_height": int(h), "size": int(round(h * 1.32)),
+    return {"found": True, "y": int(np.median(ys)), "text_height": int(h), "size": int(round(h * 1.45)),  # 한글 글자 높이 ≈ 0.69em (Pretendard·본고딕 계열, v9 실측으로 맞춤)
             "outline": int(np.median(strokes)) if strokes else 0,
             "color": "#%02X%02X%02X" % tuple(int(c) for c in np.median(np.array(colors), axis=0)),
             "width_ratio": round(float(np.median([b - a for a, b in rows])) / 1920, 2) if rows else None,
@@ -395,7 +395,9 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
         st["emphasis"]["size"] = int(sub["size"] * 1.5)
         st["emphasis"]["y"] = sub["y"]
     if rep.get("logo"):
-        st["logo"] = {k: rep["logo"][k] for k in ("x", "y", "w", "h")} | {"opacity": 1.0, "corner": rep["logo"]["corner"]}
+        lg = rep["logo"]
+        st["logo"] = {"x": lg["x"] + 4, "y": lg["y"], "w": lg["w"], "h": lg["h"], "size": max(18, int((lg["h"] - 8) * 1.1)),
+                      "opacity": 1.0, "corner": lg["corner"], "shadow": 2}
     b = rep.get("broll") or {}
     tot = (b.get("full_per_min") or 0) + (b.get("popup_per_min") or 0)
     st["broll"].update({"per_min": round(tot, 2), "full_ratio": round((b.get("full_per_min") or 0) / tot, 2) if tot else 1.0,
