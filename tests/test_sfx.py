@@ -47,3 +47,12 @@ def test_events_follow_kinds(tmp_path):
     assert "adelay=20000" not in sc  # 화면 가득 자료 none
     assert "adelay=40000" not in sc  # 강조 none
     assert "adelay=30000" in sc and any("boom" in p for p in cap["inputs"])
+
+
+def test_library_has_50_plus_and_all_render(tmp_path):
+    from planner import sfx
+    assert len(sfx.CATALOG) >= 50
+    for k in sfx.CATALOG:
+        p = sfx.render(k, tmp_path / f"{k}.wav")
+        assert p and p.stat().st_size > 1000, k
+    assert compose.sfx("coin", tmp_path / "c") is not None  # compose도 모음의 소리를 쓴다
