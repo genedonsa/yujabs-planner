@@ -88,7 +88,7 @@ def card(src: Path, out: Path, width: int = 760, border: int = 6, radius: int = 
 
 
 def contact_sheet(src: Path, out: Path, every: float = 5.0, start: float = 0.0, cols: int = 6, max_tiles: int = 48,
-                  ffmpeg: str = "ffmpeg") -> Path:
+                  ffmpeg: str = "ffmpeg", tile_w: int = 320, end: float | None = None) -> Path:
     """자료 영상을 every초마다 한 장씩, 시간을 적어 한 장의 사진으로 (Claude가 보고 끼워 넣을 시작 초를 고르게)."""
     import subprocess
     import tempfile
@@ -96,9 +96,9 @@ def contact_sheet(src: Path, out: Path, every: float = 5.0, start: float = 0.0, 
     tmp = Path(tempfile.mkdtemp(prefix="cornbot-sheet-"))
     ims = []
     t = start
-    while len(ims) < max_tiles:
+    while len(ims) < max_tiles and (end is None or t <= end + 1e-6):
         f = tmp / f"{len(ims)}.png"
-        r = subprocess.run([ffmpeg, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(src), "-frames:v", "1", "-vf", "scale=320:-2", str(f)],
+        r = subprocess.run([ffmpeg, "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1", "-vf", f"scale={tile_w}:-2", str(f)],
                            capture_output=True)
         if r.returncode != 0 or not f.exists():
             break
@@ -113,10 +113,100 @@ def contact_sheet(src: Path, out: Path, every: float = 5.0, start: float = 0.0, 
     for i, (tt, im) in enumerate(ims):
         x, y = (i % cols) * w, (i // cols) * h
         sheet.paste(im.resize((w, h)), (x, y))
-        lab = f"{int(tt // 60)}:{int(tt % 60):02d} ({tt:.0f}s)"
+        lab = f"{int(tt // 60)}:{tt % 60:05.2f}" if every < 1 else f"{int(tt // 60)}:{int(tt % 60):02d} ({tt:.0f}s)"
         dr.rectangle((x, y, x + 120, y + 22), fill=(0, 0, 0))
         dr.text((x + 6, y + 4), lab, fill=(255, 210, 0))
     sheet.save(out, quality=85)
+    return out
+
+
+# ---------- 챕터: 위쪽 탭 · 검은 제목 화면 ----------
+def _font(fonts: Path | None, names: list[str], size: int):
+    from PIL import ImageFont
+    for nm in names:
+        for d in [fonts, Path(__file__).resolve().parent.parent / "ui" / "fonts"]:
+            if d and (Path(d) / nm).exists():
+                return ImageFont.truetype(str(Path(d) / nm), size)
+    return ImageFont.load_default()
+
+
+def tabs_png(names: list[str], active: int, out: Path, fonts: Path | None = None, cfg: dict | None = None) -> Path:
+    """왼쪽 위 챕터 탭(번호 + 이름 알약). 지금 챕터는 노란 글씨, 지난 챕터는 흰 글씨, 아직 안 나온 챕터는 이름을 흐리게."""
+    from PIL import Image, ImageDraw, ImageFilter
+    cfg = cfg or {}
+    size, h, padx, gap, rad = int(cfg.get("size", 30)), int(cfg.get("h", 56)), 26, 14, int(cfg.get("radius", 12))
+    f = _font(fonts, ["Pretendard-Bold.otf", "Pretendard-ExtraBold.otf"], size)
+    on, past, fut = (cfg.get("active_color") or "#F5B82E"), "#FFFFFF", "#9A9A9A"
+    bg = tuple(int((cfg.get("bg") or "#222222").lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) + (int(255 * float(cfg.get("bg_opacity", 0.9))),)
+    widths = []
+    for i, nm in enumerate(names):
+        widths.append(int(f.getlength(f"{i + 1}  {nm}")) + padx * 2)
+    W = sum(widths) + gap * len(names) + 20
+    im = Image.new("RGBA", (W, h + 16), (0, 0, 0, 0))
+    sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    x = 0
+    for w in widths:
+        ImageDraw.Draw(sh).rounded_rectangle((x, 4, x + w, h + 4), rad, fill=(0, 0, 0, 90))
+        x += w + gap
+    im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(4)))
+    dr = ImageDraw.Draw(im)
+    x = 0
+    for i, (nm, w) in enumerate(zip(names, widths)):
+        dr.rounded_rectangle((x, 0, x + w, h), rad, fill=bg)
+        col = on if i == active else (past if i < active else fut)
+        num = f"{i + 1}  "
+        ty = h // 2
+        dr.text((x + padx, ty), num, font=f, fill=col, anchor="lm")
+        nx = x + padx + int(f.getlength(num))
+        if i > active and cfg.get("hide_future", True):  # 아직 안 나온 챕터 이름은 흐리게(궁금하게)
+            lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            ImageDraw.Draw(lay).text((nx, ty), nm, font=f, fill=fut, anchor="lm")
+            im = Image.alpha_composite(im, lay.filter(ImageFilter.GaussianBlur(7)))
+            dr = ImageDraw.Draw(im)
+        else:
+            dr.text((nx, ty), nm, font=f, fill=col, anchor="lm")
+        x += w + gap
+    im.save(out)
+    return out
+
+
+def title_png(n: int, name: str, out: Path, fonts: Path | None = None, cfg: dict | None = None, W: int = 1920, H: int = 1080) -> Path:
+    """검은 화면 가운데 작은 'CHAPTER n' + 큰 제목(은은한 빛)."""
+    from PIL import Image, ImageDraw, ImageFilter
+    cfg = cfg or {}
+    im = Image.new("RGBA", (W, H), (11, 11, 11, 255))
+    lab_f = _font(fonts, ["Pretendard-Bold.otf"], int(cfg.get("label_size", 18)))
+    ttl_f = _font(fonts, ["Pretendard-ExtraBold.otf", "Pretendard-Black.otf"], int(cfg.get("title_size", 76)))
+    lab = " ".join(f"CHAPTER {n}")  # 글자 사이를 띄운 작은 라벨
+    cy = int(cfg.get("y", H // 2))
+    glow = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(glow).text((W // 2, cy + 18), name, font=ttl_f, fill=(255, 255, 255, 150), anchor="mm")
+    im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(14)))
+    dr = ImageDraw.Draw(im)
+    dr.text((W // 2, cy - 52), lab, font=lab_f, fill=(150, 150, 150, 255), anchor="mm")
+    dr.text((W // 2, cy + 18), name, font=ttl_f, fill=(255, 255, 255, 255), anchor="mm")
+    im.convert("RGB").save(out)
+    return out
+
+
+def rounded_mask(w: int, h: int, r: int, out: Path) -> Path:
+    from PIL import Image, ImageDraw
+    m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, w - 1, h - 1), r, fill=255)
+    m.save(out)
+    return out
+
+
+def plate(w: int, h: int, r: int, border: int, out: Path, color=(255, 255, 255, 235)) -> Path:
+    """말하는 사람 작은 창(PiP) 뒤 흰 테두리 판 + 그림자."""
+    from PIL import Image, ImageDraw, ImageFilter
+    pad = 24
+    im = Image.new("RGBA", (w + 2 * border + 2 * pad, h + 2 * border + 2 * pad), (0, 0, 0, 0))
+    sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle((pad, pad + 6, pad + w + 2 * border, pad + h + 2 * border + 6), r + border, fill=(0, 0, 0, 120))
+    im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(10)))
+    ImageDraw.Draw(im).rounded_rectangle((pad, pad, pad + w + 2 * border, pad + h + 2 * border), r + border, fill=color)
+    im.save(out)
     return out
 
 
@@ -125,8 +215,9 @@ def _esc(p: Path) -> str:
 
 
 def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict | None, inserts: list[dict],
-          zooms: list[tuple[float, float]], loudness: float, grade: str, run) -> None:
-    """한 번의 ffmpeg로: 확대 → 색감 → 끼워 넣기 → 작은 창 → 자막 → 음량·효과음."""
+          zooms: list[tuple[float, float]], loudness: float, grade: str, run, fps: int = 30,
+          chapters: list[tuple[float, str]] | None = None, total: float = 0.0) -> None:
+    """한 번의 ffmpeg로: 확대 → 색감 → 챕터 탭 → 끼워 넣기(+말하는 사람 작은 창) → 작은 창 → 챕터 제목 화면 → 자막 → 음량·효과음."""
     look = look or {}
     W, H = 1920, 1080
     inputs = ["-i", str(cut)]
@@ -141,6 +232,24 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
     if grade:
         chains.append(f"{v}{grade.rstrip(',')}[g]")
         v = "[g]"
+    ch = look.get("chapter") or {}
+    mode = ch.get("mode", "card") if ch.get("enabled", True) else "off"
+    chapters = [c for c in (chapters or []) if c[1]]
+    end_all = (total or (chapters[-1][0] + 60 if chapters else 0)) + 1
+    tdur = float(ch.get("title_sec", 2.4))
+    if chapters and mode in ("tabs", "tabs+title"):  # 왼쪽 위 챕터 탭: 챕터가 바뀔 때마다 그림을 바꿔 끼움
+        names = [c[1] for c in chapters]
+        for i, (a, _) in enumerate(chapters):
+            b = chapters[i + 1][0] if i + 1 < len(chapters) else end_all
+            png = tabs_png(names, i, work / f"tabs_{i}.png", fonts, ch.get("tabs"))
+            inputs += ["-loop", "1", "-t", f"{b - a + 0.5:.2f}", "-framerate", str(fps), "-i", str(png)]
+            tx, ty = int((ch.get("tabs") or {}).get("x", 56)), int((ch.get("tabs") or {}).get("y", 40))
+            chains.append(f"[{n}:v]format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[tb{i}]")
+            chains.append(f"{v}[tb{i}]overlay=x={tx}:y={ty}:enable='between(t,{a:.2f},{b:.2f})':eof_action=pass[tv{i}]")
+            v = f"[tv{i}]"
+            n += 1
+    pip_cfg = (look.get("broll") or {}).get("pip") if isinstance(look.get("broll"), dict) else None
+    pip_cfg = pip_cfg if isinstance(pip_cfg, dict) else {}
     for k, it in enumerate(inserts):
         f = Path(it["file"])
         a, d = float(it["at"]), float(it["dur"])
@@ -151,8 +260,9 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 src = work / f"card_src_{k}.png"
                 run(["-y", "-ss", str(float(it.get("start") or 0)), "-i", str(f), "-frames:v", "1", str(src)])
             pop = look.get("broll", {}).get("popup", {}) if isinstance(look.get("broll"), dict) else {}
-            card(src, png, width=int(W * float(pop.get("scale", 0.4))))
-            inputs += ["-loop", "1", "-t", f"{d + 0.5:.2f}", "-i", str(png)]
+            card(src, png, width=int(W * float(pop.get("scale", 0.4))), border=int(pop.get("border", 6)),
+                 radius=int(pop.get("radius", 14)))
+            inputs += ["-loop", "1", "-t", f"{d + 0.5:.2f}", "-framerate", str(fps), "-i", str(png)]
             x = it.get("x", pop.get("x", "(W-w)/2"))
             y = it.get("y", pop.get("y", "(H-h)/2-60"))
             # 뒤를 살짝 어둡게 + 카드가 살짝 커지며 등장
@@ -162,41 +272,75 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 chains.append(f"{v}null[d{k}]")
             chains.append(f"[{n}:v]format=rgba,fade=t=in:st=0:d=0.18:alpha=1,setpts=PTS-STARTPTS+{a:.3f}/TB[c{k}]")
             chains.append(f"[d{k}][c{k}]overlay=x='{x}':y='{y}':enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
+            n += 1
         else:
             if f.suffix.lower() in IMG_EXT:
-                inputs += ["-loop", "1", "-t", f"{d:.2f}", "-i", str(f)]
+                inputs += ["-loop", "1", "-t", f"{d:.2f}", "-framerate", str(fps), "-i", str(f)]
             else:
                 inputs += ["-ss", f"{float(it.get('start') or 0):.2f}", "-t", f"{d:.2f}", "-i", str(f)]
             cr = it.get("crop")  # 화면 녹화의 플레이어 막대·여백 잘라 내기 [x, y, w, h] (원본 픽셀)
             crop = f"crop={int(cr[2])}:{int(cr[3])}:{int(cr[0])}:{int(cr[1])}," if isinstance(cr, (list, tuple)) and len(cr) == 4 else ""
-            chains.append(f"[{n}:v]{crop}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=30,format=yuv420p,"
+            chains.append(f"[{n}:v]{crop}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={fps},format=yuv420p,"
                           f"setpts=PTS-STARTPTS+{a:.3f}/TB[b{k}]")
-            chains.append(f"{v}[b{k}]overlay=enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
+            n += 1
+            use_pip = it.get("pip", pip_cfg.get("enabled", False))
+            if use_pip:  # 자료 화면 위 오른쪽에 말하는 사람 작은 창(둥근 모서리·흰 테두리)
+                pw, ph = int(pip_cfg.get("w", 424)), int(pip_cfg.get("h", 604))
+                px, py = int(pip_cfg.get("x", 1438)), int(pip_cfg.get("y", 148))
+                r, bd = int(pip_cfg.get("radius", 30)), int(pip_cfg.get("border", 3))
+                mask = rounded_mask(pw, ph, r, work / f"pipmask_{pw}x{ph}_{r}.png")
+                pl = plate(pw, ph, r, bd, work / f"pipplate_{pw}x{ph}_{r}_{bd}.png")
+                cx = float(pip_cfg.get("center_x", 0.5))
+                chains.append(f"{v}split[pv{k}][ps{k}]")
+                chains.append(f"[ps{k}]trim=start={a:.3f}:end={a + d:.3f},crop=w=trunc(ih*{pw}/{ph}/2)*2:h=ih:"
+                              f"x=(iw-ow)*{cx:.3f},scale={pw}:{ph},format=rgba[sp{k}]")
+                inputs += ["-loop", "1", "-t", f"{d + 0.5:.2f}", "-framerate", str(fps), "-i", str(mask)]
+                chains.append(f"[{n}:v]format=gray,setpts=PTS-STARTPTS+{a:.3f}/TB[mk{k}]")
+                n += 1
+                chains.append(f"[sp{k}][mk{k}]alphamerge[spm{k}]")
+                inputs += ["-loop", "1", "-t", f"{d + 0.5:.2f}", "-framerate", str(fps), "-i", str(pl)]
+                chains.append(f"[{n}:v]format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[pl{k}]")
+                n += 1
+                en = f"enable='between(t,{a:.2f},{a + d:.2f})'"
+                chains.append(f"[pv{k}][b{k}]overlay={en}:eof_action=pass[ob{k}]")
+                chains.append(f"[ob{k}][pl{k}]overlay=x={px - bd - 24}:y={py - bd - 24}:{en}:eof_action=pass[op{k}]")
+                chains.append(f"[op{k}][spm{k}]overlay=x={px}:y={py}:{en}:eof_action=pass[o{k}]")
+            else:
+                chains.append(f"{v}[b{k}]overlay=enable='between(t,{a:.2f},{a + d:.2f})':eof_action=pass[o{k}]")
         v = f"[o{k}]"
-        n += 1
-    chains.append(f"{v}ass='{_esc(ass)}':fontsdir='{_esc(fonts)}'[v]")
+    chains.append(f"{v}ass='{_esc(ass)}':fontsdir='{_esc(fonts)}'[vs]")
+    v = "[vs]"
+    if chapters and mode in ("title", "tabs+title"):  # 챕터 시작: 자막 위를 덮는 검은 화면에(레퍼런스도 이때 자막을 안 띄움) 'CHAPTER n' + 제목
+        for i, (a, name) in enumerate(chapters):
+            png = title_png(i + 1, name, work / f"title_{i}.png", fonts, ch.get("title"))
+            inputs += ["-loop", "1", "-t", f"{tdur:.2f}", "-framerate", str(fps), "-i", str(png)]
+            chains.append(f"[{n}:v]format=rgba,fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st={tdur - 0.35:.2f}:d=0.35:alpha=1,"
+                          f"setpts=PTS-STARTPTS+{a:.3f}/TB[ti{i}]")
+            chains.append(f"{v}[ti{i}]overlay=enable='between(t,{a:.2f},{a + tdur:.2f})':eof_action=pass[tt{i}]")
+            v = f"[tt{i}]"
+            n += 1
+    chains.append(f"{v}null[v]")
     # 소리: 목소리 음량 맞춤 + 효과음(목소리보다 4dB 아래, 대표가 확정한 값)
     fx = look.get("sfx") or {}
     gain = float(fx.get("gain_db", -4))
-    mix, fxi = [], []
+    fxi = []
+
+    def add_fx(kind, at, tag):
+        nonlocal n
+        p = sfx(kind, work) if kind else None
+        if p:
+            inputs.extend(["-i", str(p)])
+            ms = max(0, int(at * 1000))
+            chains.append(f"[{n}:a]aresample=48000,adelay={ms}|{ms},volume={gain}dB[{tag}]")
+            fxi.append(f"[{tag}]")
+            n += 1
     for k, it in enumerate(inserts):
-        kind = fx.get("popup" if it.get("kind") == "popup" else "broll")
-        p = sfx(kind, work) if kind else None
-        if p:
-            inputs += ["-i", str(p)]
-            ms = int(float(it["at"]) * 1000)
-            chains.append(f"[{n}:a]aresample=48000,adelay={ms}|{ms},volume={gain}dB[s{k}]")
-            fxi.append(f"[s{k}]")
-            n += 1
+        add_fx(fx.get("popup" if it.get("kind") == "popup" else "broll"), float(it["at"]), f"s{k}")
     for k, (a, b) in enumerate(zooms):
-        kind = fx.get("emphasis")
-        p = sfx(kind, work) if kind else None
-        if p:
-            inputs += ["-i", str(p)]
-            ms = int(a * 1000)
-            chains.append(f"[{n}:a]aresample=48000,adelay={ms}|{ms},volume={gain}dB[e{k}]")
-            fxi.append(f"[e{k}]")
-            n += 1
+        add_fx(fx.get("emphasis"), a, f"e{k}")
+    if mode != "off":
+        for i, (a, _) in enumerate(chapters):
+            add_fx(fx.get("chapter"), a, f"h{i}")
     chains.append(f"[0:a]loudnorm=I={loudness}:TP=-1.5:LRA=11,aresample=48000[voice]")
     if fxi:
         chains.append(f"[voice]{''.join(fxi)}amix=inputs={len(fxi) + 1}:normalize=0:duration=first,alimiter=limit=0.95[a]")
@@ -204,5 +348,6 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
         chains.append("[voice]anull[a]")
     script = work / "compose.txt"
     script.write_text(";\n".join(chains), encoding="utf-8")
-    run(["-y", *inputs, "-/filter_complex", str(script), "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
-         "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(final)], script)
+    run(["-y", *inputs, "-/filter_complex", str(script), "-map", "[v]", "-map", "[a]", "-r", str(fps), "-c:v", "libx264",
+         "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+         str(final)], script)

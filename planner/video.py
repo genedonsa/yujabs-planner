@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 import sys
@@ -94,6 +95,20 @@ def _hdr(path: Path) -> str | None:
     if "smpte2084" in v:
         return "pq"
     return None
+
+
+def out_fps(*paths: Path) -> int:
+    """완성본 프레임 수: 촬영본이 50프레임 이상(아이폰 60프레임 등)이면 60, 아니면 30.
+    60프레임 촬영본을 30으로 뽑으면 움직임이 뚝뚝 끊겨 보인다(대표 점검에서 발견)."""
+    best = 0.0
+    for p in paths:
+        r = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(p)], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", creationflags=0x08000000 if sys.platform == "win32" else 0)
+        v = next((l for l in r.stderr.splitlines() if "Video:" in l), "")
+        m = re.search(r"([\d.]+) fps", v) or re.search(r"([\d.]+) tbr", v)
+        if m:
+            best = max(best, float(m[1]))
+    return 60 if best >= 49 else 30
 
 
 def tone(path: Path) -> str:
@@ -194,28 +209,60 @@ def choose(words: list[W], st: dict) -> list[W]:
 
 
 def silences(wav: Path, min_len: float = 0.35) -> list[tuple[float, float]]:
-    """소리에서 직접 찾은 무음 구간. 받아쓰기 시간은 쉼을 낱말에 붙여 버려서 이걸로 잘라야 한다."""
-    p = subprocess.run([ffmpeg(), "-i", str(wav), "-af", f"silencedetect=noise=-35dB:d={min_len}", "-f", "null", "-"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       creationflags=0x08000000 if sys.platform == "win32" else 0)
-    st = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", p.stderr)]
-    en = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", p.stderr)]
-    return [(max(0.0, a), b) for a, b in zip(st, en)]
+    """소리에서 직접 찾은 무음 구간. 받아쓰기 시간은 쉼을 낱말에 붙여 버려서 이걸로 잘라야 한다.
+    무음 기준은 그 영상의 소리 크기에 맞춘다: 바닥 소음(하위 10%)과 말소리(상위 5%) 사이 30% 지점.
+    (고정 -35dB였을 때, 작게 녹음된 아이폰 촬영본에서 말소리 대부분을 무음으로 보고 잘라 냈다 — 대표 점검에서 발견)"""
+    import wave
+    import numpy as np
+    try:
+        with wave.open(str(wav), "rb") as wf:
+            sr = wf.getframerate()
+            x = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    except (OSError, wave.Error):
+        return []
+    hop = max(1, int(sr * 0.02))
+    n = len(x) // hop
+    if n < 10:
+        return []
+    db = 20 * np.log10(np.sqrt((x[:n * hop].reshape(n, hop) ** 2).mean(1)) + 1e-9)
+    floor, loud = np.percentile(db, 10), np.percentile(db, 95)
+    th = floor + 0.3 * max(loud - floor, 12.0)
+    quiet = db < th
+    out, i = [], 0
+    while i < n:
+        if quiet[i]:
+            j = i
+            while j < n and quiet[j]:
+                j += 1
+            if (j - i) * 0.02 >= min_len:
+                out.append((round(i * 0.02, 3), round(j * 0.02, 3)))
+            i = j
+        else:
+            i += 1
+    return out
 
 
 def intervals(kept: list[W], st: dict, total: float, pad: float = 0.08,
-              sil: list[tuple[float, float]] | None = None) -> list[tuple[float, float]]:
+              sil: list[tuple[float, float]] | None = None, dropped: list[W] | None = None) -> list[tuple[float, float]]:
+    """남길 구간. 낱말 사이는 1초까지 이어 붙이고(받아쓰기 낱말 시간이 자주 어긋나서, 그걸로 자르면 말이 잘린다),
+    실제로 지울 말(추임새·NG)이 끼어 있을 때만 끊는다. 쉼은 소리로 찾은 무음으로 줄인다."""
+    holes = sorted(((w.s + w.e) / 2) for w in dropped or [])
     out: list[list[float]] = []
+    import bisect
     for w in kept:
         s, e = max(0.0, w.s - pad), min(total, w.e + pad)
-        if out and s - out[-1][1] <= st["max_gap"]:
-            out[-1][1] = max(out[-1][1], e)
-        else:
-            out.append([s, e])
-    # 남긴 구간 안의 긴 무음을 뺀다 (앞뒤로 max_gap/2 만큼은 숨 쉴 틈으로 남김)
-    keep = st["max_gap"] / 2
+        if out:
+            gap = s - out[-1][1]
+            k = bisect.bisect_left(holes, out[-1][1] - pad)
+            cut_word = k < len(holes) and holes[k] < s + pad
+            if gap <= st["max_gap"] or (gap <= 1.0 and not cut_word and dropped is not None):
+                out[-1][1] = max(out[-1][1], e)
+                continue
+        out.append([s, e])
+    # 남긴 구간 안의 긴 무음(0.45초 넘게)을 뺀다. 앞뒤로 숨 쉴 틈(각 0.15초)은 남겨 말이 자연스럽게 이어지게
+    keep = max(0.15, st["max_gap"] / 2)
     for a, b in sil or []:
-        if b - a <= st["max_gap"] + 0.1:
+        if b - a <= max(st["max_gap"] + 0.1, 0.45):
             continue
         ca, cb = a + keep, b - keep
         nxt: list[list[float]] = []
@@ -228,7 +275,43 @@ def intervals(kept: list[W], st: dict, total: float, pad: float = 0.08,
             if cb < e:
                 nxt.append([cb, e])
         out = nxt
-    return [(round(a, 3), round(b, 3)) for a, b in out if b - a > 0.05]
+    return [(round(a, 3), round(b, 3)) for a, b in out if b - a > 0.12]
+
+
+def quant(ivs: list[tuple[float, float]], fr: int) -> list[tuple[float, float]]:
+    """구간 경계를 프레임 칸(1/fr초)에 맞춘다. 안 맞추면 자를 때마다 화면·소리 길이가 조금씩 달라져
+    뒤로 갈수록 입 모양·자막이 소리와 어긋난다(10분에 0.7초 — 실사용 점검에서 발견)."""
+    out = []
+    for a, b in ivs:
+        qa, qb = round(a * fr) / fr, round(b * fr) / fr
+        if out and qa < out[-1][1]:
+            qa = out[-1][1]
+        if qb - qa >= 1.0 / fr:
+            out.append((round(qa, 6), round(qb, 6)))
+    return out
+
+
+def cut_check(its: list[dict], ivs: list[tuple[float, float]], sil: list[tuple[float, float]]) -> list[dict]:
+    """만든 뒤 스스로 점검: 자막 줄의 '실제 말소리'가 잘려 나간 줄을 찾는다(시청자에게 말이 끊겨 들리는 곳)."""
+    import bisect
+    starts = [a for a, _ in ivs]
+
+    def kept(t):
+        k = bisect.bisect_right(starts, t) - 1
+        return k >= 0 and t <= ivs[k][1]
+
+    def silent(t):
+        return any(a <= t <= b for a, b in sil)
+    bad = []
+    for n, it in enumerate(its, 1):
+        ts = [it["s"] + (it["e"] - it["s"]) * k / 20 for k in range(21)]
+        voiced = [t for t in ts if not silent(t)]
+        if len(voiced) < 4:
+            continue
+        lost = sum(1 for t in voiced if not kept(t)) / len(voiced)
+        if lost > 0.25:
+            bad.append({"line": n, "text": it["t"], "lost": round(lost, 2)})
+    return bad
 
 
 # ---------- 3. 자막 ----------
@@ -422,7 +505,17 @@ def write_subs(subs, folder: Path, st: dict, w: int = 1920, h: int = 1080, extra
         margin_v, em_size, em_col, hi_col = 90, 92, "&H0000D2FF", st["em_color"]
     border = "3" if box else "1"
     back = "&H99000000" if box else "&H80000000"
+    if box and look:  # 검은 상자 자막: 상자 여백(테두리 굵기 자리)·불투명도
+        outl, shadow = int(sub.get("box_pad", 14)), 0
+        back = ass_color(sub.get("box_color") or "#000000", int(255 * (1 - float(sub.get("box_opacity", 0.8)))))
+        oc = back
     big_sub = bool(look) and emo.get("mode", "big_sub") == "big_sub"
+    # 강조 줄 모양: 글꼴·테두리·높이를 따로 (없으면 아래 자막과 같은 자리에서 크게)
+    em_font = emo.get("font") or font
+    em_outl = int(emo["outline"]) if look and "outline" in emo and emo.get("font") else max(outl, 3) + 2
+    em_shadow = int(emo.get("shadow", shadow + 1)) if look else shadow + 1
+    em_mv = max(10, int(h - int(emo["y"]) - em_size * 0.40)) if look and emo.get("y") and emo.get("font") else margin_v
+    em_hl = ass_color(emo["highlight"]) if look and emo.get("highlight") else None
     lg = (look or {}).get("logo") or {}
     head = f"""[Script Info]
 ScriptType: v4.00+
@@ -433,7 +526,7 @@ WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,{font},{size},{prim},&H000000FF,{oc},{back},0,0,0,0,100,100,0,0,{border},{outl},{shadow},2,60,60,{margin_v},1
-Style: Big,{font},{em_size},{em_col},&H000000FF,{oc},{back},0,0,0,0,100,100,0,0,1,{max(outl, 3) + 2},{shadow + 1},2,60,60,{margin_v},1
+Style: Big,{em_font},{em_size},{em_col},&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,{em_outl},{em_shadow},2,60,60,{em_mv},1
 Style: Emph,{st['font']},92,&H0000D2FF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,7,0,8,80,80,150,1
 Style: Chapter,{st['font']},120,&H00FFFFFF,&H000000FF,&H00000000,&HB4000000,0,0,0,0,100,100,0,0,3,24,0,5,80,80,0,1
 Style: Label,{lg.get('font') or font},24,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,0,2,7,0,0,0,1
@@ -450,14 +543,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         return re.sub(r"(\d[\d,.]*\s*(?:만|천|억|원|달러|명|개|배|%|퍼센트|년|개월|일|분|초|회)?)",
                       lambda m: "{\\c" + hi_col + "&}" + m[1] + "{\\c" + prim + "&}", t)
     ass = folder / "자막.ass"
-    big_at = [(a, b) for a, b, t, kind in (extras or []) if kind == "emph"] if big_sub else []
+    big_at = [(a, b, t) for a, b, t, kind in (extras or []) if kind == "emph"] if big_sub else []
     lines_ = []
     for a, b, t in subs:
-        is_big = any(a < eb and b > ea for ea, eb in big_at)
-        lines_.append(f"Dialogue: 0,{_ts_ass(a)},{_ts_ass(b)},{'Big' if is_big else 'Default'},,0,0,0,,{em(t)}")
+        hit = [et for ea, eb, et in big_at if a < eb and b > ea]
+        txt = em(t)
+        if hit and em_hl:  # 강조 문구가 그 줄 안에 있으면 그 말만 강조색(애드 스타일: 노란 핵심어)
+            for et in hit:
+                key = str(et).strip()
+                if key and key in txt:
+                    txt = txt.replace(key, "{\\c" + em_hl + "&}" + key + "{\\c" + em_col + "&}", 1)
+        lines_.append(f"Dialogue: 0,{_ts_ass(a)},{_ts_ass(b)},{'Big' if hit else 'Default'},,0,0,0,,{txt}")
+    ch_mode = ((look or {}).get("chapter") or {}).get("mode", "card") if look else "card"
     for a, b, t, kind in extras or []:  # t는 overlays()에서 이미 { } 를 걸러 둠
-        if kind == "chapter" and look and not ((look.get("chapter") or {}).get("enabled", True)):
-            continue  # 이 스타일은 화면에 챕터 카드를 안 띄운다(설명란 챕터 시간만)
+        if kind == "chapter" and look and (not ((look.get("chapter") or {}).get("enabled", True)) or ch_mode != "card"):
+            continue  # 챕터 카드를 안 띄우거나, 위쪽 탭·검은 제목 화면으로 따로 그린다(compose)
         if kind == "chapter":  # 화면 가운데 위쪽 챕터 카드 (자막 자리 y 820 아래는 피함)
             lines_.append(f"Dialogue: 1,{_ts_ass(a)},{_ts_ass(b)},Chapter,,0,0,0,,{{\\fad(200,200)\\pos({w // 2},{int(h * 0.36)})}}{t}")
         elif not big_sub:  # 위쪽 강조 문구 (노란 글씨 + 검은 테두리)
@@ -537,9 +637,10 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
         joined = clips[0]
     else:
         inputs, fc = [], ""
+        fr = out_fps(*clips)
         for i, c in enumerate(clips):
             inputs += ["-i", str(c)]
-            fc += f"[{i}:v]{tone(c)}scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[v{i}];[{i}:a]aresample=48000[a{i}];"
+            fc += f"[{i}:v]{tone(c)}scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fr}[v{i}];[{i}:a]aresample=48000[a{i}];"
         fc += "".join(f"[v{i}][a{i}]" for i in range(len(clips))) + f"concat=n={len(clips)}:v=1:a=1[v][a]"
         _run([ff, "-y", *inputs, "-filter_complex", fc, "-map", "[v]", "-map", "[a]",
               "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac", "-b:a", "192k", str(joined)])
@@ -553,7 +654,9 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
         raise RuntimeError("말소리를 찾지 못했어요. 소리가 녹음된 영상인지 확인해 주세요.")
     step("cut"); log("무음·추임새·NG 구간 고르는 중…")
     kept = choose(words, st)
-    ivs = intervals(kept, st, total, sil=silences(wav))
+    kid = {id(w) for w in kept}
+    sil = silences(wav)
+    ivs = quant(intervals(kept, st, total, sil=sil, dropped=[w for w in words if id(w) not in kid]), out_fps(joined))
     its = items(kept)
     (work / "edit.json").write_text(json.dumps({"source": str(joined), "style": style_name, "total": total,
                                                  "intervals": ivs, "items": its, "words": len(words),
@@ -561,8 +664,11 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     step("render"); log("자막 넣고 음량 맞춰서 최종본 만드는 중…")
     res = _render(joined, ivs, place(its, ivs, max_join=int(((look or {}).get("subtitle") or {}).get("max_chars", 20)) + 4), st, out, work, log,
                   look=look)
+    bad = cut_check(its, ivs, sil)
+    if bad:
+        log(f"점검: 말이 잘린 자막 줄 {len(bad)}개 — " + ", ".join(f"{b['line']}번" for b in bad[:5]))
     step("done")
-    return {**res, "before": round(float(total), 1)}
+    return {**res, "before": round(float(total), 1), "cut_check": {"lines_with_cut_speech": len(bad), "examples": bad[:8]}}
 
 
 def load_edit(out_folder: str) -> dict:
@@ -591,7 +697,7 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
                 keep.append(k)
         else:
             cuts.append((float(it["s"]) - 0.04, float(it["e"]) + 0.04))
-    ivs = drop_ranges([tuple(x) for x in d["intervals"]], cuts)
+    ivs = quant(drop_ranges([tuple(x) for x in d["intervals"]], cuts), out_fps(Path(d["source"])))
     if not ivs:
         raise RuntimeError("남은 장면이 없어요. 한 줄 이상은 남겨 주세요.")
     log("고친 자막으로 다시 만드는 중…")
@@ -604,6 +710,8 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
                   inserts=ins, zooms=zms)
     d["intervals"], d["items"] = ivs, keep
     (work / "edit.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    bad = cut_check(keep, ivs, silences(work / "voice.wav")) if (work / "voice.wav").exists() else []
+    res["cut_check"] = {"lines_with_cut_speech": len(bad), "examples": bad[:8]}
     return {**res, "before": round(float(d["total"]), 1), "inserted": len(ins), "zooms": len(zms),
             **({"inserts_missing": lost} if lost else {})}
 
@@ -655,24 +763,109 @@ def source_time(t: float, ivs: list[tuple[float, float]]) -> float:
 
 def preview(out_folder: str, look: dict | None, times: list[float], dest: str, source: str | None = None,
             fonts: str | None = None) -> list[str]:
-    """편집 시안: 영상을 다시 만들지 않고, 고른 순간의 완성 화면(색·자막·로고·강조)을 사진으로 만든다. 몇 초면 끝난다."""
+    """편집 시안: 영상을 다시 만들지 않고, 고른 순간의 완성 화면(색·챕터 탭·끼워 넣기·작은 창·제목 화면·자막)을 사진으로. 몇 초면 끝난다."""
+    from . import compose
+    from PIL import Image
     out, dst = Path(out_folder), Path(dest)
     dst.mkdir(parents=True, exist_ok=True)
     d = json.loads((out / "작업" / "edit.json").read_text(encoding="utf-8"))
     ivs, its = [tuple(x) for x in d["intervals"]], d["items"]
     st, _ = resolve(d.get("style") or "유잡스 기본")
     src = Path(source or d["source"])
-    _, ass = write_subs(place(its, ivs), dst, st, extras=overlays(its, ivs), look=look)
+    ex = overlays(its, ivs)
+    lost: list = []
+    try:
+        ins, zms = plan_inserts(d, look, out.parent, lost)
+    except Exception:  # noqa: BLE001
+        ins, zms = [], []
+    _, ass = write_subs(place(its, ivs), dst, st, extras=ex, look=look, inserts=ins)
     fonts_dir = Path(fonts) if fonts else net.BASE / "ui" / "fonts"
     ass_arg = str(ass).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     fonts_arg = str(fonts_dir).replace("\\", "/").replace(":", "\\:")
+    chs = [(a, re.sub(r"^\s*\d{1,2}\s*", "", re.sub(r"\{[^}]*\}", "", t)).strip()) for a, b, t, k in ex if k == "chapter"]
+    lk = look or {}
+    ch = lk.get("chapter") or {}
+    mode = ch.get("mode", "card") if ch.get("enabled", True) else "off"
+    tdur = float(ch.get("title_sec", 2.4))
+    pipc = ((lk.get("broll") or {}).get("pip") or {}) if isinstance(lk.get("broll"), dict) else {}
     tn, files = tone(src), []
     for i, t in enumerate(times):
+        base = dst / f"_base_{i}.png"
         f = dst / f"시안_{i + 1:02d}.jpg"
-        vf = (f"{tn}scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,"
-              f"setpts=PTS-STARTPTS+{t:.3f}/TB,{grade_filter(look)}ass='{ass_arg}':fontsdir='{fonts_arg}'")
-        _run([ffmpeg(), "-y", "-ss", f"{source_time(t, ivs):.3f}", "-i", str(src), "-frames:v", "1", "-vf", vf, "-q:v", "3", str(f)])
+        zoom = next((float((lk.get("zoom") or {}).get("scale") or 1.1) for a, b in zms if a <= t <= b), 1.0)
+        zf = f"scale={int(1920 * zoom) // 2 * 2}:{int(1080 * zoom) // 2 * 2},crop=1920:1080," if zoom > 1 else ""
+        vf = (f"{tn}scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,{zf}"
+              f"{grade_filter(look)}format=rgb24")
+        _run([ffmpeg(), "-y", "-ss", f"{source_time(t, ivs):.3f}", "-i", str(src), "-frames:v", "1", "-vf", vf, str(base)])
+        im = Image.open(base).convert("RGBA")
+        speaker = im.copy()
+        cur = [k for k, (a, _) in enumerate(chs) if a <= t]
+        if cur and mode in ("tabs", "tabs+title"):
+            tp = compose.tabs_png([c[1] for c in chs], cur[-1], dst / f"_tabs_{i}.png", fonts_dir, ch.get("tabs"))
+            tg = Image.open(tp).convert("RGBA")
+            tc = ch.get("tabs") or {}
+            im.alpha_composite(tg, (int(tc.get("x", 56)), int(tc.get("y", 40))))
+        for k, it in enumerate(ins):
+            a, b = float(it["at"]), float(it["at"]) + float(it["dur"])
+            if not (a <= t <= b):
+                continue
+            fr = dst / f"_ins_{i}.png"
+            fp = Path(it["file"])
+            if fp.suffix.lower() in compose.IMG_EXT:
+                pic = Image.open(fp).convert("RGB")
+            else:
+                _run([ffmpeg(), "-y", "-ss", f"{float(it.get('start') or 0) + (t - a):.2f}", "-i", str(fp), "-frames:v", "1", str(fr)])
+                pic = Image.open(fr).convert("RGB")
+            if it.get("kind") == "popup":
+                pop = (lk.get("broll") or {}).get("popup") or {}
+                pic.save(fr)
+                cp = compose.card(fr, dst / f"_card_{i}.png", width=int(1920 * float(pop.get("scale", 0.4))),
+                                  border=int(pop.get("border", 6)), radius=int(pop.get("radius", 14)))
+                cim = Image.open(cp).convert("RGBA")
+                def num(v, dflt, wh, cw):
+                    try:
+                        return int(float(v))
+                    except (TypeError, ValueError):
+                        return (wh - cw) // 2 + dflt
+                x = num(it.get("x", pop.get("x")), 0, 1920, cim.width)
+                y = num(it.get("y", pop.get("y")), -60, 1080, cim.height)
+                if pop.get("dim", True):
+                    im.alpha_composite(Image.new("RGBA", im.size, (0, 0, 0, 90)))
+                im.alpha_composite(cim, (x, y))
+            else:
+                cr = it.get("crop")
+                if isinstance(cr, (list, tuple)) and len(cr) == 4:
+                    pic = pic.crop((int(cr[0]), int(cr[1]), int(cr[0]) + int(cr[2]), int(cr[1]) + int(cr[3])))
+                s_ = max(1920 / pic.width, 1080 / pic.height)
+                pic = pic.resize((int(pic.width * s_ + 1), int(pic.height * s_ + 1)))
+                pic = pic.crop(((pic.width - 1920) // 2, (pic.height - 1080) // 2, (pic.width - 1920) // 2 + 1920, (pic.height - 1080) // 2 + 1080))
+                im = pic.convert("RGBA")
+                if it.get("pip", pipc.get("enabled", False)):
+                    pw, ph = int(pipc.get("w", 424)), int(pipc.get("h", 604))
+                    px, py = int(pipc.get("x", 1438)), int(pipc.get("y", 148))
+                    r, bd = int(pipc.get("radius", 30)), int(pipc.get("border", 3))
+                    cw = int(speaker.height * pw / ph)
+                    cx = int((speaker.width - cw) * float(pipc.get("center_x", 0.5)))
+                    sp = speaker.crop((cx, 0, cx + cw, speaker.height)).resize((pw, ph))
+                    pl = Image.open(compose.plate(pw, ph, r, bd, dst / "_plate.png")).convert("RGBA")
+                    im.alpha_composite(pl, (px - bd - 24, py - bd - 24))
+                    mk = Image.open(compose.rounded_mask(pw, ph, r, dst / "_mask.png")).convert("L")
+                    im.paste(sp.convert("RGB"), (px, py), mk)
+        title = False
+        for k, (a, name) in enumerate(chs):
+            if mode in ("title", "tabs+title") and a <= t <= a + tdur:
+                im = Image.open(compose.title_png(k + 1, name, dst / f"_title_{i}.png", fonts_dir, ch.get("title"))).convert("RGBA")
+                title = True
+        im.convert("RGB").save(base)
+        burn = "" if title else f",ass='{ass_arg}':fontsdir='{fonts_arg}'"  # 제목 화면은 자막 위를 덮는다
+        _run([ffmpeg(), "-y", "-i", str(base), "-vf", f"setpts=PTS-STARTPTS+{t:.3f}/TB{burn}",
+              "-frames:v", "1", "-q:v", "3", str(f)])
         files.append(str(f))
+    for junk in dst.glob("_*.png"):
+        try:
+            junk.unlink()
+        except OSError:
+            pass
     return files
 
 
@@ -755,6 +948,7 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
     ff = ffmpeg()
     srt, ass = write_subs(subs, out, st, extras=extras, look=look, inserts=inserts)
     tn = tone(joined)
+    fr = out_fps(joined)
     parts_dir = work / "조각"
     parts_dir.mkdir(parents=True, exist_ok=True)
     for old in parts_dir.glob("*.mp4"):
@@ -765,12 +959,15 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
         log(f"자르는 중… {n + 1}/{len(chunks)}")
         a0 = max(0.0, ch[0][0] - 0.05)
         dur = ch[-1][1] - a0 + 0.1
-        sel = "+".join(f"between(t,{a - a0:.3f},{b - a0:.3f})" for a, b in ch)
+        a0 = math.floor(a0 * fr) / fr
+        eps = 0.25 / fr
+        # 프레임 칸에 맞춘 구간을 [시작, 끝)으로 골라 화면 프레임 수 = 소리 길이가 정확히 같게
+        sel = "+".join(f"gte(t,{a - a0 - eps:.5f})*lt(t,{b - a0 - eps:.5f})" for a, b in ch)
         script = work / "cut_filter.txt"
         script.write_text(
-            f"[0:v]select='{sel}',setpts=N/FRAME_RATE/TB,{tn}scale=1920:1080:force_original_aspect_ratio=decrease,"
-            f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p[v];"
-            f"[0:a]aselect='{sel}',asetpts=N/SR/TB,aresample=48000[a]", encoding="utf-8")
+            f"[0:v]fps={fr},select='{sel}',setpts=N/FRAME_RATE/TB,{tn}scale=1920:1080:force_original_aspect_ratio=decrease,"
+            f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p[v];"
+            f"[0:a]aresample=48000,asetnsamples=n={48000 // fr // 2}:p=1,aselect='{sel}',asetpts=N/SR/TB[a]", encoding="utf-8")
         part = parts_dir / f"{n:04d}.mp4"
         _fc(ff, ["-y", "-ss", f"{a0:.3f}", "-t", f"{dur:.3f}", "-i", str(joined)], script,
             ["-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
@@ -799,7 +996,9 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
                 _run([ff, *[("-filter_complex_script" if a == "-/filter_complex" else a) for a in args]])
         if inserts:
             log(f"자료 {len(inserts)}개 끼워 넣는 중…")
-        compose.build(cut, ass, fonts, final, work, look, inserts or [], zooms or [], st["loudness"], grade_filter(look), run)
+        chs = [(a, re.sub(r"^\s*\d{1,2}\s*", "", re.sub(r"\{[^}]*\}", "", t)).strip()) for a, b, t, k in (extras or []) if k == "chapter"]
+        compose.build(cut, ass, fonts, final, work, look, inserts or [], zooms or [], st["loudness"], grade_filter(look), run,
+                      fps=fr, chapters=chs, total=float(sum(b - a for a, b in ivs)))
     else:
         script = work / "filter.txt"
         script.write_text(f"[0:v]ass='{ass_arg}':fontsdir='{fonts_arg}'[v];"

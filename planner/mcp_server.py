@@ -89,9 +89,11 @@ TOOLS = [
     {"name": "make_video", "description": "촬영본 폴더의 영상(mp4·mov)을 이어 붙여 받아쓰기 → 무음·추임새·NG 컷 → 자막·음량 맞춘 최종본을 만들기 시작한다. 결과는 그 폴더 안 '콘봇_완성'.",
      "inputSchema": _o({"folder": S, "style": {"type": "string", "description": "'유잡스 기본'(기본) 또는 '깔끔 자막'"}}, ["folder"])},
     {"name": "video_status", "description": "make_video / edit_video 진행 상황.", "inputSchema": _o({})},
-    {"name": "analyze_edit_style", "description": "편집 스타일 따라 하기 1단계: 회원이 준 유튜브 링크(또는 내 컴퓨터 영상 파일)를 받아 1초 2장씩 재서 자막 위치·크기·테두리, 로고 자리, 색감, 확대 빈도, 화면 가득 B롤·작은 창의 빈도와 길이, 효과음을 숫자로 내고, 대표 장면 사진을 돌려준다. 처음 부르면 시작하고(2~5분), 다시 부르면 결과. 결과 사진을 직접 보고 how_to_use대로 스타일을 다듬어 save_edit_style로 저장한다.",
+    {"name": "analyze_edit_style", "description": "편집 스타일 따라 하기 1단계: 회원이 준 유튜브 링크(또는 내 컴퓨터 영상 파일)를 받아 1초 2장씩 재서 자막 위치·크기·테두리, 로고 자리, 색감, 확대 빈도, 화면 가득 B롤·작은 창의 빈도와 길이, 효과음을 숫자로 내고, 대표 장면 사진을 돌려준다. 처음 부르면 시작하고(2~5분), 다시 부르면 결과. 결과에는 처음부터 끝까지 1초마다 한 장씩 모은 '전체 흐름' 사진(timeline)도 있다: 한 장도 건너뛰지 말고 모두 보고 편집 요소 목록(inventory)을 만든 뒤, 애매한 순간은 look_at_reference로 프레임 단위로 확대해 본다. 그다음 how_to_use대로 스타일을 정해 save_edit_style로 저장한다.",
      "inputSchema": _o({"url": S, "file": S, "name": {"type": "string", "description": "스타일 이름(예: '인도소년 스타일')"}}, ["name"])},
-    {"name": "save_edit_style", "description": "편집 스타일 저장(회원의 '내 편집 스타일'). style: {name, subtitle{font,size,color,outline_color,outline,shadow,y,max_chars,highlight_numbers}, emphasis{mode:'big_sub',size,color}, logo{text 또는 image(회원 로고 파일 경로),x,y,size}, grade{brightness,contrast,saturation,warmth}, zoom{scale}, broll{per_min,avg_sec,popup{scale,x,y,dim}}, sfx{broll,popup,emphasis: whoosh|pop|hit|ding|null, gain_db}, notes}. 저장하면 다음 영상부터 이 스타일을 고를 수 있다.",
+    {"name": "look_at_reference", "description": "편집 스타일 레퍼런스 영상을 프레임 단위로 본다. page를 주면 '전체 흐름' 사진 그 장(1부터), start·end·every(초, 최소 0.04=프레임 하나)를 주면 그 구간을 촘촘히(최대 24장, 크게). 자막이 어떻게 나타나는지, 모션 그래픽이 어떻게 움직이는지, 컷·확대가 언제 들어가는지 등을 확인할 때.",
+     "inputSchema": _o({"name": S, "page": {"type": "integer"}, "start": {"type": "number"}, "end": {"type": "number"}, "every": {"type": "number"}}, ["name"])},
+    {"name": "save_edit_style", "description": "편집 스타일 저장(회원의 '내 편집 스타일'). style: {name, subtitle{font,size,color,outline_color,outline,shadow,y,max_chars,highlight_numbers}, emphasis{mode:'big_sub',size,color}, logo{text 또는 image(회원 로고 파일 경로),x,y,size}, grade{brightness,contrast,saturation,warmth}, zoom{scale}, broll{per_min,avg_sec,popup{scale,x,y,dim}}, sfx{broll,popup,emphasis,chapter: whoosh|pop|hit|ding, gain_db, off}, chapter{mode: card|tabs|title|tabs+title, tabs{x,y,size}, title_sec}, inventory(전체 흐름에서 찾은 편집 요소 목록), notes}. 저장하면 다음 영상부터 이 스타일을 고를 수 있다.",
      "inputSchema": _o({"style": {"type": "object"}, "make_default": {"type": "boolean"}}, ["style"])},
     {"name": "list_edit_styles", "description": "회원이 저장한 편집 스타일 목록과 지금 기본 스타일.", "inputSchema": _o({})},
     {"name": "preview_edit_style", "description": "편집 시안: 영상을 다시 만들기 전에, 이 스타일을 회원의 완성본 장면에 입힌 사진(자막·로고·색감·강조·확대)을 만들어 돌려준다(몇 초). 회원에게 항목별(자막 글꼴·크기·위치 / 강조·확대 / 로고 / 색감 / 효과음 / 끼워 넣기)로 보여 주고 피드백을 받아 save_edit_style로 고친다.",
@@ -574,8 +576,16 @@ class Server:
                  "- 로고: 레퍼런스의 로고·채널 이름은 절대 가져오지 마세요. 자리(x,y)와 크기만 쓰고, 내용은 회원 것(logo.text = 회원 채널 이름, 회원이 로고 파일을 주면 logo.image = 파일 경로).\n"
                  "- 끼워 넣기: 화면 가득 B롤·작은 창 빈도와 길이(broll.per_min, avg_sec), 작은 창(캡처 카드) 크기·자리(popup.x·y는 픽셀 또는 '(W-w)/2' 같은 식, 왼쪽 위면 x 40·y 100), 뒤를 어둡게 하는지(popup.dim), 남의 영상일 때 출처 표시.\n"
                  "- 강조 줄 빈도: 큰 자막이 전체 줄의 몇 %인지 사진으로 세어 emphasis.per_min에 적고, 편집할 때 그만큼 강조 줄을 고르세요.\n"
-                 "- 효과음: 장면 전환·작은 창·강조에 쓰는지(whoosh·pop·hit·ding 중, 안 쓰면 null). 콘봇이 직접 만든 소리라 저작권 걱정이 없어요.\n"
+                 "- 자막 상자: 글자 뒤에 검은 상자가 있으면 subtitle.box true, box_opacity(0~1), box_pad(상자 여백 px). 보통 굵기 글씨면 font 'Pretendard Medium'(굵으면 'Pretendard Bold').\n"
+                 "- 강조 줄이 아래 자막과 다른 모양이면(예: 상자 없이 굵은 흰 글씨 + 핵심어만 노랑, 자막보다 위) emphasis.font·size·y·outline·shadow·highlight('#F5B82E')를 따로 주세요. highlight가 있으면 edit_video의 emphasis 문구(그 줄 안의 말)만 그 색이 돼요.\n"
+                 "- 챕터: chapter.mode — 'card'(가운데 카드), 'tabs'(왼쪽 위 번호 알약 탭, 지금 챕터 노랑·다음 챕터 이름 흐림), 'title'(검은 화면 'CHAPTER n'+제목), 'tabs+title'. 탭 자리 chapter.tabs.x·y·size.\n"
+                 "- 자료 화면 위 말하는 사람 작은 창(오른쪽 둥근 창)이면 broll.pip = {enabled:true, x, y, w, h, radius, border}(1920×1080 기준). 끼워 넣기마다 pip:false로 끌 수 있어요.\n"
+                 "- 작은 창(캡처 카드)에 흰 테두리가 없으면 popup.border 0, 모서리 둥글기 popup.radius.\n"
+                 "- 효과음: 기본으로 켜요(broll·popup·emphasis·chapter 각각 whoosh·pop·hit·ding). 회원이 끄라고 할 때만 sfx.off true. 콘봇이 직접 만든 소리라 저작권 걱정이 없어요.\n"
+                 "- 레퍼런스에 로고가 없으면 logo는 null로 두세요(회원 이름을 억지로 넣지 않기). 회원이 원하면 그때 넣기.\n"
                  "- 숫자로 못 재는 것(모션 그래픽 모양, 손글씨 강조 등)은 notes에 적어 두세요.\n"
+                 "- 먼저 '전체 흐름' 사진을 모두(건너뛰지 말고) 보고 inventory를 만드세요: 시간 / 요소(자막·강조 자막·챕터 표시·자료 화면·작은 창·말하는 사람 작은 창·확대·컷·전환·글자 그래픽·효과음 자리) / 모양 / 위치 / 크기 / 움직임. 애매한 순간은 look_at_reference(start, end, every 0.1)로 확대해 보세요.\n"
+                 "- inventory에서 콘봇이 아직 못 만드는 요소는 cannot_do에 적고 회원에게 솔직히 말하세요.\n"
                  "저장한 뒤 preview_edit_style로 시안을 만들어 회원에게 항목별로 보여 주고, 피드백을 받아 고친 다음 영상을 만드세요.")
 
     def t_analyze_edit_style(self, a):
@@ -594,14 +604,15 @@ class Server:
             rep = json.loads(rep_p.read_text(encoding="utf-8"))
             draft = SY.draft_style(rep, name)
             draft["source_url"] = a.get("url") or rep.get("source")
-            if not draft.get("logo"):
-                draft["logo"] = {"x": 48, "y": 40, "size": 30}
-            draft["logo"]["text"] = (self._me().get("name") or "")
+            if draft.get("logo"):  # 레퍼런스에 로고가 있을 때만 그 자리에 회원 채널 이름
+                draft["logo"]["text"] = (self._me().get("name") or "")
             self._sjob = None
-            shots = [str(d / x["file"]) for x in rep.get("shots", [])][:10]
-            return {"status": "다 쟀어요", "measured": {k: rep.get(k) for k in ("duration", "a_roll_share", "subtitle", "logo", "grade", "zoom", "sfx")},
-                    "broll": {k: v for k, v in (rep.get("broll") or {}).items() if k != "segments"},
-                    "draft_style": draft, "photos": [Path(p).name for p in shots], "how_to_use": self.STYLE_HOW, "_images": shots}
+            shots = [str(d / x["file"]) for x in rep.get("shots", [])][:4]
+            tl = [str(d / x) for x in rep.get("timeline") or []]
+            return {"status": "다 쟀어요", "measured": {k: rep.get(k) for k in ("duration", "a_roll_share", "subtitle", "logo", "grade", "zoom", "sfx", "cuts")},
+                    "broll": rep.get("broll"),
+                    "draft_style": draft, "photos": [Path(p).name for p in shots], "timeline_pages": len(tl),
+                    "how_to_use": self.STYLE_HOW, "_images": tl[:9] + shots}
         if not (a.get("url") or a.get("file")):
             raise Need("레퍼런스 영상 링크(url)나 파일(file)을 주세요.")
         self._sjob = {"name": name, "running": True, "log": [], "error": None, "done": False}
@@ -618,6 +629,28 @@ class Server:
                 self._sjob["running"] = False
         threading.Thread(target=work, daemon=True).start()
         return {"status": "시작", "next": "2~5분 걸려요. 1분쯤 뒤 같은 이름으로 다시 부르세요(url 없이)."}
+
+    def t_look_at_reference(self, a):
+        from . import style as SY
+        from . import compose
+        from . import video as V
+        d = SY.styles_dir() / SY.safe(a["name"])
+        rep = json.loads((d / "report.json").read_text(encoding="utf-8")) if (d / "report.json").exists() else {}
+        if a.get("page"):
+            tl = rep.get("timeline") or []
+            k = int(a["page"]) - 1
+            if not (0 <= k < len(tl)):
+                raise Need(f"전체 흐름 사진은 1~{len(tl)}장이에요.")
+            return {"page": k + 1, "of": len(tl), "_images": [str(d / tl[k])]}
+        src = Path(rep.get("source") or d / "ref.mp4")
+        if not src.exists():
+            raise Need("레퍼런스 영상이 없어요. analyze_edit_style을 먼저 불러 주세요.")
+        start = float(a.get("start") or 0)
+        every = max(0.04, float(a.get("every") or 0.5))
+        end = float(a["end"]) if a.get("end") is not None else start + every * 23
+        out = Path(tempfile_dir()) / f"ref_{abs(hash((str(src), start, end, every))) % 10**8}.jpg"
+        compose.contact_sheet(src, out, every=every, start=start, cols=4, max_tiles=24, ffmpeg=V.ffmpeg(), tile_w=480, end=end)
+        return {"start": start, "end": end, "every": every, "_images": [str(out)]}
 
     def t_save_edit_style(self, a):
         from . import style as SY

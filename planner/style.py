@@ -34,9 +34,11 @@ DEFAULT = {
     "broll": {"per_min": 0.0, "full_ratio": 1.0, "avg_sec": 4.0,
               "label": {"enabled": True, "size": 26, "x": 40, "y": 36},
               "popup": {"scale": 0.42, "x": "(W-w)/2", "y": "(H-h)/2-60", "border": 6, "dim": True}},
-    "chapter": {"enabled": True},
-    "sfx": {"broll": "whoosh", "popup": "pop", "emphasis": "hit", "gain_db": -4},
+    "chapter": {"enabled": True, "mode": "card"},  # card: 가운데 챕터 카드 / tabs: 왼쪽 위 탭 / title: 검은 제목 화면 / tabs+title
+    # 효과음은 기본으로 켠다(대표 지시: 효과음은 당연히 넣는다). 끄려면 회원이 직접 off: true
+    "sfx": {"broll": "whoosh", "popup": "pop", "emphasis": "hit", "chapter": "whoosh", "gain_db": -4},
 }
+SFX_ON = {"broll": "whoosh", "popup": "pop", "emphasis": "hit", "chapter": "whoosh"}
 
 
 def ffmpeg() -> str:
@@ -323,6 +325,49 @@ def _rm(p: Path) -> None:
         pass
 
 
+def timeline(src: Path, out: Path, dur: float, log: Callable[[str], None] = print) -> list[str]:
+    """처음부터 끝까지 빠짐없이: 1초(긴 영상은 더 촘촘히 못 하니 영상 길이/360초)마다 한 장씩, 시간을 적어
+    40장짜리 사진(5×8)으로. Claude가 한 장도 건너뛰지 않고 모든 편집 요소를 목록으로 만드는 데 쓴다."""
+    from PIL import Image, ImageDraw
+    every = max(1.0, round(dur / 360, 1))
+    tw, th, cols, per = 384, 216, 5, 40
+    files, buf, t = [], [], 0.0
+    for f in frames(src, fps=1 / every, w=tw, h=th):
+        buf.append((t, f))
+        t += every
+        if len(buf) == per:
+            files.append(_sheet(buf, out / f"전체흐름_{len(files) + 1:02d}.jpg", tw, th, cols))
+            buf = []
+    if buf:
+        files.append(_sheet(buf, out / f"전체흐름_{len(files) + 1:02d}.jpg", tw, th, cols))
+    log(f"전체 흐름 사진 {len(files)}장 ({every:g}초마다)")
+    return files
+
+
+def _sheet(buf, path: Path, tw: int, th: int, cols: int) -> str:
+    from PIL import Image, ImageDraw
+    rows = (len(buf) + cols - 1) // cols
+    sh = Image.new("RGB", (tw * cols, th * rows), (20, 20, 20))
+    dr = ImageDraw.Draw(sh)
+    for i, (t, f) in enumerate(buf):
+        x, y = (i % cols) * tw, (i // cols) * th
+        sh.paste(Image.fromarray(f), (x, y))
+        dr.rectangle((x, y, x + 92, y + 20), fill=(0, 0, 0))
+        dr.text((x + 5, y + 4), f"{int(t // 60)}:{t % 60:04.1f}", fill=(255, 210, 0))
+    sh.save(path, quality=82)
+    return path.name
+
+
+def cuts(fs: list[np.ndarray], fps: float = FPS) -> dict:
+    """장면이 바뀐 순간(컷) 목록: 이웃 프레임 차이가 크게 튀는 곳."""
+    if len(fs) < 3:
+        return {"per_min": 0, "times": []}
+    d = np.array([np.abs(_gray(fs[i]).astype(np.float32) - _gray(fs[i - 1]).astype(np.float32)).mean() for i in range(1, len(fs))])
+    th = max(12.0, float(np.median(d) * 4))
+    ts = [round((i + 1) / fps, 1) for i, v in enumerate(d) if v > th]
+    return {"per_min": round(len(ts) / (len(fs) / fps / 60), 2), "times": ts[:400]}
+
+
 def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = print) -> dict:
     """레퍼런스 영상 하나를 재서 report.json + 대표 장면 사진을 남긴다."""
     src, out = Path(src), Path(out_dir)
@@ -373,13 +418,17 @@ def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = p
         _rm(p)
         shots.append({"file": "로고_확대.png", "what": "로고"})
     _rm(out / "_sub.png")
+    log("처음부터 끝까지 전체 흐름 사진 만드는 중…")
+    tl = timeline(src, out, info["duration"], log)
+    ct = cuts(fs)
     rep = {"source": str(src), "duration": round(info["duration"], 1), "size": [info["w"], info["h"]],
            "a_roll_share": round(kind.count("a") / len(kind), 2) if kind else 0,
            "broll": {"full_per_min": round(len(full) / mins, 2), "popup_per_min": round(len(pops) / mins, 2),
                      "full_avg_sec": round(float(np.mean([s["end"] - s["start"] for s in full])), 1) if full else 0,
                      "popup_avg_sec": round(float(np.mean([s["end"] - s["start"] for s in pops])), 1) if pops else 0,
                      "segments": segs[:200]},
-           "subtitle": sub, "logo": lg, "grade": gr, "zoom": zm, "sfx": sx, "shots": shots}
+           "subtitle": sub, "logo": lg, "grade": gr, "zoom": zm, "sfx": sx, "shots": shots,
+           "timeline": tl, "cuts": ct}
     (out / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
     log("다 쟀어요.")
     return rep
@@ -406,10 +455,7 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
     st["zoom"] = {"per_min": z.get("per_min", 0), "scale": z.get("scale", 1.0)}
     if my_grade and rep.get("grade"):
         st["grade"] = match_grade(my_grade, rep["grade"])
-    sx = rep.get("sfx") or {}
-    if sx.get("checked") and sx["with_sound"] / sx["checked"] < 0.25:
-        st["sfx"] = {"broll": None, "popup": None, "emphasis": None, "gain_db": -4}
-    return st
+    return st  # 효과음은 레퍼런스에서 잘 안 들려도 기본으로 켠다(회원이 기대하는 '편집된 느낌')
 
 
 def match_grade(mine: dict, ref: dict) -> dict:
@@ -449,9 +495,13 @@ def save(st: dict) -> Path:
 def load(name: str) -> dict | None:
     p = styles_dir() / safe(name) / "style.json"
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        st = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    fx = st.get("sfx") if isinstance(st.get("sfx"), dict) else {}
+    if not fx.get("off"):  # 예전에 저장한 스타일(효과음 없음)도 효과음을 켠다. 직접 고른 소리는 그대로
+        st["sfx"] = {**fx, **{k: v for k, v in SFX_ON.items() if not fx.get(k)}, "gain_db": fx.get("gain_db", -4)}
+    return st
 
 
 def list_styles() -> list[dict]:
