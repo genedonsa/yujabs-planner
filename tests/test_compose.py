@@ -24,7 +24,7 @@ def test_inserts_zoom_sfx_render(tmp_path, monkeypatch):
     (out / "작업").mkdir(parents=True)
     items = [{"s": 0.2, "e": 2.5, "t": "첫 줄"}, {"s": 2.6, "e": 5.0, "t": "둘째 줄 3,340만 명"}, {"s": 5.1, "e": 7.8, "t": "셋째 줄"}]
     (out / "작업" / "edit.json").write_text(json.dumps({"source": str(src), "style": "테스트 스타일", "total": 8,
-                                                     "intervals": [[0, 8]], "items": items, "src_folder": str(tmp_path)}, ensure_ascii=False))
+                                                     "intervals": [[0, 8]], "items": items, "src_folder": str(tmp_path)}, ensure_ascii=False), encoding="utf-8")
     look = {"name": "테스트 스타일", "subtitle": {"font": "Pretendard Black", "size": 80, "y": 996},
             "logo": {"text": "내채널", "x": 52, "y": 40}, "sfx": {"broll": "whoosh", "popup": "pop", "emphasis": "hit", "gain_db": -4},
             "zoom": {"scale": 1.1}}
