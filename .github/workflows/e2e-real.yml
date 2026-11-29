@@ -110,7 +110,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Buttons (every screen)
         run: |
-          mkdir -p qa_home /tmp/qa_clip && touch /tmp/qa_clip/01.mp4
+          mkdir -p qa_home /tmp/qa_clip && touch /tmp/qa_clip/01.mp4 "/tmp/qa_clip/유잡스_최종_v1.mp4"
           (python tests/qa/qa_server.py 8799 $PWD/qa_home > qa_server.log 2>&1 &)
           for i in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8799/index.html && break; sleep 1; done
           QA_OUT=qa_out node tests/qa/qa_full.mjs | tee qa_buttons.txt
