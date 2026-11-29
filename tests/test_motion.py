@@ -39,3 +39,18 @@ def test_phone_bezel(tmp_path):
     im = Image.open(p)
     assert im.getpixel((x + w // 2, y + h // 2))[3] == 0  # 화면 자리는 투명
     assert h > w * 1.6
+
+
+def test_mg_inserts_survive_edit(tmp_path):
+    """파일 없는 모션그래픽 끼워 넣기가 저장 단계에서 빠지지 않는다(실사용 점검에서 발견)."""
+    import json
+    from planner import video as V
+    out = tmp_path / "콘봇_완성"
+    (out / "작업").mkdir(parents=True)
+    items = [{"s": 1.0, "e": 2.0, "t": "가"}, {"s": 3.0, "e": 4.0, "t": "나"}]
+    (out / "작업" / "edit.json").write_text(json.dumps({"source": "x.mp4", "style": "유잡스 기본", "total": 10,
+                                                        "intervals": [[0.5, 4.5]], "items": items}), encoding="utf-8")
+    V.edit_by_number(str(out), inserts=[{"line": 2, "kind": "mg", "mg": "bars", "data": {"items": []}, "dur": 3}], render=False)
+    d = json.loads((out / "작업" / "edit.json").read_text(encoding="utf-8"))
+    ins, _ = V.plan_inserts(d, None, tmp_path)
+    assert ins and ins[0]["kind"] == "mg" and ins[0]["mg"] == "bars"
