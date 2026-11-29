@@ -73,6 +73,9 @@ jobs:
           cp "$CLIP_DIR/콘봇_완성/자막.srt" e2e_out/ui_subs.srt 2>/dev/null || true
           # 기록(공개)에는 회원 전용 내용(급상승 영상·분석 글·제목)이 섞이면 안 돼서 숫자·오류만 보여 준다
           python -c "import json;r=json.load(open('e2e_out/report.json'));print({k:r.get(k) for k in ('errors','badRequests','analysisSeconds','refCount','videoSeconds','totalSeconds')})" || true
+          # 진짜 클립보드: 복사한 뒤 붙여넣기 했을 때 똑같이 나왔는지 (글자 수만)
+          cat e2e_out/clipboard.txt 2>/dev/null || echo "복사 기록 없음"
+          if grep -q FAIL e2e_out/clipboard.txt 2>/dev/null; then echo "::error::복사가 실제로 안 됐어요"; exit 1; fi
       - name: Claude app tools (MCP)
         if: ${{ matrix.persona == 'self' }}
         shell: bash
