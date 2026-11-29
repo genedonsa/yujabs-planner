@@ -75,6 +75,9 @@ def card(src: Path, out: Path, width: int = 760, border: int = 6, radius: int = 
     elif frame == "none":
         border = 0
     im = Image.open(src).convert("RGB")
+    if frame == "phone" and im.width > im.height * 0.6:  # 휴대폰 모양인데 가로 그림이면 가운데를 세로(9:16)로 잘라 넣는다
+        cw = int(im.height * 9 / 16)
+        im = im.crop(((im.width - cw) // 2, 0, (im.width - cw) // 2 + cw, im.height))
     h = int(im.height * width / im.width)
     im = im.resize((width, h), Image.LANCZOS)
     W, H = width + border * 2, h + border * 2

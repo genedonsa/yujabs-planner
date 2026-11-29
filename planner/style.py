@@ -482,6 +482,15 @@ def save(st: dict) -> Path:
     d = styles_dir() / safe(st.get("name"))
     d.mkdir(parents=True, exist_ok=True)
     merged = json.loads(json.dumps(DEFAULT))
+    try:  # 이미 있는 스타일이면 그 위에 고친 것만 덮는다(일부만 보내도 나머지가 기본값으로 돌아가지 않게 — 실사용 점검에서 발견)
+        old = json.loads((d / "style.json").read_text(encoding="utf-8"))
+        for k, v in old.items():
+            if isinstance(v, dict) and isinstance(merged.get(k), dict):
+                merged[k].update(v)
+            else:
+                merged[k] = v
+    except (OSError, ValueError):
+        pass
     for k, v in st.items():
         if isinstance(v, dict) and isinstance(merged.get(k), dict):
             merged[k].update(v)
