@@ -28,6 +28,10 @@ const toast = async () => p.evaluate(() => { const t = document.getElementById('
 let SCR = '';
 const rec = (item, action, expect, ok, got = '') => { R.push({ screen: SCR, item, action, expect, ok: !!ok, got: String(got).slice(0, 160) }); };
 const called = async (name) => (await calls()).filter(c => c[0] === name);
+const clip = async () => api('__clip');  // 지금 클립보드에 실제로 든 글
+const step = async (n) => { await p.click(`[data-step-go="${n}"]`); await p.waitForTimeout(150); };
+const curStep = async () => p.evaluate(() => [...document.querySelectorAll('#s-setup [data-step]')].find(d => !d.hidden)?.dataset.step);
+const run = async () => { await step(4); await p.click('#runBtn'); };
 
 await p.goto(BASE + '/index.html'); await p.waitForTimeout(900);
 
@@ -41,25 +45,35 @@ await p.fill('#code', 'YJ-NOPE-0000'); await p.click('#codeBtn'); await p.waitFo
 rec('시작하기', '틀린 코드', '코드가 맞지 않다는 안내', /맞지 않/.test(await txt('#codeErr')), await txt('#codeErr'));
 await p.fill('#code', 'yj-test-0001'); await p.press('#code', 'Enter'); await p.waitForTimeout(1200);
 rec('코드 칸 Enter', '맞는 코드(소문자)를 넣고 Enter', '입력 화면으로 넘어간다', await screen() === 's-setup', await screen());
-rec('상단 메뉴', '코드 확인 뒤', '메뉴 5개가 보인다', (await p.locator('.nav:visible').count()) === 5, await p.locator('.nav:visible').count());
+rec('상단 메뉴', '코드 확인 뒤', '메뉴 6개(홈·영상 고르기·내 기획안·영상 편집·나의 미래 채널·설정)', (await p.locator('.nav:visible').count()) === 6, await p.locator('.nav:visible').count());
+rec('입력 단계', '처음 입력 화면', '1단계(내 채널·롤모델)만 보인다', await curStep() === '1' && !(await vis('#runBtn')), await curStep());
 
 // ── 입력 화면 ──
 SCR = '내 정보 입력';
 await shot('setup_empty');
+await p.click('#stepNext'); await p.waitForTimeout(200);
+rec('다음', '롤모델 없이 1단계에서 누른다', '롤모델을 넣으라는 안내, 1단계에 머문다', /롤모델 채널을 하나 이상/.test(await txt('#setupErr')) && await curStep() === '1', await txt('#setupErr'));
+await step(2);
+rec('단계 버튼', "'2 좋아하는 일·잘하는 일'을 누른다", '2단계로 바뀐다', await curStep() === '2' && await vis('#likes'));
 await p.fill('#likes', '사람들 이야기 듣기'); await p.fill('#strengths', '회계 10년'); await p.fill('#hours', '주 10시간');
+await step(4);
+rec('4단계', '마지막 단계', "'저장하고 분석 시작' 버튼이 보이고 '다음'은 숨는다", await vis('#runBtn') && !(await vis('#stepNext')));
 await p.fill('#intro', '회계사 10년, 유튜브 1년차'); await p.fill('#aud', '30~40대 직장인');
+await p.click('#stepPrev');
+rec('이전', '4단계에서 누른다', '3단계로', await curStep() === '3');
+await step(1);
 await p.click('#addModel');
 rec('롤모델 ＋ 채널 추가', '누른다', '롤모델 칸이 하나 늘어난다', await p.locator('#models .chrow').count() === 3, await p.locator('#models .chrow').count());
 await p.click('#models .chrow:nth-child(3) button');
 rec('롤모델 삭제', '세 번째 칸의 삭제', '칸이 줄어든다', await p.locator('#models .chrow').count() === 2);
-await p.click('#addLink');
+await step(4); await p.click('#addLink');
 rec('＋ 링크 추가', '누른다', '링크 칸이 늘어난다', await p.locator('#links .chrow').count() === 2);
 await p.click('#links .chrow:nth-child(2) button');
 rec('링크 삭제', '누른다', '링크 칸이 줄어든다', await p.locator('#links .chrow').count() === 1);
 await p.fill('#links .chrow:nth-child(1) input', 'https://class101.net/me');
 // 검사 문구
 await p.click('#runBtn'); await p.waitForTimeout(300);
-rec('분석 시작', '내 채널 없이', '내 채널이 필요하다는 안내', /내 채널 주소가 필요/.test(await txt('#setupErr')), await txt('#setupErr'));
+rec('저장하고 분석 시작', '내 채널 없이', '내 채널이 필요하다는 안내와 함께 1단계로 돌아간다', /내 채널 주소가 필요/.test(await txt('#setupErr')) && await curStep() === '1', await txt('#setupErr'));
 await p.fill('#myCh', 'https://naver.com/x'); await p.click('#saveOnly'); await p.waitForTimeout(300);
 rec('내 채널 칸', '유튜브가 아닌 주소', '유튜브 주소를 넣으라는 안내', /유튜브 채널 주소/.test(await txt('#setupErr')), await txt('#setupErr'));
 await p.fill('#myCh', '');
@@ -69,6 +83,7 @@ await p.fill('#myCh', 'x'); await p.fill('#myCh', '');
 rec('안내 문구', '칸을 고치기 시작', '안내 문구가 사라진다', !(await vis('#setupErr')));
 await p.fill('#models .chrow:nth-child(1) input', 'https://www.youtube.com/@role');
 // 시리즈
+await step(3);
 const S1 = '#serList .sercard:nth-child(1)';
 await p.fill(`${S1} [data-k=name]`, '해외 사례'); await p.fill(`${S1} [data-k=desc]`, '해외 성공 사례 소개');
 await p.fill(`${S1} [data-k=ex]`, 'https://naver.com/v'); await p.press(`${S1} [data-k=ex]`, 'Tab'); await p.waitForTimeout(300);
@@ -96,7 +111,18 @@ await p.click('#serList [data-del="1"]');
 rec('예전 찾기 방식', '입력 화면 전체', '찾기 방식 3가지·채널·키워드 칸이 없다', !(await p.$('[data-mode]')) && !(await p.$('[data-k=channels]')) && !(await p.$('[data-k=keywords]')));
 await shot('setup_filled');
 await p.click('#saveOnly'); await p.waitForTimeout(900);
-rec('저장만 하기', '내 채널 없이 롤모델만', "'저장했어요' 뒤 롤모델 점검 화면", await screen() === 's-role', await screen());
+rec('저장하고 홈으로', '내 채널 없이 롤모델만', "'저장했어요' 뒤 홈 화면", await screen() === 's-home', await screen());
+// ── 홈 ──
+SCR = '홈';
+await p.waitForTimeout(500);
+rec('할 일 3개', '홈을 연다', '이번 주 영상 기획하기·촬영본 편집하기·나의 미래 채널', (await p.locator('.task').count()) === 3 && /기획하기/.test(await txt('#tPlan')) && /편집/.test(await txt('#tVideo')) && /미래 채널/.test(await txt('#tRole')));
+rec('준비 상태', '홈을 연다', '롤모델·좋아하는 일은 ✓, 내 채널·분석은 비어 있다', await p.locator('#ready li.on').count() >= 3 && /내 채널/.test(await txt('#ready li:not(.on)')), await txt('#readyN'));
+await shot('home');
+await p.click('#ready li:not(.on) [data-goto-step] >> nth=0');
+rec('채우기', '빈 항목의 채우기를 누른다', '그 단계의 입력 화면이 열린다', await screen() === 's-setup' && await curStep() === '1', await curStep());
+await p.click('.nav[data-nav="home"]'); await p.waitForTimeout(300);
+await p.click('#tRole .btn');
+rec('미래 채널 보기', '홈에서 누른다', '나의 미래 채널 화면', await screen() === 's-role');
 const st1 = await api('get_state');
 rec('저장 내용', '저장 뒤 앱 설정 확인', '좋아하는 일·잘하는 일·시간·소개·시청자·링크·시리즈 기간이 저장됨',
   st1.settings.likes === '사람들 이야기 듣기' && st1.settings.strengths === '회계 10년' && st1.settings.hours === '주 10시간' && st1.settings.audience === '30~40대 직장인' && st1.settings.links[0] === 'https://class101.net/me' && st1.series[0].days === 30,
@@ -121,7 +147,7 @@ if (goodLink) { await goodLink.click(); await p.waitForTimeout(300); }
 rec('잘된 영상 제목', '누른다', '유튜브에서 그 영상을 연다', !!goodLink && (await called('open_url')).length === 1, JSON.stringify(await called('open_url')));
 await clearCalls();
 await p.click('#fuBtn'); await p.waitForTimeout(500);
-rec('Claude로 그리기', '점검 뒤 누른다', '할 말이 복사되고 Claude 앱이 열린다는 안내', /복사/.test(await toast()), await toast());
+rec('Claude로 그리기', '점검 뒤 누른다', '할 말이 실제로 클립보드에 들어가고 Claude 앱이 열린다', /복사/.test(await toast()) && /미래 채널을 그려/.test(await clip()) && (await called('open_claude_app')).length === 1, await toast());
 await api('__future', { role: '큰롤모델', calling: '숫자에 막힌 직장인을 돕는 사람', me_channel: { name: '엑셀 언니', tagline: '퇴근 1시간 당기기', videos: ['a', 'b', 'c'] }, target: { age: '30대', gender: '여성' }, problems: ['야근'], value: ['자동화'], money: [{ step: '1단계', how: '광고' }], day: ['06:30 메모'], roadmap: [{ period: '1~3달', do: '주 1편', check: '구독자 1천' }] });
 rec('나의 미래 채널', 'Claude가 결과를 저장하면', '화면에 저절로 뜬다(새로고침 없이)', await waitFor(async () => /엑셀 언니/.test(await txt('#fuBody')), 9000), (await txt('#fuBody')).slice(0, 80));
 await api('__future', { role: '두번째롤모델', calling: '두 번째', me_channel: { name: '두번째 채널' } });
@@ -144,7 +170,7 @@ rec('분석 시작하러 가기', '누른다', '입력 화면으로 간다', !!s
 // ── 분석 실패 → 다시 시도 / 입력 고치기 ──
 SCR = '분석 진행';
 await p.fill('#myCh', 'https://www.youtube.com/@nobody');
-await p.click('#runBtn');
+await run();
 const failShown = await waitFor(async () => await vis('#perr'), 30000);
 rec('분석 시작', '없는 채널로', "'분석을 마치지 못했어요'와 이유", failShown && /마치지 못/.test(await txt('#progH')), await txt('#perrMsg'));
 await p.click('#retry');
@@ -154,7 +180,7 @@ rec('입력 고치기', '누른다', '입력 화면으로 간다', await screen(
 
 // ── 분석 성공 ──
 await p.fill('#myCh', 'https://www.youtube.com/@me');
-await p.click('#runBtn');
+await run();
 rec('진행 표시', '분석 중', '단계 5개가 차례로 표시', await waitFor(async () => (await p.locator('#plist li').count()) === 5, 5000));
 const done = await waitFor(async () => await screen() === 's-refs', 60000);
 rec('분석 시작', '내 채널을 넣고 누른다', '끝나면 레퍼런스 화면으로', done);
@@ -177,12 +203,12 @@ rec('카드 제목', '누른다', '유튜브에서 그 영상을 연다', (await
 await p.click('#rerun2');
 rec('다시 찾기', '누른다', '분석을 다시 돌리고 레퍼런스로 돌아온다', await waitFor(async () => await screen() === 's-prog', 3000) && await waitFor(async () => await screen() === 's-refs', 60000));
 // 0편 시리즈 → 기간 늘리기
-await p.click('.nav[data-nav="settings"]'); await p.click('#editSetup'); await p.click(`${S1} [data-days="7"]`);
-await p.click('#runBtn'); await waitFor(async () => await screen() === 's-refs', 60000);
+await p.click('.nav[data-nav="settings"]'); await p.click('#editSetup'); await step(3); await p.click(`${S1} [data-days="7"]`);
+await run(); await waitFor(async () => await screen() === 's-refs', 60000);
 rec('0편 시리즈 안내', "기간 '최근 1주'로 찾아 0편", "'기간 늘려 다시 찾기'와 '예시 영상 고치기' 버튼", !!(await p.$('[data-widen]')) && !!(await p.$('[data-goedit]')), await txt('#fmts .warn'));
 await shot('refs_empty_series');
 await p.click('[data-goedit]');
-rec('예시 영상 고치기', '누른다', '입력 화면으로 간다', await screen() === 's-setup');
+rec('예시 영상 고치기', '누른다', '입력 화면의 3단계(내 시리즈)로 간다', await screen() === 's-setup' && await curStep() === '3');
 await p.click('.nav[data-nav="refs"]'); await p.waitForTimeout(600);
 await p.click('[data-widen]');
 const widened = await waitFor(async () => await screen() === 's-refs' && (await p.locator('.card').count()) >= 2 && !(await p.$('[data-widen]')), 60000);
@@ -196,40 +222,74 @@ rec('이 영상으로 기획하기', '급상승 영상 카드에서 누른다', 
 await clearCalls();
 await p.click('#planBody [data-u]'); await p.waitForTimeout(300);
 rec('유튜브에서 보기', '누른다', '유튜브에서 원본을 연다', (await called('open_url')).length === 1);
-rec('자료 복사 버튼', '내 이야기가 비었을 때', '꺼져 있다', await p.isDisabled('#mkMat'));
+await api('__knob', { open_fail: true }); await p.click('#planBody [data-u]'); await p.waitForTimeout(300);
+rec('유튜브에서 보기', '브라우저가 안 열릴 때', '열었다고 하지 않고 주소를 복사할 수 있는 창', await vis('#cpBox') && /youtu/.test(await p.inputValue('#cpText')), await txt('#cpWhy'));
+await p.click('#cpClose'); await api('__knob', { open_fail: false });
+await p.waitForTimeout(300);
+rec('Claude에게 부탁하기', '내 이야기가 비었을 때', '꺼져 있고 몇 자 더 쓰라는 안내', await p.isDisabled('#askC') && /더 쓰면/.test(await txt('#storyN')), await txt('#storyN'));
+rec('직접 하기', 'Claude 앱이 연결돼 있을 때', '접혀 있다(추천 길 하나만 보임)', !(await vis('#mkMat')));
 await p.fill('#story', '나도 처음 6개월은 수익이 0원이었다. 조회수보다 상품이 먼저였다.');
-rec('내 이야기 칸', '10자 넘게 쓴다', '자료 복사 버튼이 켜진다', !(await p.isDisabled('#mkMat')));
+rec('내 이야기 칸', '10자 넘게 쓴다', 'Claude에게 부탁하기 버튼이 켜진다', !(await p.isDisabled('#askC')));
+await clearCalls();
+await p.click('#askC'); await p.waitForTimeout(600);
+const ask = await clip();
+rec('Claude에게 부탁하기', '누른다', '영상 주소와 내 이야기가 실제로 클립보드에 들어가고 Claude 앱이 열린다', /youtu/.test(ask) && ask.includes('6개월은 수익이 0원') && /save_plan/.test(ask) && (await called('open_claude_app')).length === 1, ask.slice(0, 80));
+rec('기다림 표시', '부탁한 뒤', "'Claude가 쓰고 있어요' 표시", await vis('.waiting'));
+const curV = await p.evaluate(() => curPlan.video);
+const CPLAN = '# Claude가 쓴 기획안\n\n## 제목\n**처음 6개월 0원**\n\n## 대본\n저도 처음 6개월은 0원이었어요.';
+await api('__claude_save', curV, CPLAN);
+const arrived = await waitFor(async () => await vis('#cpPlan') && /Claude가 쓴 기획안/.test(await txt('#planBody .md')), 12000);
+rec('Claude가 저장하면', 'Claude 앱이 save_plan을 부른다', '기획안이 이 화면에 저절로 나타난다(새로고침 없이)', arrived && /도착/.test(await toast()), await toast());
+await shot('plan_from_claude');
+await p.click('#rePlan');
+await p.click('#manual summary'); await p.waitForTimeout(200);
+rec('직접 하기', '펼친다', '자료 복사·Claude 열기·붙여 넣기 3단계', await vis('#mkMat') && await vis('#openC') && await vis('#paste'));
 await clearCalls();
 await p.click('#mkMat');
 const matOk = await waitFor(async () => /복사했어요/.test(await txt('#matMsg')), 20000);
-const cp = await called('copy_text');
-rec('자료 복사', '누른다', '원본·내 경험·내 이야기·지시문이 한 번에 복사되고 완료 문구', matOk && cp.length === 1 && cp[0][1][0].includes('6개월은 수익이 0원') && cp[0][1][0].includes('기획안 요청문'), `${await txt('#matMsg')} / 복사 ${cp.length ? cp[0][1][0].length : 0}자`);
+const c1 = await clip();
+rec('자료 복사', '누른다', '원본·내 경험·내 이야기·지시문이 실제로 클립보드에 들어가고 완료 문구', matOk && c1.includes('6개월은 수익이 0원') && c1.includes('기획안 요청문'), `${await txt('#matMsg')} / 클립보드 ${c1.length}자`);
+await api('__knob', { copy_fail: true });
+await p.click('#mkMat');
+const fb = await waitFor(async () => await vis('#cpBox'), 20000);
+rec('자료 복사', '자동 복사가 실패할 때(클립보드가 비어 있음)', "'복사했어요'라고 하지 않고, 직접 복사할 글 상자를 띄운다", fb && !/복사했어요/.test(await txt('#matMsg')) && (await p.inputValue('#cpText')).includes('6개월은 수익이 0원'), await txt('#matMsg'));
+await shot('copy_fallback');
+await p.click('#cpRetry'); await p.waitForTimeout(400);
+rec('다시 복사하기', '여전히 안 될 때', '창이 남고 직접 ⌘C 하라는 안내', await vis('#cpBox') && /직접/.test(await txt('#cpMsg')), await txt('#cpMsg'));
+await api('__knob', { copy_fail: false });
+await p.click('#cpRetry'); await p.waitForTimeout(400);
+rec('다시 복사하기', '복사가 되면', '창이 닫히고 클립보드에 자료가 들어 있다', !(await vis('#cpBox')) && (await clip()).includes('기획안 요청문'));
 await clearCalls();
 await p.click('#openC'); await p.waitForTimeout(300);
 rec('Claude 열기', '누른다', 'Claude 앱을 연다', (await called('open_claude_app')).length === 1);
-rec('기획안 불러오기', '붙여 넣기 전', '꺼져 있다', await p.isDisabled('#savePlan'));
+await api('__knob', { open_fail: true }); await p.click('#openC'); await p.waitForTimeout(300);
+rec('Claude 열기', 'Claude 앱이 안 열릴 때', '직접 열라는 안내', /직접 열어/.test(await toast()), await toast());
+await api('__knob', { open_fail: false });
+rec('기획안 저장', '붙여 넣기 전', '꺼져 있다', await p.isDisabled('#savePlan'));
 await p.fill('#paste', '짧음');
-rec('기획안 불러오기', '50자 미만', '여전히 꺼져 있다', await p.isDisabled('#savePlan'));
+rec('기획안 저장', '50자 미만', '여전히 꺼져 있다', await p.isDisabled('#savePlan'));
 const PLAN = '# 기획안\n\n## 제목\n**저도 처음 6개월은 0원이었어요**\n\n| 구간 | 내용 |\n|---|---|\n| 훅 | 0원 이야기 |\n\n- 첫째\n- 둘째\n\n[원본 영상](https://youtu.be/abcdefghijk)\n\n## 대본\n### 훅 · 0:00\n저도 처음 6개월은 수익이 0원이었어요.';
 await p.fill('#paste', PLAN);
-rec('기획안 불러오기', '50자 넘게 붙여 넣는다', '켜진다', !(await p.isDisabled('#savePlan')));
+rec('기획안 저장', '50자 넘게 붙여 넣는다', '켜진다', !(await p.isDisabled('#savePlan')));
 await p.click('#savePlan'); await p.waitForTimeout(900);
-rec('기획안 불러오기', '누른다', '저장되고 기획안이 표·목록·굵은 글씨로 보인다', await vis('#cpPlan') && (await p.locator('#planBody .md table').count()) === 1 && (await p.locator('#planBody .md strong').count()) >= 1, await toast());
+const saved = (await api('list_plans')).find(x => x.video.id === curV.id);
+rec('기획안 저장', '누른다', '파일로 저장되고(다시 읽어 확인) 표·목록·굵은 글씨로 보인다', await vis('#cpPlan') && saved && saved.plan === PLAN && (await p.locator('#planBody .md table').count()) === 1 && (await p.locator('#planBody .md strong').count()) >= 1, await toast());
 await shot('plan_saved');
 await clearCalls();
 await p.click('#planBody .md a[data-ext]'); await p.waitForTimeout(300);
 rec('기획안 속 링크', '누른다', '브라우저에서 연다(앱 화면이 바뀌지 않음)', (await called('open_url')).length === 1 && await screen() === 's-plan');
 await clearCalls();
+await p.click('#planBody [data-f]'); await p.waitForTimeout(300);
+rec('저장된 폴더 열기', '누른다', '기획안 폴더를 연다', (await called('open_folder')).length === 1 && /기획/.test(JSON.stringify(await called('open_folder'))));
 await p.click('#cpPlan'); await p.waitForTimeout(300);
-const cp2 = await called('copy_text');
-rec('기획안 복사', '누른다', '기획안 전체가 복사된다', cp2.length === 1 && cp2[0][1][0] === PLAN && /복사했어요/.test(await toast()));
+rec('기획안 복사', '누른다', '기획안 전체가 실제로 클립보드에 들어간다', (await clip()) === PLAN && /복사했어요/.test(await toast()), await toast());
 await p.click('#rePlan');
-rec('다시 만들기', '누른다', '내 이야기는 남고 붙여 넣기 화면으로 돌아간다', await vis('#paste') && /6개월/.test(await p.inputValue('#story')));
+rec('다시 만들기', '누른다', '내 이야기는 남고 부탁하기 화면으로 돌아간다', await vis('#askC') && /6개월/.test(await p.inputValue('#story')));
 // 두 번째 기획 + 목록
 await p.click('.nav[data-nav="refs"]'); await p.waitForTimeout(600);
 const nCards = await p.locator('.card [data-plan]').count();
 await p.click(`.card [data-plan] >> nth=${nCards - 1}`);
-await p.fill('#story', '두 번째 기획용 내 이야기입니다. 충분히 길게.'); await p.fill('#paste', '# 두 번째 기획안\n\n' + 'x'.repeat(60));
+await p.fill('#story', '두 번째 기획용 내 이야기입니다. 충분히 길게.'); await p.click('#manual summary'); await p.fill('#paste', '# 두 번째 기획안\n\n' + 'x'.repeat(60));
 await p.click('#savePlan'); await p.waitForTimeout(900);
 await p.click('.nav[data-nav="plans"]'); await p.waitForTimeout(700);
 SCR = '내 기획안';
@@ -317,13 +377,13 @@ await p.click('#editSetup');
 rec('고치기', '누른다', '입력 화면에 저장한 값(시리즈 기간 1달 포함)', await screen() === 's-setup' && await p.getAttribute(`${S1} [data-days="30"]`, 'aria-pressed') === 'true' && await p.inputValue('#myCh') === 'https://www.youtube.com/@me');
 // 상단 메뉴
 SCR = '상단 메뉴';
-for (const [nav, scr] of [['refs', 's-refs'], ['role', 's-role'], ['plans', 's-plan'], ['video', 's-video'], ['settings', 's-settings']]) {
+for (const [nav, scr] of [['home', 's-home'], ['refs', 's-refs'], ['role', 's-role'], ['plans', 's-plan'], ['video', 's-video'], ['settings', 's-settings']]) {
   await p.click(`.nav[data-nav="${nav}"]`); await p.waitForTimeout(400);
   rec(`메뉴 '${await txt(`.nav[data-nav="${nav}"]`)}'`, '누른다', '그 화면이 열리고 메뉴에 표시', await screen() === scr && await p.getAttribute(`.nav[data-nav="${nav}"]`, 'aria-current') === 'true', await screen());
 }
 // 다시 열기(앱 재시작과 같은 상황) → 마지막 결과 유지
 await p.reload(); await p.waitForTimeout(1500);
-rec('콘봇 다시 열기', '창을 새로 연다', '코드를 다시 묻지 않고 마지막 레퍼런스가 바로 보인다', await screen() === 's-refs' && (await p.locator('.card').count()) >= 2);
+rec('콘봇 다시 열기', '창을 새로 연다', '코드를 다시 묻지 않고 홈이 보이고, 분석·기획안 수가 반영된다', await screen() === 's-home' && /기획안 2개/.test(await txt('#tPlanSt')) && (await p.locator('#ready li.on').count()) >= 5, await txt('#tPlanSt'));
 // 시작할 때 새 버전 알림
 await api('__knob', { update: true }); await p.reload(); await p.waitForTimeout(1500);
 rec('새 버전 알림', '새 버전이 있을 때 콘봇을 연다', '바뀐 점 창이 저절로 뜬다', await vis('#upd'));
