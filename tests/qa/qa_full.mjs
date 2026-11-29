@@ -315,7 +315,7 @@ rec('영상 만들기', '폴더 없이 누른다', '폴더를 먼저 고르라�
 await api('__knob', { folder: '' }); await p.click('#vPick'); await p.waitForTimeout(300);
 rec('폴더 고르기', '고르는 창에서 취소', '아무것도 바뀌지 않는다', (await txt('#vFolder')).indexOf(FOLDER) < 0);
 await api('__knob', { folder: FOLDER }); await p.click('#vPick'); await p.waitForTimeout(300);
-rec('폴더 고르기', '폴더를 고른다', '고른 폴더가 보이고 안내가 사라진다', (await txt('#vFolder')).includes(FOLDER) && !(await vis('#vErr')), await txt('#vFolder'));
+rec('폴더 고르기', '폴더를 고른다', '폴더 이름과 이어 붙일 촬영 원본 수가 보이고, 이미 편집한 영상(최종)은 뺀다고 알려 준다', (await txt('#vFolder')).includes(FOLDER.split('/').pop()) && /촬영 원본 1개/.test(await txt('#vFolder')) && /이미 편집한 영상 1개/.test(await txt('#vFolder')) && !(await vis('#vErr')), await txt('#vFolder'));
 await p.click('#vGo');
 rec('영상 만들기', '누른다', '진행 4단계가 보이고 버튼이 잠긴다', await waitFor(async () => await vis('#vRun'), 3000) && await p.isDisabled('#vGo') && await p.isDisabled('#vPick'));
 const vdone = await waitFor(async () => await vis('#vDone'), 20000);
