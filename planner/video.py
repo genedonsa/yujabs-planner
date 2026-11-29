@@ -529,7 +529,7 @@ Style: Default,{font},{size},{prim},&H000000FF,{oc},{back},0,0,0,0,100,100,0,0,{
 Style: Big,{em_font},{em_size},{em_col},&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,{em_outl},{em_shadow},2,60,60,{em_mv},1
 Style: Emph,{st['font']},92,&H0000D2FF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,7,0,8,80,80,150,1
 Style: Chapter,{st['font']},120,&H00FFFFFF,&H000000FF,&H00000000,&HB4000000,0,0,0,0,100,100,0,0,3,24,0,5,80,80,0,1
-Style: Label,{lg.get('font') or font},24,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,0,2,7,0,0,0,1
+Style: Label,{lg.get('font') or font},{int(((((look or {}).get('broll') or {}).get('label') or {}) if isinstance((look or {}).get('broll'), dict) else {}).get('size') or 24)},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,0,2,7,0,0,0,1
 Style: Trans,{font},40,&H00FFFFFF,&H000000FF,&H00000000,&H99000000,0,0,0,0,100,100,0,0,3,10,0,2,60,60,{max(10, margin_v)},1
 Style: Logo,{lg.get('font') or font},{int(lg.get('size') or 28)},{ass_color(lg.get('color') or '#FFFFFF', int(255 * (1 - float(lg.get('opacity', 1)))))},&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,{int(lg.get('outline', 0))},{int(lg.get('shadow', 2))},7,0,0,0,1
 
@@ -553,6 +553,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 key = str(et).strip()
                 if key and key in txt:
                     txt = txt.replace(key, "{\\c" + em_hl + "&}" + key + "{\\c" + em_col + "&}", 1)
+        if hit and look and emo.get("reveal") == "word":  # 강조 줄: 낱말이 말하는 속도에 맞춰 하나씩 나타남
+            txt = _reveal(t, [str(x).strip() for x in hit], b - a, em_hl, em_col)
         lines_.append(f"Dialogue: 0,{_ts_ass(a)},{_ts_ass(b)},{'Big' if hit else 'Default'},,0,0,0,,{txt}")
     ch_mode = ((look or {}).get("chapter") or {}).get("mode", "card") if look else "card"
     for a, b, t, kind in extras or []:  # t는 overlays()에서 이미 { } 를 걸러 둠
@@ -567,7 +569,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         a, b = float(it["at"]), float(it["at"]) + float(it["dur"])
         if it.get("label"):
             lab = str(it["label"]).replace("{", "(").replace("}", ")")
-            lines_.append(f"Dialogue: 2,{_ts_ass(a)},{_ts_ass(b)},Label,,0,0,0,,{{\\pos(40,30)}}{lab}")
+            lb = (((look or {}).get("broll") or {}).get("label") or {}) if isinstance((look or {}).get("broll"), dict) else {}
+            lx, ly = int(lb.get("x", 40)), int(lb.get("y", 30))
+            lines_.append(f"Dialogue: 2,{_ts_ass(a)},{_ts_ass(b)},Label,,0,0,0,,{{\\an{1 if ly > h // 2 else 7}\\pos({lx},{ly})}}{lab}")
         for rel, dur, txt in it.get("subs") or []:
             txt = str(txt).replace("{", "(").replace("}", ")")
             lines_.append(f"Dialogue: 1,{_ts_ass(a + float(rel))},{_ts_ass(min(b, a + float(rel) + float(dur)))},Trans,,0,0,0,,{txt}")
@@ -585,6 +589,26 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             t0 = max(t0, b)
     ass.write_text(head + "\n".join(lines_), encoding="utf-8")
     return srt, ass
+
+
+def _reveal(t: str, keys: list[str], dur: float, hl: str | None, base: str) -> str:
+    """낱말을 하나씩 나타나게 하는 자막 태그. 핵심어(keys)에 든 낱말은 강조색."""
+    t = t.replace("{", "(").replace("}", ")")
+    spans = []
+    for k in keys:
+        i = t.find(k) if k else -1
+        if i >= 0:
+            spans.append((i, i + len(k)))
+    words = [(m.start(), m.group()) for m in re.finditer(r"\S+", t)]
+    if not words:
+        return t
+    step = max(0.12, min(0.45, dur * 0.75 / len(words)))
+    out = []
+    for n, (pos, w) in enumerate(words):
+        col = hl if hl and any(a <= pos < b for a, b in spans) else base
+        ms = int(n * step * 1000)
+        out.append(f"{{\\c{col}&\\alpha&HFF&\\t({ms},{ms + 140},\\alpha&H00&)}}{w}")
+    return " ".join(out)
 
 
 def resolve(style_name: str) -> tuple[dict, dict | None]:
@@ -745,7 +769,7 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
         out.append({"kind": x.get("kind") or "full", "file": str(f), "at": round(at, 2),
                     "dur": float(x.get("dur") or avg), "start": float(x.get("start") or 0),
                     "label": x.get("label") or "", "subs": x.get("subs") or [],
-                    **({"x": x["x"]} if "x" in x else {}), **({"y": x["y"]} if "y" in x else {})})
+                    **{k: x[k] for k in ("x", "y", "frame", "scale", "pip", "crop") if k in x}})
     for a, b in d.get("zooms") or []:
         zooms.append((round(_remap(float(a), ivs), 2), round(_remap(float(b), ivs), 2)))
     return sorted(out, key=lambda z: z["at"]), zooms
@@ -792,12 +816,16 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
     for i, t in enumerate(times):
         base = dst / f"_base_{i}.png"
         f = dst / f"시안_{i + 1:02d}.jpg"
-        zoom = next((float((lk.get("zoom") or {}).get("scale") or 1.1) for a, b in zms if a <= t <= b), 1.0)
+        ems = [(a, b) for a, b, tx, k in ex if k == "emph"]
+        zl = list(zms) + (ems if (lk.get("emphasis") or {}).get("zoom") else [])
+        zoom = next((float((lk.get("zoom") or {}).get("scale") or 1.1) for a, b in zl if a <= t <= b), 1.0)
         zf = f"scale={int(1920 * zoom) // 2 * 2}:{int(1080 * zoom) // 2 * 2},crop=1920:1080," if zoom > 1 else ""
         vf = (f"{tn}scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,{zf}"
               f"{grade_filter(look)}format=rgb24")
         _run([ffmpeg(), "-y", "-ss", f"{source_time(t, ivs):.3f}", "-i", str(src), "-frames:v", "1", "-vf", vf, str(base)])
         im = Image.open(base).convert("RGBA")
+        if (lk.get("emphasis") or {}).get("darken") and any(a <= t <= b for a, b in ems):
+            im.alpha_composite(Image.open(compose.gradient(dst / "_grad.png", float(lk["emphasis"]["darken"]))).convert("RGBA"))
         speaker = im.copy()
         cur = [k for k, (a, _) in enumerate(chs) if a <= t]
         if cur and mode in ("tabs", "tabs+title"):
@@ -819,8 +847,9 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
             if it.get("kind") == "popup":
                 pop = (lk.get("broll") or {}).get("popup") or {}
                 pic.save(fr)
-                cp = compose.card(fr, dst / f"_card_{i}.png", width=int(1920 * float(pop.get("scale", 0.4))),
-                                  border=int(pop.get("border", 6)), radius=int(pop.get("radius", 14)))
+                cp = compose.card(fr, dst / f"_card_{i}.png", width=int(1920 * float(it.get("scale") or pop.get("scale", 0.4))),
+                                  border=int(pop.get("border", 6)), radius=int(pop.get("radius", 14)),
+                                  frame=str(it.get("frame") or pop.get("frame") or "white"))
                 cim = Image.open(cp).convert("RGBA")
                 def num(v, dflt, wh, cw):
                     try:
@@ -997,8 +1026,11 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
         if inserts:
             log(f"자료 {len(inserts)}개 끼워 넣는 중…")
         chs = [(a, re.sub(r"^\s*\d{1,2}\s*", "", re.sub(r"\{[^}]*\}", "", t)).strip()) for a, b, t, k in (extras or []) if k == "chapter"]
+        ems = [(a, b) for a, b, t, k in (extras or []) if k == "emph"]
+        if ems and ((look or {}).get("emphasis") or {}).get("zoom"):  # 강조 줄에서 살짝 확대(애드 스타일)
+            zooms = sorted(list(zooms or []) + ems)
         compose.build(cut, ass, fonts, final, work, look, inserts or [], zooms or [], st["loudness"], grade_filter(look), run,
-                      fps=fr, chapters=chs, total=float(sum(b - a for a, b in ivs)))
+                      fps=fr, chapters=chs, total=float(sum(b - a for a, b in ivs)), emph=ems)
     else:
         script = work / "filter.txt"
         script.write_text(f"[0:v]ass='{ass_arg}':fontsdir='{fonts_arg}'[v];"

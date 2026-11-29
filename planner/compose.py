@@ -66,9 +66,14 @@ def sfx(kind: str, folder: Path) -> Path | None:
 
 
 # ---------- 작은 창(캡처 카드) ----------
-def card(src: Path, out: Path, width: int = 760, border: int = 6, radius: int = 14) -> Path:
-    """캡처 그림을 흰 테두리·둥근 모서리·그림자가 있는 카드로 (유튜브 화면 캡처를 띄우는 방식)."""
+def card(src: Path, out: Path, width: int = 760, border: int = 6, radius: int = 14, frame: str = "white") -> Path:
+    """캡처 그림을 흰 테두리·둥근 모서리·그림자가 있는 카드로 (유튜브 화면 캡처를 띄우는 방식).
+    frame 'phone': 휴대폰 화면처럼 검은 테두리·크게 둥근 모서리(세로 영상·쇼츠 보여 줄 때), 'none': 테두리 없이 둥근 모서리만."""
     from PIL import Image, ImageDraw, ImageFilter
+    if frame == "phone":
+        border, radius = max(border, int(width * 0.045)), max(radius, int(width * 0.16))
+    elif frame == "none":
+        border = 0
     im = Image.open(src).convert("RGB")
     h = int(im.height * width / im.width)
     im = im.resize((width, h), Image.LANCZOS)
@@ -78,8 +83,13 @@ def card(src: Path, out: Path, width: int = 760, border: int = 6, radius: int = 
     sh = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     ImageDraw.Draw(sh).rounded_rectangle((pad, pad + 8, pad + W, pad + H + 8), radius, fill=(0, 0, 0, 150))
     canvas = Image.alpha_composite(canvas, sh.filter(ImageFilter.GaussianBlur(12)))
-    body = Image.new("RGBA", (W, H), (255, 255, 255, 255))
-    body.paste(im, (border, border))
+    body = Image.new("RGBA", (W, H), (16, 16, 18, 255) if frame == "phone" else (255, 255, 255, 255))
+    if frame == "phone":  # 화면 안쪽 모서리도 둥글게
+        im_mask = Image.new("L", im.size, 0)
+        ImageDraw.Draw(im_mask).rounded_rectangle((0, 0, im.width - 1, im.height - 1), max(4, radius - border), fill=255)
+        body.paste(im, (border, border), im_mask)
+    else:
+        body.paste(im, (border, border))
     mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius, fill=255)
     canvas.paste(body, (pad, pad), mask)
@@ -189,6 +199,18 @@ def title_png(n: int, name: str, out: Path, fonts: Path | None = None, cfg: dict
     return out
 
 
+def gradient(out: Path, strength: float = 0.55, W: int = 1920, H: int = 1080) -> Path:
+    """아래쪽이 어두워지는 그라데이션(위 55%는 투명)."""
+    from PIL import Image
+    import numpy as np
+    y = np.linspace(0, 1, H)
+    a = np.clip((y - 0.45) / 0.55, 0, 1) ** 1.4 * 255 * strength
+    arr = np.zeros((H, W, 4), np.uint8)
+    arr[..., 3] = a[:, None].astype(np.uint8)
+    Image.fromarray(arr, "RGBA").save(out)
+    return out
+
+
 def rounded_mask(w: int, h: int, r: int, out: Path) -> Path:
     from PIL import Image, ImageDraw
     m = Image.new("L", (w, h), 0)
@@ -216,7 +238,8 @@ def _esc(p: Path) -> str:
 
 def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict | None, inserts: list[dict],
           zooms: list[tuple[float, float]], loudness: float, grade: str, run, fps: int = 30,
-          chapters: list[tuple[float, str]] | None = None, total: float = 0.0) -> None:
+          chapters: list[tuple[float, str]] | None = None, total: float = 0.0,
+          emph: list[tuple[float, float]] | None = None) -> None:
     """한 번의 ffmpeg로: 확대 → 색감 → 챕터 탭 → 끼워 넣기(+말하는 사람 작은 창) → 작은 창 → 챕터 제목 화면 → 자막 → 음량·효과음."""
     look = look or {}
     W, H = 1920, 1080
@@ -248,6 +271,15 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
             chains.append(f"{v}[tb{i}]overlay=x={tx}:y={ty}:enable='between(t,{a:.2f},{b:.2f})':eof_action=pass[tv{i}]")
             v = f"[tv{i}]"
             n += 1
+    emo = look.get("emphasis") or {}
+    if emph and emo.get("darken"):  # 강조 줄 동안 화면 아래쪽을 어둡게(글씨가 잘 보이게)
+        gp = gradient(work / "emph_grad.png", float(emo.get("darken", 0.55)))
+        inputs += ["-loop", "1", "-t", f"{(total or max(b for _, b in emph)) + 1:.2f}", "-framerate", str(fps), "-i", str(gp)]
+        cond = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in emph)
+        chains.append(f"[{n}:v]format=rgba[eg]")
+        chains.append(f"{v}[eg]overlay=x=0:y=0:enable='gt({cond},0)':eof_action=pass[ev]")
+        v = "[ev]"
+        n += 1
     pip_cfg = (look.get("broll") or {}).get("pip") if isinstance(look.get("broll"), dict) else None
     pip_cfg = pip_cfg if isinstance(pip_cfg, dict) else {}
     for k, it in enumerate(inserts):
@@ -260,8 +292,8 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                 src = work / f"card_src_{k}.png"
                 run(["-y", "-ss", str(float(it.get("start") or 0)), "-i", str(f), "-frames:v", "1", str(src)])
             pop = look.get("broll", {}).get("popup", {}) if isinstance(look.get("broll"), dict) else {}
-            card(src, png, width=int(W * float(pop.get("scale", 0.4))), border=int(pop.get("border", 6)),
-                 radius=int(pop.get("radius", 14)))
+            card(src, png, width=int(W * float(it.get("scale") or pop.get("scale", 0.4))), border=int(pop.get("border", 6)),
+                 radius=int(pop.get("radius", 14)), frame=str(it.get("frame") or pop.get("frame") or "white"))
             inputs += ["-loop", "1", "-t", f"{d + 0.5:.2f}", "-framerate", str(fps), "-i", str(png)]
             x = it.get("x", pop.get("x", "(W-w)/2"))
             y = it.get("y", pop.get("y", "(H-h)/2-60"))
