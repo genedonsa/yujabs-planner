@@ -63,7 +63,8 @@ while kill -0 {pid} 2>/dev/null; do sleep 0.5; done
 rm -rf "{app}"
 mv "{new}/CornBot.app" "{app}"
 xattr -dr com.apple.quarantine "{app}" 2>/dev/null
-open "{app}"
+# -n: Claude 앱이 띄운 도구용 콘봇이 돌고 있어도 새 창용 콘봇을 연다 (그냥 open은 그쪽만 깨워서 창이 안 떴음)
+open -n "{app}" || nohup "{app}/Contents/MacOS/CornBot" >/dev/null 2>&1 &
 """, encoding="utf-8")
         subprocess.Popen(["/bin/bash", str(script)], start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

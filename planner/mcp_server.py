@@ -485,9 +485,18 @@ class Server:
                         vids = 0
                     out.append({"folder": str(k), "videos": vids, "made": (k / "콘봇_완성" / "최종.mp4").exists()})
                 walk(k, depth + 1)
-        for r in roots:
-            if r.is_dir():
-                walk(r, 1 if r != home else 3)
+        def scan():
+            for r in roots:
+                if r.is_dir():
+                    walk(r, 1 if r != home else 3)
+        # 맥은 '데스크탑·문서 폴더 접근 허용'을 처음 물을 때 회원이 누를 때까지 멈춘다 → 오래 기다리지 않고 안내한다
+        th = threading.Thread(target=scan, daemon=True)
+        th.start()
+        th.join(20)
+        if th.is_alive():
+            note = ("맥이 회원 화면에서 '폴더 접근 허용'을 묻고 있을 수 있어요. 회원에게 화면에 뜬 알림에서 '허용'을 눌러 달라고 "
+                    "안내한 뒤 다시 찾아보세요. 폴더 위치를 알면 make_video에 바로 주소를 넣어도 돼요.")
+            return {"found": list(out), "note": note} if out else note
         return {"found": out} if out else "그 이름의 폴더를 못 찾았어요. 회원에게 폴더가 어디 있는지 물어보세요."
 
     def t_make_video(self, a):
@@ -651,7 +660,9 @@ def _maybe_reload(sig0, raw: bytes) -> None:
 
 
 def serve() -> None:
-    _hide_from_dock()
+    # 맥: 예전엔 여기서 NSApplication을 만들어 Dock에서 숨겼는데, 그러면 이 도구용 콘봇이 '실행 중인 콘봇 앱'으로
+    # 등록돼서 회원이 콘봇 아이콘을 눌러도(또는 업데이트 뒤 다시 열 때) 맥이 창 없는 이쪽만 깨워 창이 안 떴다.
+    # AppKit을 아예 건드리지 않으면 평범한 백그라운드 프로그램이라 Dock에도 안 보이고 아이콘 열기도 막지 않는다.
     rin, rout = _streams()
     sig0 = _exe_sig()
     replay = os.environ.pop(REPLAY, "")

@@ -61,9 +61,20 @@ def _page_text(url: str, limit: int = 6000) -> str:
     return text[:limit]
 
 
+# 기획에 쓸모없는 말버릇 문장(인사·안내·맞장구)은 '내 경험'에서 뺀다
+FILLER = re.compile(r"말씀드리|소개해 드릴|보도록 하겠|댓글에 적어|구독(과|이랑| 버튼| 부탁|해 ?주)|좋아요 ?(와|랑|버튼|눌러|부탁)|알림 설정|첨부한 화면|나와 있을 거|그렇죠|그렇습니다\.?$|있을 거예요\.?$")
+DEED = re.compile(r"\d|했|였|됐|었|만들|운영|벌|키웠|시작|그만|퇴사|회사|실패|성공|경험|처음|년|개월|명|원")
+
+
+def _meaty(t: str) -> bool:
+    """경험으로 쓸 만한 문장인지: 군말이 아니고, 한 일·숫자·겪은 일이 들어 있고, 너무 짧지 않다."""
+    t = (t or "").strip()
+    return len(t) >= 18 and not FILLER.search(t) and bool(DEED.search(t))
+
+
 def _self_sentences(text: str, cap: int) -> list[str]:
     sents = re.split(r"(?<=[.!?요다])\s+", text)
-    out = [s.strip() for s in sents if 12 <= len(s.strip()) <= 220 and SELF_MARK.search(s)]
+    out = [s.strip() for s in sents if 12 <= len(s.strip()) <= 220 and SELF_MARK.search(s) and _meaty(s)]
     return out[:cap]
 
 
@@ -131,6 +142,8 @@ def learn_me(s: dict, log: Callable[[str], None], max_videos: int = 12) -> dict:
 def experience_text(me: dict, limit: int = 9000) -> str:
     lines, n = [], 0
     for e in me.get("experience", []):
+        if e.get("src") != "내가 쓴 소개" and not _meaty(e.get("text", "")):
+            continue  # 예전에 익혀 둔 말버릇 문장도 자료에는 넣지 않는다
         line = f"- ({e['src']}) {e['text']}"
         if n + len(line) > limit:
             break
