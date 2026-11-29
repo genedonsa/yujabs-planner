@@ -205,6 +205,14 @@ class Api:
             p = f / "기획안.md"
             p.write_text(md, encoding="utf-8")
             ok = p.read_text(encoding="utf-8") == md
+            try:  # 기획안의 '썸네일 시안용 문구'로 우리 썸네일 시안을 만든다
+                from planner import thumbnail as TH
+                top, bot = TH.lines_from_plan(md)
+                vid = (video or {}).get("id") or json.loads((f / "video.json").read_text(encoding="utf-8")).get("id")
+                if (top or bot) and vid:
+                    TH.make_plan_thumb(f, vid, top, bot, R.load_settings())
+            except Exception:  # noqa: BLE001
+                pass
             return {"ok": ok, "folder": str(f), "path": str(p), **({} if ok else {"error": "저장한 파일을 다시 읽어 보니 내용이 달라요."})}
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": f"기획안을 저장하지 못했어요. ({str(e)[:80]})"}
@@ -234,7 +242,9 @@ class Api:
         for d in sorted(root.glob(f"*_{video_id}"), reverse=True) if (root.exists() and video_id) else []:
             p = d / "기획안.md"
             if p.exists():
-                return {"plan": p.read_text(encoding="utf-8"), "mtime": p.stat().st_mtime, "folder": str(d)}
+                out = {"plan": p.read_text(encoding="utf-8"), "mtime": p.stat().st_mtime, "folder": str(d)}
+                out.update(self._thumb_of(d))
+                return out
         return {"plan": "", "mtime": 0, "folder": ""}
 
     def home_status(self) -> dict:
@@ -251,6 +261,90 @@ class Api:
                 "analyzed": (E.HOME / "last_result.json").exists(), "video_running": bool(self.vprog.get("running")),
                 "video_done": bool(self.vprog.get("result"))}
 
+    @staticmethod
+    def _thumb_of(d: Path) -> dict:
+        """기획 폴더의 '우리 썸네일 시안'(화면에 바로 보이게 data URL)과 문구."""
+        th = d / "우리썸네일.jpg"
+        if not th.exists():
+            return {}
+        try:
+            from planner import thumbnail as TH
+            lines = json.loads((d / "썸네일.json").read_text(encoding="utf-8")) if (d / "썸네일.json").exists() else {}
+            return {"our_thumb": TH.data_url(th), "thumb_lines": lines, "thumb_mtime": th.stat().st_mtime}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def make_plan_thumb(self, folder: str, top: str, bottom: str) -> dict:
+        """화면에서 문구를 고쳐 썸네일 시안을 다시 만든다."""
+        try:
+            from planner import thumbnail as TH
+            f = Path(folder)
+            vid = json.loads((f / "video.json").read_text(encoding="utf-8")).get("id")
+            TH.make_plan_thumb(f, vid, (top or "").strip(), (bottom or "").strip(), R.load_settings())
+            return {"ok": True, **self._thumb_of(f)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"썸네일 시안을 못 만들었어요. ({str(e)[:80]})"}
+
+    # ---------- 내 썸네일 템플릿 ----------
+    def thumb_template(self) -> dict:
+        s = R.load_settings()
+        from planner import thumbnail as TH
+        return {"template": s.get("template") if TH.template_of(s) else "", "text_position": s.get("text_position", "bottom"),
+                "color1": s.get("color1", "#FFFFFF"), "color2": s.get("color2", "#FFD21F"),
+                "thumb_font": s.get("thumb_font", "Black Han Sans"), "thumb_band": bool(s.get("thumb_band", False)),
+                "thumb_shade": bool(s.get("thumb_shade", True)), "fonts": list(TH.FONTS)}
+
+    def pick_thumb_template(self) -> dict:
+        """내 썸네일 템플릿 그림(PNG, 사진 들어갈 자리는 투명) 고르기 → 자료 폴더에 복사."""
+        try:
+            import webview
+            win = webview.windows[0]
+            res = win.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False,
+                                         file_types=("그림 파일 (*.png;*.jpg;*.jpeg;*.webp)",))
+            if not res:
+                return {"ok": False, "cancel": True}
+            src = Path(res[0] if isinstance(res, (list, tuple)) else res)
+            from PIL import Image
+            d = E.HOME / "썸네일 템플릿"
+            d.mkdir(parents=True, exist_ok=True)
+            dst = d / "template.png"
+            Image.open(src).convert("RGBA").resize((1280, 720)).save(dst)
+            s = R.load_settings()
+            s["template"] = str(dst)
+            R.save_settings(s)
+            return {"ok": True, "template": str(dst)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"템플릿을 넣지 못했어요. ({str(e)[:80]})"}
+
+    def save_thumb_style(self, data: dict) -> dict:
+        s = R.load_settings()
+        for k in ("text_position", "color1", "color2", "thumb_font", "thumb_band", "thumb_shade"):
+            if k in (data or {}):
+                s[k] = data[k]
+        if (data or {}).get("clear_template"):
+            s.pop("template", None)
+        R.save_settings(s)
+        return {"ok": True}
+
+    def thumb_preview(self) -> dict:
+        """템플릿 미리보기: 최근 기획의 원본 썸네일(없으면 회색 배경) + 보기 문구."""
+        try:
+            from planner import thumbnail as TH
+            from PIL import Image
+            root = E.HOME / "기획"
+            bg = next((d / "원본썸네일.jpg" for d in sorted(root.iterdir(), reverse=True) if (d / "원본썸네일.jpg").exists()), None) \
+                if root.exists() else None
+            if bg is None:
+                bg = E.HOME / "썸네일 템플릿" / "_sample_bg.jpg"
+                bg.parent.mkdir(parents=True, exist_ok=True)
+                Image.new("RGB", (1280, 720), (92, 84, 76)).save(bg)
+            s = R.load_settings()
+            out = TH.compose(bg, "원본 썸네일 문구를", "내 스타일로 바꿔요!", E.HOME / "썸네일 템플릿" / "_preview.jpg",
+                             TH.template_of(s), TH.style_from(s))
+            return {"ok": True, "img": TH.data_url(out)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:120]}
+
     def list_plans(self) -> list:
         root = E.HOME / "기획"
         out = []
@@ -262,8 +356,9 @@ class Api:
                         vid = json.loads(v.read_text(encoding="utf-8"))
                     except ValueError:
                         continue
-                    out.append({"folder": str(d), "video": vid,
-                                "plan": p.read_text(encoding="utf-8") if p.exists() else ""})
+                    item = {"folder": str(d), "video": vid, "plan": p.read_text(encoding="utf-8") if p.exists() else ""}
+                    item.update(self._thumb_of(d))
+                    out.append(item)
         return out[:30]
 
     def clipboard_has(self, text: str) -> bool:
