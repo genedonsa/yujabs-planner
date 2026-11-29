@@ -72,7 +72,7 @@ def _duration(path: Path) -> float:
 
 
 # ---------- 1. 받아쓰기 ----------
-def transcribe(audio: Path, model_size: str, log: Callable[[str], None]) -> list[W]:
+def transcribe(audio: Path, model_size: str, log: Callable[[str], None], language: str | None = "ko") -> list[W]:
     from faster_whisper import WhisperModel
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     log("음성 받아쓰기 모델 준비 중… (처음 한 번은 몇 분 걸려요)")
@@ -82,7 +82,7 @@ def transcribe(audio: Path, model_size: str, log: Callable[[str], None]) -> list
     import numpy as np
     with wave.open(str(audio), "rb") as wf:
         pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-    segs, info = model.transcribe(pcm, language="ko", word_timestamps=True, vad_filter=False,
+    segs, info = model.transcribe(pcm, language=language, word_timestamps=True, vad_filter=False,
                                   condition_on_previous_text=False)
     words: list[W] = []
     for i, sg in enumerate(segs):

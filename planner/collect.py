@@ -404,3 +404,47 @@ if __name__ == "__main__":
     if a.search:
         for v in search(a.search, 10):
             print(v.upload_date, v.views, v.channel_name, v.title)
+
+
+def audio_transcript(url: str, max_sec: int = 1500, log=lambda m: None) -> list[dict]:
+    """유튜브가 자막 파일을 막을 때: 원본 소리를 받아 콘봇이 직접 받아쓴다(영상 편집에 쓰는 받아쓰기 모델).
+    앞 max_sec초까지만. 말은 자동으로 알아낸다(해외 영상도). 돌려주는 형식은 자막과 같다: [{start, text}]."""
+    import shutil
+    import subprocess
+    import tempfile
+    from . import video as V
+    tmp = Path(tempfile.mkdtemp(prefix="cornbot-audio-"))
+    try:
+        last = None
+        for pc in ([], ["tv", "web_safari"], ["mweb"]):
+            opts = {**BASE_OPTS, "skip_download": False, "format": "ba[ext=m4a]/ba/b[height<=360]/b",
+                    "outtmpl": str(tmp / "a.%(ext)s"), "noplaylist": True}
+            if pc:
+                opts["extractor_args"] = {"youtube": {"player_client": pc}}
+            try:
+                with YoutubeDL(opts) as ydl:
+                    ydl.extract_info(url, download=True)
+                if any(f.name.startswith("a.") for f in tmp.iterdir()):
+                    break
+            except Exception as e:  # noqa: BLE001
+                last = e
+        files = [f for f in tmp.iterdir() if f.name.startswith("a.") and not f.name.endswith(".part")]
+        if not files:
+            raise RuntimeError(f"원본 소리를 받지 못했어요 ({str(last)[:150]})")
+        wav = tmp / "a.wav"
+        subprocess.run([V.ffmpeg(), "-y", "-loglevel", "error", "-i", str(files[0]), "-t", str(max_sec),
+                        "-ac", "1", "-ar", "16000", str(wav)], check=True, timeout=900)
+        words = V.transcribe(wav, "small", log, language=None)
+        segs: dict[int, list] = {}
+        for w in words:
+            segs.setdefault(w.seg, []).append(w)
+        out = []
+        for k in sorted(segs):
+            text = ""
+            for w in segs[k]:
+                text += (" " if text and w.sp else "") + w.t
+            if text.strip():
+                out.append({"start": round(segs[k][0].s, 1), "text": text.strip()})
+        return out
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

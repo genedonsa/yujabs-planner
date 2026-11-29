@@ -459,6 +459,49 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     return result
 
 
+# ---------- 자막이 막힐 때: 원본 소리를 직접 받아쓰기 (뒤에서, 한 번만) ----------
+_HEARING: dict = {}
+HEAR_MSG = "원본 소리를 받아쓰는 중"
+
+
+def _hear_file(vid: str) -> Path:
+    return HOME / "받아쓰기" / f"{vid}.json"
+
+
+def hearing(vid: str) -> dict:
+    """{'tr': [...]} 받아쓰기 끝 / {'running': True} 하는 중 / {'error': '...'} 실패 / {} 아직 안 함."""
+    import time as _t
+    th = _HEARING.get(vid)
+    if th is not None and th.is_alive():
+        return {"running": True}
+    try:
+        d = json.loads(_hear_file(vid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if d.get("error") and _t.time() - d.get("at", 0) > 3600:
+        return {}  # 한 시간 지난 실패는 다시 해 본다
+    return d
+
+
+def start_hearing(url: str, vid: str) -> None:
+    import threading
+    import time as _t
+    if hearing(vid):
+        return
+
+    def work():
+        f = _hear_file(vid)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            tr = collect.audio_transcript(url)
+            f.write_text(json.dumps({"tr": tr, "at": _t.time()}, ensure_ascii=False), encoding="utf-8")
+        except Exception as e:  # noqa: BLE001
+            f.write_text(json.dumps({"error": str(e)[:300], "at": _t.time()}, ensure_ascii=False), encoding="utf-8")
+    th = threading.Thread(target=work, daemon=True)
+    _HEARING[vid] = th
+    th.start()
+
+
 # ---------- 기획하기: 영상 1편 자료 ----------
 def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     from . import series as SR
@@ -475,6 +518,18 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
              "thumbnail": f"https://i.ytimg.com/vi/{video.get('id')}/hqdefault.jpg", "description": "",
              "comments": [], "comment_count": 0, "transcript": []}
         partial = f"(유튜브가 이번엔 영상 페이지를 읽지 못하게 막아서 설명란·댓글·자막을 못 가져왔어요: {str(e)[:80]})"
+    heard = False
+    if not d.get("transcript") and video.get("id"):  # 자막이 막혔으면 원본 소리를 직접 받아쓴다
+        h = hearing(video["id"])
+        if h.get("tr"):
+            d["transcript"], heard = h["tr"], True
+        elif h.get("error"):
+            partial = (partial + f" (콘봇이 원본 소리를 직접 받아쓰려 했지만 못 했어요: {h['error'][:120]})").strip()
+        else:
+            start_hearing(video.get("url") or f"https://youtu.be/{video['id']}", video["id"])
+            partial = (f"({HEAR_MSG}이에요. 유튜브가 자막을 막아서 콘봇이 원본 소리를 직접 받아쓰고 있어요(영상 길이에 따라 2~5분). "
+                       "Claude라면: 지금 이 자료로 바로 쓰지 말고 2~3분 뒤 같은 영상으로 get_planning_material을 다시 부르세요. "
+                       "그때도 받아쓰는 중이면 1~2분 더 기다리고, 받아쓰기가 실패했다고 나오면 그때는 이 자료로 쓰세요.) " + partial).strip()
     me = json.loads((HOME / "me.json").read_text(encoding="utf-8")) if (HOME / "me.json").exists() else {}
     from . import gate
     prompt = gate.text("plan_prompt", s)  # 기획안 지시문은 회원 코드 확인 뒤 문지기에서 받는다(앱에 들어 있지 않음)
@@ -518,7 +573,7 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     for cm in d.get("comments") or []:
         tag = ("고정 댓글 · " if cm.get("pinned") else "") + ("채널 주인 · " if cm.get("by_uploader") else "")
         L.append(f"- ({tag}좋아요 {cm['likes']}) {cm['text'].replace(chr(10), ' ')[:300]}")
-    L += ["", "### 자막 (시간 포함)"]
+    L += ["", "### 자막 (시간 포함)" + (" — 유튜브 자막이 막혀 콘봇이 원본 소리를 직접 받아쓴 것. 고유명사·숫자는 틀릴 수 있으니 대사 인용 때 '받아쓰기'라고 적을 것" if heard else "")]
     tr = d.get("transcript") or []
     if not tr:
         L.append(partial or "(자막 없음 — 설명란·댓글로 분석하고 그 사실을 적을 것)")
