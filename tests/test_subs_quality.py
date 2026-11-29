@@ -23,4 +23,4 @@ def test_clip_list_skips_finished_edits(tmp_path):
     for n in ("IMG_1548.MOV", "유잡스_인도소년_최종_v9.mp4", "전송용.mp4", "b.mp4", "메모.txt"):
         (tmp_path / n).write_bytes(b"x")
     use, skipped = clip_list(tmp_path)
-    assert [p.name for p in use] == ["IMG_1548.MOV", "b.mp4"] and len(skipped) == 2
+    assert [p.name for p in use] == ["b.mp4", "IMG_1548.MOV"] and len(skipped) == 2  # 대소문자 무시 이름 순
