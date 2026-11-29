@@ -90,3 +90,28 @@ def test_caption_429_other_client(monkeypatch):
     d = collect.video_detail("https://youtu.be/abc", 5)
     assert d["transcript"] == [{"start": 2.0, "text": "tv"}] and not d["transcript_error"]
     assert d["description"] == "설명란" and len(d["comments"]) == 1
+
+
+def test_caption_429_transcript_panel(monkeypatch):
+    """자막 파일이 계속 막히면 '스크립트 보기' 창의 길(get_transcript)로 받는다."""
+    import io
+    import json as _j
+    _setup(monkeypatch, 0, 99)
+    page = '<script>{"INNERTUBE_API_KEY":"KEY1","INNERTUBE_CONTEXT_CLIENT_VERSION":"2.2026","getTranscriptEndpoint":{"params":"PARAMS1"}}</script>'
+    panel = {"actions": [{"updateEngagementPanelAction": {"content": {"transcriptRenderer": {"body": {"initialSegments": [
+        {"transcriptSegmentRenderer": {"startMs": "62000", "snippet": {"runs": [{"text": "두 번째 줄"}]}}},
+        {"transcriptSegmentRenderer": {"startMs": "1000", "snippet": {"runs": [{"text": "첫 줄"}]}}}]}}}}}]}
+    sent = {}
+
+    def urlopen(self, req):
+        url = getattr(req, "url", req)
+        if "get_transcript" in str(url):
+            sent["body"] = _j.loads(req.data.decode())
+            return io.BytesIO(_j.dumps(panel).encode())
+        if "watch?v=" in str(url):
+            return io.BytesIO(page.encode())
+        raise _e429()
+    monkeypatch.setattr(FakeYDL, "urlopen", urlopen)
+    d = collect.video_detail("https://youtu.be/abcdefghijk", 5)
+    assert d["transcript"] == [{"start": 1.0, "text": "첫 줄"}, {"start": 62.0, "text": "두 번째 줄"}]
+    assert not d["transcript_error"] and sent["body"]["params"] == "PARAMS1"
