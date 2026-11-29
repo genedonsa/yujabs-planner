@@ -31,6 +31,8 @@ if need_app:
                 bad.append(f"{f.name}: {k} 없음")
         if not str(s.get("clipboard", "ok")).startswith("ok"):  # 복사 버튼이 실제로 복사되는지
             bad.append(f"{f.name}: clipboard = {str(s.get('clipboard'))[:200]}")
+        if not str(s.get("helper_window", "ok")).startswith("ok"):  # 편집 중 콘봇 창이 하나 더 열리던 문제
+            bad.append(f"{f.name}: helper_window = {s.get('helper_window')}")
         if not str(s.get("mcp", "")).startswith("ok"):  # Claude 앱 연결 통로
             bad.append(f"{f.name}: mcp = {str(s.get('mcp'))[:200]}")
         for k in ("access_error", "tools_error", "video_error"):
