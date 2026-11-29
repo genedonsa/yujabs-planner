@@ -94,13 +94,13 @@ label{font-weight:800;font-size:14px;display:block}
 .meter{height:8px;border-radius:4px;background:var(--soft);margin-top:6px;overflow:hidden}.meter i{display:block;height:100%;background:var(--yellow)}
 .take{background:var(--ink);color:#fff;border-radius:8px;padding:12px 16px;font-weight:700}
 .srcs{font-size:12px;color:var(--muted);margin-top:6px}.srcs a{color:var(--muted)}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:10px}
+.fsteps{display:grid;grid-template-columns:repeat(var(--cols,3),1fr);gap:12px;margin-top:10px}
 .step2{border:1px solid var(--line);border-radius:8px;background:#fff;padding:14px;display:flex;flex-direction:column;gap:6px}
 .step2:first-child{border:2px solid var(--ink);background:var(--yellow-soft)}
-.step2 .n{font-family:var(--display);font-size:28px;line-height:1}.step2 h4{margin:0;font-size:16px}
+.step2 .n{width:24px;height:24px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-size:12.5px;font-weight:800}.step2:first-child .n{background:var(--ink);color:var(--yellow)}.step2 h4{margin:0;font-size:16px}
 .step2 dl{margin:0;display:grid;grid-template-columns:44px 1fr;gap:3px 8px;font-size:13.5px}.step2 dt{color:var(--muted);font-weight:700}.step2 dd{margin:0}
 .step2 .first{border-top:1px dashed var(--line);padding-top:6px;font-size:13.5px}.step2 .first b{color:var(--usink)}
-.hero2{display:grid;grid-template-columns:1fr 320px;gap:16px}
+.hero2{display:grid;grid-template-columns:1fr 320px;gap:16px;align-items:start}
 .me2{display:flex;gap:14px;align-items:center}.me2 .av{width:68px;height:68px;border-radius:50%;background:var(--ink);color:var(--yellow);display:grid;place-items:center;font-family:var(--display);font-size:30px;overflow:hidden;flex:none}
 .me2 .av img{width:100%;height:100%;object-fit:cover}.me2 .nm{font-family:var(--display);font-size:26px;line-height:1.1}
 .grow2{display:grid;grid-template-columns:repeat(3,1fr);margin-top:14px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -115,7 +115,13 @@ label{font-weight:800;font-size:14px;display:block}
 .day2 .fwhy{color:var(--muted);font-size:13px}
 .tg2{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:4px;margin-right:6px}
 .tg2.job{background:#E9EEF5;color:#3B5576}.tg2.channel{background:var(--yellow-soft);color:var(--usink)}.tg2.money{background:#E6F2EA;color:var(--ok)}.tg2.rest{background:var(--soft);color:var(--muted)}
-.cps2{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:10px}
+.cps2{display:grid;grid-template-columns:repeat(var(--cols,3),1fr);gap:12px;margin-top:10px}
+@media (max-width:760px){.fsteps,.cps2{grid-template-columns:1fr}}
+.grow2 b.long{font-size:14.5px;line-height:1.4}
+.fvids{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}
+.fvids .tt{font-size:13.5px;font-weight:700;margin-top:6px;line-height:1.35}.fvids .vm{font-size:12px;color:var(--muted)}
+.fu-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#rcFold>summary{cursor:pointer;font-weight:800;font-size:15px;padding:4px 2px}#rcFold:not([data-fold]) > summary{display:none}#rcFold{display:flex;flex-direction:column;gap:12px}
 .cp2{border:1px solid var(--line);border-radius:8px;padding:14px;background:#fff;display:flex;flex-direction:column;gap:7px}
 .cp2 .when{font-size:12.5px;font-weight:800;color:var(--usink)}.cp2 h4{margin:0;font-size:15.5px}
 .cp2 .ev{font-size:12px;color:var(--muted)}.cp2 .do{background:var(--yellow-soft);border-radius:6px;padding:8px 10px;font-size:14px}
@@ -196,6 +202,7 @@ label{font-weight:800;font-size:14px;display:block}
 .fmt{display:flex;flex-direction:column;gap:12px;margin-top:22px}
 .fhead{display:flex;justify-content:space-between;gap:12px;align-items:end;border-bottom:2px solid var(--ink);padding-bottom:8px}
 .fhead h2{font-family:var(--display);font-weight:400;font-size:22px}
+.fhead .fact{display:flex;gap:10px;align-items:center;flex:none;white-space:nowrap}
 .fact{display:flex;gap:6px;align-items:center}
 .lnk{border:0;background:none;color:var(--muted);font-weight:700;font-size:13px;cursor:pointer;padding:4px 6px;border-radius:4px}
 .lnk:hover{color:var(--ink);background:var(--soft)}.lnk.del:hover{color:var(--err)}
@@ -442,12 +449,14 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
 <section id="s-role" class="screen stack" hidden>
   <div class="lhead"><div><p class="hint">세 단계예요: 내 재료 확인 → 롤모델 점검 → Claude로 미래 채널 그리기</p><h1>나의 미래 채널</h1></div>
     <button class="btn sm" id="roleEdit">내 정보·롤모델 고치기</button></div>
+  <details id="rcFold" open><summary>내 정보 · 롤모델 점검 자료 (다시 점검하기)</summary>
   <div class="panel stack" id="meBox" style="gap:8px"></div>
   <div class="panel stack" id="rcBox" style="gap:10px">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><div class="sthead"><span class="num">2</span><h3>롤모델이 간 길 보기</h3></div><span class="hint">운영 기간, 지금 업로드 속도, 평소 조회수, 무엇으로 돈을 버는지(최근 영상 설명란), 시청자 반응</span></div><button class="btn go" id="rcBtn" style="flex:none">점검하기</button></div>
     <div id="rcBody"></div></div>
+  </details>
   <div class="panel stack" id="fuBox" style="gap:12px">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><div class="sthead"><span class="num" id="fuNum">3</span><h3 id="fuH">Claude로 미래 채널 그리기</h3></div><span class="hint">롤모델의 길을 내 좋아하는 일·잘하는 일·경험에 대입해서 Claude가 그려요. 결정은 내가 해요</span></div><button class="btn" id="fuBtn" style="flex:none">Claude로 그리기</button></div>
+    <div class="row" id="fuHead" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><div class="sthead"><span class="num" id="fuNum">3</span><h3 id="fuH">Claude로 미래 채널 그리기</h3></div><span class="hint">롤모델의 길을 내 좋아하는 일·잘하는 일·경험에 대입해서 Claude가 그려요. 결정은 내가 해요</span></div><button class="btn" id="fuBtn" style="flex:none">Claude로 그리기</button></div>
     <div id="fuBody"></div></div>
 </section>
 
@@ -835,14 +844,14 @@ function renderRC(st){const b=$("rcBody");if(!b)return;
     const yrs=r.years!=null?`약 ${r.years}년`:"";const vids=r.videos_seen?`${r.videos_capped?r.videos_seen+"편 넘게":r.videos_seen+"편"}`:"";
     const pw=r.per_week!=null?r.per_week:(r.uploads_90d!=null?Math.round(r.uploads_90d/13*10)/10:0);
     const path=yrs?`<div class="rcpath">공개된 첫 롱폼 ${esc(ym(r.first_upload))} → 지금 구독자 ${fmtN(r.subs)}명까지 <b>${yrs}</b>, 롱폼 ${esc(vids)}. 지금은 <b>주 ${pw}편</b>씩 올려요${r.uploads_4w!=null?` (최근 4주 ${r.uploads_4w}편)`:""}. <b>이 속도로 1~2년 해도 할 수 있을까요?</b>${r.age_note?`<br><small class="hint">${esc(r.age_note)}</small>`:""}</div>`:"";
-    const yj=r.yujabs?`<details class="yj"><summary>유잡스가 정리한 이 채널 (추정 포함)</summary><dl>${YJ_KEYS.filter(([k])=>r.yujabs[k]).map(([k,l])=>`<dt>${esc(l)}</dt><dd>${esc(r.yujabs[k])}</dd>`).join("")}</dl></details>`:`<p class="hint">시청자(나이·성별)와 시청자의 문제는 '나의 미래 채널'을 그릴 때 Claude가 ${(r.comments||[]).length?`댓글 ${r.comments.length}개와 `:""}잘된 영상 제목으로 추정해요.${(r.comments||[]).length?"":" (이 채널 영상에서는 댓글을 읽지 못했어요)"}</p>`;
+    const yj=r.yujabs?`<details class="yj"><summary>유잡스가 정리한 이 채널 (추정 포함)</summary><dl>${YJ_KEYS.filter(([k])=>r.yujabs[k]).map(([k,l])=>`<dt>${esc(l)}</dt><dd>${esc(r.yujabs[k])}</dd>`).join("")}</dl></details>`:"";
     return `<div class="rccard">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><b>${esc(r.name)}</b> <span class="hint">구독자 ${fmtN(r.subs)} · 평소 조회 ${fmtN(r.avg_views)}</span></div><button class="lnk del" data-rolerm="${esc(r.url)}" data-rolenm="${esc(r.name)}">롤모델에서 빼기</button></div>${path}
     <div class="row" style="gap:6px;flex-wrap:wrap">${r.money.length?r.money.map(m=>`<span class="chip" style="background:${PIX[m.type]}">${esc(m.kind)} ${m.videos?`${m.videos}/${r.desc_checked}편`:"(채널 소개)"}</span>`).join(""):'<span class="hint">설명란에서 수익화 링크를 찾지 못했어요</span>'}</div>
     ${yj}
     ${r.good.length?`<div class="hint">평소보다 잘된 영상: ${r.good.map(g=>`<a href="#" data-url="${esc(g.url)}">${esc(g.title)}</a> (평소의 ${g.ratio}배)`).join(" · ")}</div>`:""}</div>`;}).join("")
    +(R2.summary&&R2.summary.sell_others&&R2.summary.sell_others.length?`<p class="hint">💡 남의 상품(제휴 링크·공동구매)으로도 수익화하는 롤모델: <b>${esc(R2.summary.sell_others.join(", "))}</b> — 아직 내 상품이 없다면 이렇게 먼저 시작할 수도 있어요.</p>`:"")
-   +`<p class="hint">노란색은 내 상품(강의·컨설팅·전자책·멤버십), 초록색은 남의 상품, 회색은 광고·협찬이에요. 최근 영상 설명란으로 추정한 것이라 실제 매출은 아니에요. 운영 기간과 업로드 수는 유튜브 목록의 'N년 전' 표시로 센 근사치예요. (${esc(R2.date)} 점검)</p>`;
+   +`<p class="hint">${esc(R2.date)} 점검 · 설명란으로 본 것이라 실제 매출은 아니에요</p>`;
   b.querySelectorAll("[data-url]").forEach(a=>a.onclick=e=>{e.preventDefault();openU(a.dataset.url);});
   b.querySelectorAll("[data-rolerm]").forEach(x=>x.onclick=()=>roleRemove(x.dataset.rolerm,x.dataset.rolenm));}
 let rcState=null;
@@ -881,7 +890,7 @@ function fuSteps(f){let st=f.my_steps||[];
   if(!st.length)st=(f.money||[]).filter(m=>!/롤모델/.test(m.step||"")).map(m=>({title:m.how||"",when:m.step||""}));
   if(!st.length)return "";
   return `<h2 class="sec">나는 이 순서로</h2><p class="hint">내가 이미 가진 것부터, 조건이 채워지는 순서대로</p>
-   <div class="steps">${st.map((x,i)=>`<div class="step2"><span class="n">${i+1}</span><h4>${esc(x.title||"")}</h4>
+   <div class="fsteps" style="--cols:${st.length===4?2:Math.min(3,st.length)}">${st.map((x,i)=>`<div class="step2"><span class="n">${i+1}</span><h4>${esc(x.title||"")}</h4>
      <dl>${x.when?`<dt>언제</dt><dd>${esc(x.when)}</dd>`:""}${x.condition?`<dt>조건</dt><dd>${esc(x.condition)}</dd>`:""}${x.income?`<dt>수입</dt><dd>${esc(x.income)}</dd>`:""}</dl>
      ${x.first?`<div class="first"><b>${i?"미리 할 일":"이번 주 할 일"}</b> ${esc(x.first)}</div>`:""}</div>`).join("")}</div>`;}
 const WCOL=["#F3D27A","#FCC956","#E0B640","#9FC7A8","#C9C1B4"];
@@ -892,31 +901,34 @@ function fuFuture(f){const c=f.me_channel||{},u=f.future||{};const av=(typeof R!
   return `<h2 class="sec">${esc(u.title||(c.when?c.when+"의 나":"미래의 나"))}</h2>
    <div class="hero2"><div class="panel"><div class="me2"><div class="av">${av?`<img src="${esc(av)}" alt="">`:esc((c.name||"나").slice(0,1))}</div>
      <div><div class="nm">${esc(c.name||"나의 채널")}</div><div class="hint">${esc([c.handle,c.subs_goal&&"구독자 "+c.subs_goal,c.when].filter(Boolean).join(" · "))}</div>${c.tagline?`<div style="font-weight:700;margin-top:3px">${esc(c.tagline)}</div>`:""}</div></div>
-     ${grow.length?`<div class="grow2">${grow.slice(0,3).map(g=>`<div><small>${esc(g.label||"")}</small><b>${esc(g.now||"")}</b> <span class="hint">→</span> <b>${esc(g.then||"")}</b></div>`).join("")}</div>`:""}</div>
+     ${grow.length?`<div class="grow2">${grow.slice(0,3).map(g=>{const lg=(String(g.now||"")+String(g.then||"")).length>18?" class=\"long\"":"";return `<div><small>${esc(g.label||"")}</small><b${lg}>${esc(g.now||"")}</b> <span class="hint">→</span> <b${lg}>${esc(g.then||"")}</b></div>`;}).join("")}</div>`:""}
+     ${(c.videos||[]).length?`<div class="fvids">${(c.videos||[]).slice(0,3).map(fuVideo).join("")}</div>`:""}</div>
     ${wk?`<div class="week2"><h4>일주일 ${esc(wk.hours||"")}시간을 이렇게 써요</h4><div class="wbar">${(wk.parts||[]).map((p,i)=>`<span style="width:${(+p.hours||0)/tot*100}%;background:${WCOL[i%5]}"></span>`).join("")}</div>
       <div class="wleg">${(wk.parts||[]).map((p,i)=>`<span><i style="background:${WCOL[i%5]}"></i>${esc(p.label||"")} ${esc(p.hours||"")}h</span>`).join("")}</div>${wk.note?`<p class="hint" style="margin-top:6px">${esc(wk.note)}</p>`:""}</div>`:"<div></div>"}</div>
    ${day.length?`<h2 class="sec" style="font-size:21px">${esc(u.day_title||"그 무렵 어느 하루")}</h2>${u.basis?`<p class="hint">${esc(u.basis)}</p>`:""}
     <div class="day2">${day.map(x=>`<div class="t">${esc(x.time||"")}</div><div class="e"><span class="tg2 ${esc(x.tag||"channel")}">${{job:"회사",channel:"채널",money:"돈 되는 일",rest:"쉼"}[x.tag]||"채널"}</span>${esc(x.text||"")}${x.why?`<div class="fwhy">${esc(x.why)}</div>`:""}</div>`).join("")}</div>`:""}`;}
 function fuHard(f){const hard=Array.isArray(f.hard_times)?f.hard_times:[];if(!hard.length)return "";
   return `<h2 class="sec">이런 날이 와요 — 그날 할 일</h2><p class="hint">포기하는 순간은 대부분 이런 날이에요. 미리 정해 두면 넘어가요</p>
-   <div class="cps2">${hard.map((h,i)=>`<div class="cp2">${h.when?`<span class="when">${esc(h.when)}</span>`:""}<h4>${esc(h.event||"")}</h4>${h.evidence?`<span class="ev">${esc(h.evidence)}</span>`:""}
+   <div class="cps2" style="--cols:${hard.length===4?2:Math.min(3,hard.length)}">${hard.map((h,i)=>`<div class="cp2">${h.when?`<span class="when">${esc(h.when)}</span>`:""}<h4>${esc(h.event||"")}</h4>${h.evidence?`<span class="ev">${esc(h.evidence)}</span>`:""}
      ${h.do?`<div class="do">그날 할 일: ${esc(h.do)}</div>`:""}${h.why_happy?`<div class="happy"><b>그래도 롤모델이 매일 즐거운 이유</b><br>${esc(h.why_happy)}</div>`:""}
      ${h.ask?`<div style="font-weight:700;font-size:14px">${esc(h.ask)}</div>`:""}${ansRow(f,"h"+i)}</div>`).join("")}</div>`;}
 function fuFit(f){const fit=Array.isArray(f.fit)?f.fit:[];if(!fit.length)return "";
-  return `<h2 class="sec">이 길이 나와 맞나요?</h2><div class="cps2">${fit.map((q,i)=>`<div class="cp2"><h4>${esc(q.q||"")}</h4>${q.read?`<p style="font-size:14px">${esc(q.read)}</p>`:""}${q.try?`<div class="do">직접 확인해 보기: ${esc(q.try)}</div>`:""}${ansRow(f,"f"+i)}</div>`).join("")}</div>`;}
+  return `<h2 class="sec">이 길이 나와 맞나요?</h2><div class="cps2" style="--cols:${fit.length===4?2:Math.min(3,fit.length)}">${fit.map((q,i)=>`<div class="cp2"><h4>${esc(q.q||"")}</h4>${q.read?`<p style="font-size:14px">${esc(q.read)}</p>`:""}${q.try?`<div class="do">직접 확인해 보기: ${esc(q.try)}</div>`:""}${ansRow(f,"f"+i)}</div>`).join("")}</div>`;}
 function renderFuture(){const b=$("fuBody");const box=$("fuBox"),sec=$("s-role");
   $("fuNum").hidden=!!FU.length;$("fuH").textContent=FU.length?"롤모델의 길로 그려 본 나":"Claude로 미래 채널 그리기";$("fuBtn").textContent=FU.length?"다시 그리기":"Claude로 그리기";
   const hint=sec&&sec.querySelector(".lhead .hint");if(hint)hint.hidden=!!FU.length;
+  $("fuHead").hidden=!!FU.length;const fold=$("rcFold");
+  if(fold){if(FU.length){if(!fold.hasAttribute("data-fold")){fold.setAttribute("data-fold","");fold.open=false;}if(box&&box.nextElementSibling!==fold)box.after(fold);}
+    else{fold.removeAttribute("data-fold");fold.open=true;if(box&&fold.nextElementSibling!==box)fold.after(box);}}
   if(!FU.length){if(box&&sec&&box!==sec.lastElementChild)sec.appendChild(box);
     b.innerHTML=`<p class="hint">아직 그린 미래 채널이 없어요. ① 위에서 '점검하기' → ② '<b>Claude로 그리기</b>'를 누르면 할 말이 복사되고 Claude 앱이 열려요 → ③ 붙여 넣고 보내면 롤모델이 버는 방식, 내가 갈 순서, 2년 뒤 나의 하루가 여기에 그려져요.</p>`;return;}
   const head=sec&&sec.querySelector(".lhead");if(head&&head.nextElementSibling!==box)head.after(box);
   if(fuCur>=FU.length)fuCur=0;const f=FU[fuCur],c=f.me_channel||{};
   const ans=f.answers||{},nAns=Object.keys(ans).length,nHard=Object.values(ans).filter(v=>v==="hard").length,nQ=(f.fit||[]).length+(f.hard_times||[]).length;
   const vids=(c.videos||[]).slice(0,6);
-  b.innerHTML=`<div class="fu2">${fuRoleChips()}${fuEarn(f)}${fuSteps(f)}${fuFuture(f)}${fuHard(f)}${fuFit(f)}
+  b.innerHTML=`<div class="fu2"><div class="fu-top">${fuRoleChips()}<button class="btn sm" id="fuRedo">다시 그리기</button></div>${fuEarn(f)}${fuSteps(f)}${fuFuture(f)}${fuHard(f)}${fuFit(f)}
    ${nQ?`<div class="fusum" id="fuSum" style="margin-top:12px">${nAns?`${nQ}개 중 ${nAns}개에 답했어요.${nHard?` '힘들 것 같아요'가 ${nHard}개예요 — 그 부분만 Claude와 더 이야기해 보세요.`:" 지금까지는 이 길을 견딜 수 있다고 느끼고 있어요."}`:"답을 고르면 여기에 정리돼요."}</div>`:""}
-   ${vids.length?`<details class="yj" style="margin-top:14px"><summary>그 무렵 내 채널 영상 미리보기</summary><div class="ytp" style="border:0;padding:8px 0 0"><div class="grid">${vids.map(fuVideo).join("")}</div></div></details>`:""}
-   ${(f.target||f.problems||f.roadmap)?`<details class="yj" style="margin-top:8px"><summary>자세히 — 시청자·문제·가는 길</summary><div class="fgrid" style="margin-top:10px">
+   ${(f.target||f.problems||f.roadmap)?`<details class="yj" style="margin-top:8px"><summary>거기까지 가는 길 · 나의 시청자</summary><div class="fgrid" style="margin-top:10px">
      ${f.calling?`<div class="fcell wide calling">${esc(f.calling)}</div>`:""}
      ${f.target?`<div class="fcell"><h4>나의 시청자</h4><p>${esc([f.target.age,f.target.gender].filter(Boolean).join(" · "))}</p>${f.target.who?`<p>${esc(f.target.who)}</p>`:""}</div>`:""}
      ${(f.problems||[]).length?`<div class="fcell"><h4>시청자가 겪는 문제</h4><ul>${li(f.problems)}</ul></div>`:""}
@@ -924,6 +936,7 @@ function renderFuture(){const b=$("fuBody");const box=$("fuBox"),sec=$("s-role")
      ${(f.roadmap||[]).length?`<div class="fcell wide"><h4>거기까지 가는 길</h4><table class="rmap"><tr><th>기간</th><th>할 일</th><th>확인할 숫자</th></tr>${f.roadmap.map(r=>`<tr><td>${esc(r.period||"")}</td><td>${esc(r.do||"")}</td><td>${esc(r.metric||"")}</td></tr>`).join("")}</table></div>`:""}
    </div></details>`:""}
    <p class="hint" style="margin-top:10px">ⓘ 롤모델 숫자는 공개 자료로 본 것이고 미래 모습은 가능성이에요. 수익을 약속하지 않아요. ${esc(f.date||"")}</p></div>`;
+  const rd=$("fuRedo");if(rd)rd.onclick=()=>$("fuBtn").click();
   b.querySelectorAll("[data-fu]").forEach(x=>x.onclick=e=>{if(e.target.closest("[data-furm]"))return;fuCur=+x.dataset.fu;renderFuture();});
   b.querySelectorAll("[data-furm]").forEach(x=>x.onclick=e=>{e.stopPropagation();const r=FU[+x.dataset.furm];const rc=((rcState&&rcState.result&&rcState.result.roles)||[]).find(y=>y.name===r.role);roleRemove(rc?rc.url:r.role,r.role);});
   b.querySelectorAll("[data-url]").forEach(a=>a.onclick=e=>{e.preventDefault();openU(a.dataset.url);});
@@ -974,11 +987,11 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   const showG=groups.filter(g=>curF==="전체"||g.t===curF);
   const card=r=>`<div class="card${r.format==="급상승 영상"?" wcard":""}"><div class="tw"><img class="thumb" src="${esc(r.thumb)}" alt="" loading="lazy">${r.ratio?`<span class="ratio"><small>평소의</small>${r.ratio}배</span>`:""}
 </div>
-     ${r._near?'<span class="chip" style="align-self:flex-start;background:var(--yellow-soft)">내 분야와 가까워요</span>':""}<div class="ctitle" data-url="${esc(r.url)}" title="유튜브에서 보기">${r.code&&r.format==="급상승 영상"?esc(r.code)+". ":""}${esc(r.title)}</div>
+     ${r._near?'<span class="chip" style="align-self:flex-start;background:var(--yellow-soft)">내 분야와 가까워요</span>':""}${r.seen_before?'<span class="chip" style="align-self:flex-start">지난번에도 나온 영상</span>':""}<div class="ctitle" data-url="${esc(r.url)}" title="유튜브에서 보기">${r.code&&r.format==="급상승 영상"?esc(r.code)+". ":""}${esc(r.title)}</div>
      <div class="cmeta"><span>${esc(r.channel)}</span>${r.views!=null?`<span>조회 ${fmtN(r.views)}</span>`:""}${r.age!=null?`<span>${r.age}일 전</span>`:""}</div>
      ${r.format==="급상승 영상"?(r.note?`<p class="wnote">${esc(r.note)}</p>`:""):`<div class="why">${esc(r.source)} · 평소 ${fmtN(r.baseline)}회</div>`}
      <div class="cact"><button class="btn sm" data-plan="${esc(r.id)}">이 영상으로 기획하기</button></div></div>`;
-  $("fmts").innerHTML=showG.map(g=>`<section class="fmt"><div class="fhead"><div><h2>${esc(g.t)}</h2>${g.note?`<p class="hint">${g.note}</p>`:""}</div><div class="fact">${g.ser?`<button class="lnk" data-seredit="${esc(g.t)}">참고 영상 더 넣기·이름 바꾸기</button><button class="lnk del" data-serdel="${esc(g.t)}">지우기</button>`:""}<span class="chip">${g.items.length}편</span></div></div>
+  $("fmts").innerHTML=showG.map(g=>`<section class="fmt"><div class="fhead"><div><h2>${esc(g.t)}</h2>${g.note?`<p class="hint">${g.note}</p>`:""}</div><div class="fact">${g.ser?`<button class="lnk" data-seredit="${esc(g.t)}">참고 영상 더 넣기·고치기</button><button class="lnk del" data-serdel="${esc(g.t)}">지우기</button>`:""}<span class="chip">${g.items.length}편</span></div></div>
     ${g.items.length?`<div class="grid">${g.items.map(card).join("")}</div>`:(g.weekly?"":emptySer(g.ser))}</section>`).join("")
     +(!R&&(curF==="전체")?`<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">내 분야 레퍼런스는 분석 후에 나와요</h2><p class="hint">내 시리즈에 예시 영상을 넣고 분석을 시작하면, 시리즈마다 평소보다 크게 터진 영상이 여기에 함께 나와요.</p><button class="btn go" data-start>분석 시작하러 가기</button></div>`:"");
   $("refN").textContent=showG.reduce((a,g)=>a+g.items.length,0)+"편";
@@ -1175,7 +1188,7 @@ async function styOpen(){let L={mine:[]};try{L=await api.style_list()||L;}catch(
     row.querySelector("[data-ren]").onclick=()=>{row.innerHTML=`<input type="text" value="${esc(n)}" maxlength="40" aria-label="새 이름"><button class="btn sm primary" data-ok>저장</button><button class="btn sm" data-x>취소</button>`;
       const inp=row.querySelector("input");inp.focus();inp.select();
       const save=async()=>{const v=inp.value.trim();if(!v||v===n){styOpen();return;}let r=null;try{r=await api.style_rename(n,v);}catch(e){}
-        if(!r||!r.ok){toast((r&&r.error)||"이름을 바꾸지 못했어요");return;}toast(`'${r.name}'(으)로 바꿨어요`);styOpen();openVideo();};
+        if(!r||!r.ok){toast((r&&r.error)||"이름을 바꾸지 못했어요");return;}toast(`이름을 바꿨어요: ${r.name}`);styOpen();openVideo();};
       row.querySelector("[data-ok]").onclick=save;inp.onkeydown=e=>{if(e.key==="Enter")save();};row.querySelector("[data-x]").onclick=styOpen;};
     row.querySelector("[data-del]").onclick=async()=>{$("styBox").hidden=true;
       const ok=await ask(`'${n}' 스타일을 지울까요?`,"이 스타일 폴더(레퍼런스 분석·비교판 포함)가 휴지통으로 가요. 이 스타일로 이미 만든 영상은 그대로 남아요.");
