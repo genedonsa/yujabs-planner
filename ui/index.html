@@ -95,6 +95,7 @@ html{scroll-behavior:smooth}
 .fhero h2{font-family:var(--display);font-weight:400;font-size:30px;line-height:1.25;margin:6px 0 6px;color:#fff;word-break:keep-all}
 .fhero h2 em{font-style:normal;color:var(--yellow)}
 .fhero p{margin:0;font-size:15.5px;color:#efe9df;line-height:1.55}
+.fhero p.hsub{font-size:16px;font-weight:700;color:#fff;margin:0 0 8px}
 .fhero .facts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .fhero .facts span{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:5px 12px;font-size:13.5px;font-weight:700}
 .fhero .jump{display:flex;flex-direction:column;gap:8px}
@@ -909,11 +910,17 @@ function fuVideo(x,i){const v=typeof x==="string"?{title:x}:(x||{});const th=Str
    <div class="tt">${esc(v.title||"")}</div><div class="vm">${esc([v.views,v.when].filter(Boolean).join(" · "))}</div></div>`;}
 function fuRoleChips(){return `<div class="fu-roles"><span class="hint">롤모델</span>${FU.map((x,i)=>`<span class="rchip" role="button" tabindex="0" aria-pressed="${i===fuCur}" data-fu="${i}">${esc(x.role)}<button class="x" title="롤모델에서 빼기" aria-label="${esc(x.role)} 롤모델에서 빼기" data-furm="${i}">✕</button></span>`).join("")}</div>`;}
 function secH(n,t,sub,id){return `<h2 class="sec" id="${id}"><span class="sn">${n}</span>${esc(t)}</h2>${sub?`<p class="secsub">${esc(sub)}</p>`:""}`;}
+function josa(w,a,b){const c=String(w||"").trim().slice(-1).charCodeAt(0);if(c<0xAC00||c>0xD7A3)return w+a;return w+((c-0xAC00)%28?b:a);}
 function fuHero(f){const c=f.me_channel||{},u=f.future||{},st=(f.my_steps||[])[0];const short=String(f.role||"").replace(/\s+[a-z].*$/i,"").trim()||f.role;
   const when=String(c.when||"").replace(/약\s*/,"").trim();const goal=c.subs_goal||((u.grow||[]).find(g=>/구독/.test(g.label||""))||{}).then||"";
-  const hrs=(u.week&&u.week.hours)?`일주일 ${u.week.hours}시간`:"";
+  const after=(when.match(/\d+\s*(년|개월|달)\s*뒤/)||[""])[0]||"2년 뒤";const pace=(when.match(/^(주|2주에|한 달에|월)\s*\d*\s*편/)||[""])[0].replace(/으로$/,"");
+  const job=(u.day||[]).some(d=>d.tag==="job");const hrs=(u.week&&u.week.hours)?`일주일 ${u.week.hours}시간`:"";
+  const idt=String(c.identity||"").trim();
+  const head=idt?`${esc(after)}, 나는 <em>${esc(josa(idt,"가","이"))}</em> 돼요`:`${when?esc(when)+", ":""}${goal?`구독자 <em>${esc(goal)}</em>`:"나의 채널"}`;
+  const sub=[pace,goal?`구독자 ${goal}`:"",job?"회사는 그대로":""].filter(Boolean);
   return `<div class="fhero"><div><div class="k">${esc(short)}님의 길을 내 상황에 대입하면</div>
-    <h2>${when?esc(when)+", ":""}${goal?`구독자 <em>${esc(goal)}</em>`:"나의 채널"}</h2>
+    <h2>${head}</h2>
+    ${idt&&sub.length?`<p class="hsub">${sub.map(esc).join(" · ")}</p>`:""}
     <p>${esc(c.tagline||f.calling||"")}</p>
     <div class="facts">${hrs?`<span>⏱ ${esc(hrs)}</span>`:""}${st?`<span>💰 첫 수입: ${esc(st.title||"")}${st.when?` (${esc(st.when)})`:""}</span>`:""}${(f.hard_times||[]).length?`<span>⚠ 힘든 날 ${(f.hard_times||[]).length}가지 미리 보기</span>`:""}</div></div>
    <div class="jump"><a href="#fu-day">내 하루 보기</a><a href="#fu-steps">돈 버는 순서</a><a href="#fu-fit">나와 맞는지 확인</a></div></div>`;}
