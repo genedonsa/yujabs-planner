@@ -160,15 +160,16 @@ rec('미래 채널 탭', '롤모델 2개 기준 결과 중 두 번째를 누른�
 await shot('role_future');
 // 유튜브 채널 페이지처럼 + '이 길이 나와 맞나요' 세 질문 + 힘든 날 + 답 남기기
 await api('__future', { role: '큰롤모델', calling: '숫자에 막힌 직장인을 돕는 사람',
-  me_channel: { name: '엑셀 언니', handle: '@excel_unni', tagline: '퇴근 1시간 당기는 엑셀', about: '야근에 지친 직장인을 위해 주 2편', subs_goal: '10만명', video_count: '약 200개', when: '주 2편으로 약 3년 뒤',
+  me_channel: { name: '엑셀 언니', identity: '야근 탈출 코치', handle: '@excel_unni', tagline: '퇴근 1시간 당기는 엑셀', about: '야근에 지친 직장인을 위해 주 2편', subs_goal: '10만명', video_count: '약 200개', when: '주 2편으로 약 3년 뒤',
     videos: [{ title: '야근 3시간 줄인 함수 하나', thumb: '야근 3시간/삭제', views: '조회수 3.2만회', when: '8개월 뒤', length: '12:40' }, { title: '두번째 영상', thumb: '두번째', views: '조회수 1만회', when: '1년 뒤', length: '9:10' }] },
   fit: [{ q: '이런 하루를 매일 살 만큼 좋아하는 일인가요?', read: '자료 찾기는 좋아하지만 촬영은 낯설어요', try: '2주 살아 보기' }, { q: '돈이 생각보다 안 벌려도 계속할 이유가 있나요?', read: '첫 1년 광고 수익은 거의 0원', try: '' }, { q: '이 분야에서 힘든 일이 터져도 괜찮나요?', read: '조회수 두 자리가 몇 달', try: '' }],
   hard_times: [{ event: '석 달째 조회수가 50회예요', evidence: '롤모델도 최근 영상 30%는 평소 절반', ask: '그래도 할 건가요?' }] });
 await waitFor(async () => /야근 3시간 줄인/.test(await txt('#fuBody')), 9000);
 if (await p.locator('#fuBody [data-fu]').count()) { const i = await p.locator('#fuBody [data-fu]').evaluateAll(b => b.findIndex(x => /큰롤모델/.test(x.textContent))); if (i >= 0) { await p.click(`#fuBody [data-fu="${i}"]`); await p.waitForTimeout(200); } }
 const order = await p.evaluate(() => { const s = document.getElementById('s-role'); return [...s.children].map(x => x.id || x.className).join(','); });
-rec('미래 채널 맨 위', '미래 채널이 있으면', '유튜브 채널 페이지가 맨 위, 내 재료·롤모델 점검은 아래', /lhead,fuBox/.test(order) && (await p.locator('#fuBody .ytp .ytv').count()) === 2 && /구독자 10만명/.test(await txt('#fuBody .ytp')), order);
-rec('세 가지 질문', '미래 채널 화면', '하루·돈·힘든 일 질문과 힘든 날 장면이 보인다', (await p.locator('#fuBody .fitq').count()) === 3 && (await p.locator('#fuBody .hard').count()) === 1);
+rec('미래 채널 맨 위', '미래 채널이 있으면', "맨 위 큰 문장 '3년 뒤, 나는 ○○가 돼요'와 숫자 줄, 미래 영상 카드, 내 재료·롤모델 점검은 아래", /lhead,fuBox/.test(order) && /3년 뒤, 나는 야근 탈출 코치가 돼요/.test(await txt('#fuBody .fhero h2')) && /구독자 10만명/.test(await txt('#fuBody .fhero')) && (await p.locator('#fuBody .fvids > *').count()) === 2, order + ' / ' + await txt('#fuBody .fhero h2'));
+const secCards = async id => p.evaluate(i => { const h = document.getElementById(i); let n = h && h.nextElementSibling; while (n && !n.classList.contains('cps2')) n = n.nextElementSibling; return n ? n.querySelectorAll('.cp2').length : 0; }, id);
+rec('세 가지 질문', '미래 채널 화면', '하루·돈·힘든 일 질문과 힘든 날 장면이 보인다', (await secCards('fu-fit')) === 3 && (await secCards('fu-hard')) === 1, `${await secCards('fu-fit')} / ${await secCards('fu-hard')}`);
 await p.click('#fuBody [data-ans="h0"][data-v="hard"]'); await p.waitForTimeout(400);
 const fsaved = await api('future_list'); const big = (fsaved || []).find(x => x.role === '큰롤모델') || {};
 rec('답 남기기', "힘든 날에 '힘들 것 같아요'를 누른다", '답이 저장되고 요약에 반영된다', big.answers && big.answers.h0 === 'hard' && /힘들 것 같아요/.test(await txt('#fuSum')), JSON.stringify(big.answers));
@@ -208,7 +209,7 @@ rec('레퍼런스 묶음', '분석 뒤', '급상승 영상 + 내 시리즈 묶�
 rec('롤모델 영상 묶음', '분석 뒤', "롤모델이 잘된 영상은 '시리즈 미정'이 아니라 '롤모델 채널' 묶음", groups.includes('롤모델 채널') && !(await p.$$eval('#fmts .fmt', e => e.filter(x => x.querySelector('h2').textContent === '시리즈 미정' && /큰롤모델/.test(x.textContent)).length)), groups.join(', '));
 rec('찾는 기준 표시', '화면 위', "'평소의 3배' 통일 기준이 보인다", /3배/.test(await txt('#refCrit')), await txt('#refCrit'));
 rec('편 수', '화면 위', '전체 편 수가 카드 수와 같다', parseInt(await txt('#refN')) === await p.locator('.card').count(), await txt('#refN'));
-for (const t of await p.$$eval('#ftabs .pill', e => e.map(x => x.textContent))) {
+for (const t of await p.$$eval('#ftabs .pill[data-f]', e => e.map(x => x.textContent))) {
   await p.click(`#ftabs .pill:text-is("${t}")`); await p.waitForTimeout(150);
   const hs = await p.$$eval('#fmts .fmt h2', e => e.map(x => x.textContent));
   rec(`시리즈 탭 '${t}'`, '누른다', t === '전체' ? '모든 묶음이 보인다' : '그 묶음만 보인다', await p.getAttribute(`#ftabs .pill:text-is("${t}")`, 'aria-pressed') === 'true' && (t === '전체' ? hs.length >= 2 : hs.length === 1 && hs[0] === t), hs.join(','));
@@ -225,8 +226,8 @@ await run(); await waitFor(async () => await screen() === 's-refs', 60000);
 rec('0편 시리즈 안내', "기간 '최근 1주'로 찾아 0편", "'기간 늘려 다시 찾기'와 '예시 영상 고치기' 버튼", !!(await p.$('[data-widen]')) && !!(await p.$('[data-goedit]')), await txt('#fmts .warn'));
 await shot('refs_empty_series');
 await p.click('[data-goedit]');
-rec('예시 영상 고치기', '누른다', '입력 화면의 3단계(내 시리즈)로 간다', await screen() === 's-setup' && await curStep() === '3');
-await p.click('.nav[data-nav="refs"]'); await p.waitForTimeout(600);
+rec('참고 영상 더 넣기', '누른다', '그 자리에서 시리즈 창이 열리고 참고 영상 칸이 보인다', await vis('#serBox') && (await p.locator('#sbEx input').count()) >= 1, await p.locator('#sbEx input').count());
+await p.click('#sbNo'); await p.waitForTimeout(300);
 await p.click('[data-widen]');
 const widened = await waitFor(async () => await screen() === 's-refs' && (await p.locator('.card').count()) >= 2 && !(await p.$('[data-widen]')), 60000);
 const st2 = await api('get_state');
