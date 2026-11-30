@@ -53,18 +53,38 @@ def parse_dshow(text: str) -> str | None:
 
 
 class Dictation:
-    """녹음 시작 → 멈춤 → 받아쓰기(뒤에서). status()로 상태를 본다."""
+    """녹음 시작 → 멈춤 → 받아쓰기(뒤에서). status()로 상태와 소리 크기(파동)를 본다.
+
+    화면이 바뀌어도 녹음은 콘봇이 붙잡고 있으므로, 화면은 다시 그릴 때 status()로 지금 상태를 이어받는다
+    (실사용 점검: 녹음 중에 '다시 찾기'로 화면이 바뀐 뒤 돌아오면 버튼이 꼬여 '이미 녹음 중'이 뜨던 문제)."""
 
     def __init__(self, ffmpeg: str):
         self.ff = ffmpeg
         self.proc: subprocess.Popen | None = None
         self.wav: Path | None = None
         self.t0 = 0.0
-        self.state = {"step": "idle", "text": "", "error": None, "sec": 0}
+        self.levels: list[float] = []
+        self.state = {"step": "idle", "text": "", "error": None, "sec": 0, "owner": ""}
 
-    def start(self) -> dict:
-        if self.proc and self.proc.poll() is None:
-            return {"ok": False, "error": "이미 녹음 중이에요."}
+    def _read_levels(self, p: subprocess.Popen) -> None:
+        """ffmpeg가 1/20초마다 내보내는 소리 크기(RMS dB)를 0~1로 바꿔 모은다."""
+        try:
+            for raw in iter(p.stdout.readline, b""):
+                line = raw.decode("utf-8", "replace")
+                if "RMS_level=" in line:
+                    try:
+                        db = float(line.rsplit("=", 1)[1])
+                    except ValueError:
+                        db = -90.0
+                    self.levels.append(max(0.0, min(1.0, (db + 60) / 45)))
+                    if len(self.levels) > 400:
+                        del self.levels[:200]
+        except Exception:  # noqa: BLE001
+            pass
+
+    def start(self, owner: str = "") -> dict:
+        if self.proc and self.proc.poll() is None:  # 이미 녹음 중이면 그 녹음을 이어서 보여 준다
+            return {"ok": True, "already": True, "owner": self.state.get("owner", ""), "sec": round(time.time() - self.t0, 1)}
         if self.state["step"] == "writing":
             return {"ok": False, "error": "받아쓰는 중이에요. 잠깐만 기다려 주세요."}
         self.wav = Path(tempfile.gettempdir()) / f"cornbot_dictate_{int(time.time())}.wav"
@@ -75,11 +95,17 @@ class Dictation:
         if inputs[0][-1] == ":default":  # 옛 ffmpeg는 'default'를 모를 수 있어 첫 번째 마이크로 한 번 더
             inputs.append(inputs[0][:-1] + [":0"])
         err = ""
-        for inp in inputs:
+        self.levels = []
+        meter = ["-af", "asetnsamples=n=800:p=0,astats=metadata=1:reset=1,"
+                        "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-:direct=1"]
+        tries = [(inp, af) for inp in inputs for af in (meter, [])]  # 파동 필터를 모르는 ffmpeg면 파동 없이라도 녹음
+        for inp, af in tries:
+            if af == [] and err and not any(k in err for k in ("ametadata", "astats", "direct", "Option", "filter", "Filter")):
+                continue  # 마이크 문제면 파동을 빼도 소용없으니 다음 마이크로
             try:
-                args = [self.ff, "-hide_banner", "-loglevel", "error", "-y", *inp,
-                        "-t", str(MAX_SEC), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(self.wav)]
-                self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                args = [self.ff, "-hide_banner", "-loglevel", "error", "-y", *inp, "-t", str(MAX_SEC), *af,
+                        "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(self.wav)]
+                self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except Exception as e:  # noqa: BLE001
                 return {"ok": False, "error": f"녹음을 시작하지 못했어요. ({str(e)[:80]})"}
@@ -89,16 +115,20 @@ class Dictation:
             err = (self.proc.stderr.read() or b"").decode("utf-8", "replace") if self.proc.stderr else ""
             self.proc = None
         if not self.proc:  # 바로 끝났으면 마이크 권한·장치 문제
-            return {"ok": False, "error": friendly(err)}
+            mics = list_mics(self.ff)
+            msg = friendly(err)
+            if mics is not None:
+                msg += (" (이 컴퓨터에서 찾은 마이크: " + ", ".join(mics[:3]) + ")") if mics else " (이 컴퓨터에서 찾은 마이크가 없어요. 맥 미니처럼 마이크가 없는 컴퓨터는 이어폰 마이크나 USB 마이크를 연결해 주세요)"
+            return {"ok": False, "error": msg, "detail": err.strip()[-300:]}
+        threading.Thread(target=self._read_levels, args=(self.proc,), daemon=True).start()
         self.t0 = time.time()
-        self.state = {"step": "recording", "text": "", "error": None, "sec": 0}
-        return {"ok": True}
+        self.state = {"step": "recording", "text": "", "error": None, "sec": 0, "owner": owner}
+        return {"ok": True, "owner": owner}
 
-    def stop(self, transcribe) -> dict:
-        """녹음을 멈추고 뒤에서 받아쓴다. transcribe(wav) → 글."""
+    def _halt(self) -> None:
         p = self.proc
         if not p:
-            return {"ok": False, "error": "녹음 중이 아니에요."}
+            return
         try:
             if p.poll() is None:
                 p.stdin.write(b"q")  # ffmpeg를 깔끔하게 멈춰야 wav 머리가 제대로 써진다
@@ -107,8 +137,26 @@ class Dictation:
         except Exception:  # noqa: BLE001
             p.kill()
         self.proc = None
+
+    def cancel(self) -> dict:
+        """녹음을 버린다(받아쓰지 않음)."""
+        self._halt()
+        try:
+            if self.wav:
+                self.wav.unlink()
+        except Exception:  # noqa: BLE001
+            pass
+        self.state = {"step": "idle", "text": "", "error": None, "sec": 0, "owner": ""}
+        return {"ok": True}
+
+    def stop(self, transcribe) -> dict:
+        """녹음을 멈추고 뒤에서 받아쓴다. transcribe(wav) → 글."""
+        if not self.proc:
+            return {"ok": False, "error": "녹음 중이 아니에요."}
+        self._halt()
         sec = round(time.time() - self.t0, 1)
-        self.state = {"step": "writing", "text": "", "error": None, "sec": sec}
+        owner = self.state.get("owner", "")
+        self.state = {"step": "writing", "text": "", "error": None, "sec": sec, "owner": owner}
         wav = self.wav
 
         def work():
@@ -133,9 +181,40 @@ class Dictation:
         st = dict(self.state)
         if st["step"] == "recording":
             st["sec"] = round(time.time() - self.t0, 1)
+            st["levels"] = [round(x, 2) for x in self.levels[-48:]]
             if self.proc and self.proc.poll() is not None:  # 5분이 지나 스스로 멈춤
                 st["limit"] = True
         return st
+
+    def take(self) -> dict:
+        """받아쓴 글을 화면이 가져간다(한 번만). 가져가면 처음 상태로."""
+        st = dict(self.state)
+        if st["step"] == "done":
+            self.state = {"step": "idle", "text": "", "error": None, "sec": 0, "owner": ""}
+        return st
+
+
+def list_mics(ff: str) -> list[str] | None:
+    """소리 입력 장치 이름들(못 알아내면 None)."""
+    try:
+        if sys.platform == "darwin":
+            r = subprocess.run([ff, "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+            out, audio = [], False
+            for line in r.stderr.splitlines():
+                if "audio devices" in line:
+                    audio = True
+                    continue
+                m = re.search(r"\]\s*\[(\d+)\]\s*(.+)$", line)
+                if audio and m:
+                    out.append(m.group(2).strip())
+            return out
+        if sys.platform.startswith("win"):
+            m = windows_mic(ff)
+            return [m] if m else []
+    except Exception:  # noqa: BLE001
+        return None
+    return None
 
 
 def friendly(err: str) -> str:
@@ -145,7 +224,7 @@ def friendly(err: str) -> str:
                 "윈도우: 설정 → 개인 정보 → 마이크에서 앱 사용을 켜 주세요.")
     if "no such" in e or "could not find" in e or "error opening input" in e or "i/o error" in e:
         return "마이크를 찾지 못했어요. 마이크(이어폰 마이크도 돼요)가 연결돼 있는지 확인해 주세요."
-    return "녹음을 시작하지 못했어요." + (f" ({err.strip()[:120]})" if err.strip() else "")
+    return "녹음을 시작하지 못했어요." + (f" ({err.strip()[-160:]})" if err.strip() else "")
 
 
 def text_of(wav: Path, model_size: str = "small") -> str:
