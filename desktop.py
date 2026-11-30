@@ -156,9 +156,9 @@ class Api:
             self._dictation = D.Dictation(V.ffmpeg())
         return self._dictation
 
-    def dictate_start(self) -> dict:
+    def dictate_start(self, owner: str = "") -> dict:
         try:
-            return self._dict().start()
+            return self._dict().start(str(owner or ""))
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)[:200]}
 
@@ -168,6 +168,18 @@ class Api:
             return self._dict().stop(D.text_of)
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)[:200]}
+
+    def dictate_cancel(self) -> dict:
+        try:
+            return self._dict().cancel()
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:200]}
+
+    def dictate_take(self) -> dict:
+        try:
+            return self._dict().take()
+        except Exception as e:  # noqa: BLE001
+            return {"step": "done", "text": "", "error": str(e)[:200]}
 
     def dictate_status(self) -> dict:
         try:
