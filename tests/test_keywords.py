@@ -39,3 +39,9 @@ def test_expanded_channel_topic_filter():
     assert not K.on_topic("AfD co-leader Alice Weidel on Ukraine, migration", W)
     assert not K.on_topic("Ex-Navy SEAL who killed Osama bin Laden", W)
     assert not K.on_topic("I said it again", K.topic_words(["AI"]))  # 'ai'는 낱말 단위로만
+
+
+def test_broad_word_alone_is_not_topic():
+    W = K.topic_words(["future of work", "Nobel Economist"])
+    assert not K.on_topic("AfD co-leader Alice Weidel on Ukraine, migration and Germany's future", W)
+    assert K.on_topic("The future of work is here", W)
