@@ -467,8 +467,10 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
             cc = crit_of.get(fmt, c)  # 그 시리즈의 찾기 방식 (시리즈가 없으면 유잡스 기본)
             if h["age"] > cc["days"] or h["views"] < cc["min_views"] or h["ratio"] < cc["ratio"]:
                 continue
-            if cid in auto_ser and h["id"] not in found_vids and not KW.on_topic(h["title"] + " " + h.get("orig_title", ""), topic_of.get(fmt, set())):
-                continue  # 검색으로 넓힌 채널은 그 시리즈 주제 말이 제목에 있는 영상만(뉴스·인터뷰 채널의 다른 주제 영상이 섞이지 않게 — 실사용 점검)
+            if fmt in topic_of and (cid in auto_ser or source == "키워드 검색") and \
+                    not KW.on_topic(h["title"] + " " + h.get("orig_title", ""), topic_of[fmt]):
+                continue  # 검색으로 찾거나 넓힌 채널의 영상은 그 시리즈 주제 말이 제목에 있을 때만(유튜브 검색이 'future of work'에
+                #           "Germany's future" 정치 인터뷰를 섞어 주는 경우가 있었음 — 실사용 점검). 회원이 넣은 참고 영상 채널은 그대로.
             if source == "키워드 검색" and not topic_ok.get(cid) and h["id"] not in found_by_format:
                 continue  # 롤모델과 주제가 다른 채널(키워드 하나만 걸린 채널)의 영상은 레퍼런스로 쓰지 않는다
             if source == "키워드 검색" and h["id"] not in found_vids:
@@ -508,7 +510,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         f_ = r.get("format")
         if f_ in crit_of and prev_days.get(f_) and crit_of[f_]["days"] < prev_days[f_] and (r.get("age") or 0) > crit_of[f_]["days"]:
             continue  # 회원이 기간을 줄였으면 새 기간 밖 영상은 다시 넣지 않는다
-        if r.get("channel_id") in auto_ser and r.get("source") == "시리즈 채널" and \
+        if (r.get("channel_id") in auto_ser or r.get("source") == "키워드 검색") and f_ in topic_of and \
                 not KW.on_topic(str(r.get("title", "")) + " " + str(r.get("orig_title", "")), topic_of.get(f_, set())):
             continue  # 지난번에 넓힌 채널에서 들어온 주제 밖 영상은 다시 넣지 않는다
         r = dict(r, seen_before=True)
