@@ -213,12 +213,29 @@ def _same_channel(a: str, b: str) -> bool:
     return bool(a and b) and norm(a) == norm(b)
 
 
-def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], None] = lambda k: None) -> dict:
+def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], None] = lambda k: None,
+            only: str | None = None) -> dict:
+    """only=시리즈 이름이면 '이 시리즈 더 찾기': 그 시리즈만 더 깊게(검색어 20개·검색마다 40편·두 가지 정렬) 찾고,
+    다른 시리즈 영상은 지난 결과 그대로 둔다."""
     if not access.check_saved(s):
         raise PermissionError("회원 확인이 안 됐어요. 콘봇 창에서 학원월드에서 받은 회원 코드를 넣어 주세요.")
     today = _today()
     from . import series as SR
     ser = SR.load(s)  # 회원 시리즈 (예전 '포맷'은 이름만 있는 시리즈로)
+    if only and not any(x["name"] == only for x in ser):
+        raise ValueError(f"'{only}' 시리즈를 찾지 못했어요.")
+    try:
+        prev_all = json.loads((HOME / "last_result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        prev_all = {}
+    prev_ser = {x.get("name"): x for x in prev_all.get("series") or [] if isinstance(x, dict)}
+    work = [x for x in ser if not only or x["name"] == only]  # 이번에 찾을 시리즈
+    for x in ser:
+        if x not in work:  # 더 찾지 않는 시리즈는 지난 결과의 검색어·예시 제목을 그대로 보여 준다
+            for k in ("search_terms", "example_titles", "channels"):
+                if prev_ser.get(x["name"], {}).get(k):
+                    x[k] = prev_ser[x["name"]][k]
+            x.setdefault("example_titles", [])
     mds = SR.modes(HOME)  # 유잡스 기준(배수·조회수)은 대표 시트에서 (업데이트 없이 바뀜)
     b = SR.base_from(mds)
     # 시리즈가 정해지지 않은 영상: 같은 유잡스 기준, 최근 1달 (회원이 바꿀 수 없음)
@@ -285,6 +302,11 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     # 시리즈 예시 영상(소재로 쓰고 싶은 원본): 그 채널은 소재 채널로, 원래 제목은 검색어로
     example_ids: set[str] = set()
     for x in ser:
+        for url in x.get("examples") or []:
+            m = re.search(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})", url)
+            if m:
+                example_ids.add(m.group(1))
+    for x in work:
         x["channels"] = list(x["channels"])
         x["example_titles"] = []
         for url in x.get("examples") or []:
@@ -318,15 +340,17 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     has_material = any(x.get("examples") or x.get("keywords") or x.get("channels") for x in ser)
     added = {unicodedata.normalize("NFC", str(k)).strip() for k in s.get("kw_added", [])}
     search_kws = [k for k in kws if k in added] if has_material else kws
+    if only:
+        search_kws = []  # 시리즈 하나만 더 찾을 땐 롤모델·회원 키워드 검색은 건너뛴다
     search_mode = "series" if has_material else "role"
     if has_material:
         log("시리즈 소재(예시 영상·소재 채널·검색어)로 찾아요. 롤모델 키워드는 시리즈 소재가 없을 때만 써요.")
     search_terms = [(q(k), k, None, 30, "KR", "relevance", None) for k in search_kws]
-    for x in ser:  # 시리즈 이름·검색어·예시 제목으로도 찾고, 찾은 영상은 그 시리즈로 묶는다
+    for x in work:  # 시리즈 이름·검색어·예시 제목으로도 찾고, 찾은 영상은 그 시리즈로 묶는다
         d = crit_of[x["name"]]["days"]
         # 시리즈 이름은 예시 영상·검색어가 없을 때만 검색어로 쓴다(이름은 '해외 사례 소개'처럼 검색에 약한 말이 많음)
         from . import keywords as KW
-        x["search_terms"] = KW.series_terms(x.pop("_ex_meta", []), x["keywords"], x.get("source") or "")
+        x["search_terms"] = KW.series_terms(x.pop("_ex_meta", []), x["keywords"], x.get("source") or "", limit=20 if only else KW.MAX_TERMS)
         if not x["search_terms"]:
             x["search_terms"] = [{"term": x["name"], "from": "시리즈 이름"}]
         log(f"시리즈 '{x['name']}' 검색어 {len(x['search_terms'])}개: " + ", ".join(f"{t['term']}({t['from']})" for t in x["search_terms"]))
@@ -335,14 +359,14 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         overseas = any(t and not _hangul(t) for t in x["example_titles"])
         for i, t in enumerate(x["search_terms"]):
             t["region"] = "KR" if _hangul(t["term"]) or not overseas else "US"
-            for sort in (("relevance", "views") if i < 6 else ("relevance",)):
+            for sort in (("relevance", "views") if (i < 6 or only) else ("relevance",)):
                 search_terms.append((t["term"][:90], x["name"], x["name"], d, t["region"], sort, t))
     series_found: list[str] = []  # 시리즈 검색에서 나온 채널 (주제가 롤모델과 달라도 그 영상은 본다)
     ser_hits: dict[tuple[str, str], set] = {}  # (시리즈, 채널) → 걸린 검색어들
     for term, label, fmt, days, region, sort, tref in search_terms:
         log(f"검색 중: {term} ({'해외·영어' if region == 'US' else '한국'}{' · 조회수 순' if sort == 'views' else ''})")
         try:
-            res = collect.search(term, 20, days=max(days, 7), region=region, sort=sort)
+            res = collect.search(term, 40 if only else 20, days=max(days, 7), region=region, sort=sort)
         except Exception as e:
             log(f"  검색 실패 ({str(e)[:60]})")
             continue
@@ -365,6 +389,8 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     series_ch: dict[str, str] = {}
     for x in ser:
         for url in x["channels"]:
+            if x not in work:
+                continue  # 더 찾지 않는 시리즈 채널은 읽지 않는다(그 영상은 지난 결과에서 그대로)
             log(f"시리즈 '{x['name']}' 채널 읽는 중: {url}")
             try:
                 ch, vids = collect.channel_videos(url, 60)
@@ -389,12 +415,12 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     removed_subs = set(s.get("subs_removed", []))
     step("bench")
     bench = []
-    check_ids = [cid for cid, _ in found_count.most_common(25)]
+    check_ids = [cid for cid, _ in found_count.most_common(25)] if not only else []
     why: Counter = Counter()
     topic_ok: dict[str, bool] = {}
     check_ids += [cid for cid in series_found[:12] if cid not in check_ids]
     check_ids += [cid for cid in series_ch if cid not in check_ids and cid not in channel_vids]  # 검색어 2개 이상에 걸린 시리즈 채널
-    check_ids += [cid for cid in subs if cid not in check_ids]
+    check_ids += [cid for cid in subs if cid not in check_ids] if not only else []
     for cid in check_ids:
         try:
             ch, vids = collect.channel_videos(f"https://www.youtube.com/channel/{cid}", 40)
@@ -451,7 +477,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     refs, seen = [], set()
     words_of = {x["name"]: " ".join([x["name"]] + x["keywords"]) for x in ser}
     from . import keywords as KW
-    topic_of = {x["name"]: KW.topic_words([t["term"] for t in x.get("search_terms") or []] + x["example_titles"] + [x.get("source") or ""]) for x in ser}
+    topic_of = {x["name"]: KW.topic_words([t["term"] for t in x.get("search_terms") or []] + (x.get("example_titles") or []) + [x.get("source") or ""]) for x in ser}
     for cid, (ch, vids) in channel_vids.items():
         source = ("롤모델" if cid in role_ids else "시리즈 채널" if cid in series_ch else
                   "구독 리스트" if cid in subs else "키워드 검색")
@@ -494,10 +520,6 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     # 다시 찾아도 지난번에 찾은 영상은 그대로 둔다(회원이 ✕로 지운 것만 빠짐). 이번에 다시 걸린 영상은 새 숫자로.
     hidden = set(s.get("refs_hidden") or [])
     refs = [r for r in refs if r["id"] not in hidden]
-    try:
-        prev_all = json.loads((HOME / "last_result.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        prev_all = {}
     prev = prev_all.get("refs") or []
     prev_days = {x.get("name"): x.get("days") for x in prev_all.get("series") or [] if isinstance(x, dict)}
     have = {r["id"] for r in refs}
@@ -513,10 +535,20 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         if (r.get("channel_id") in auto_ser or r.get("source") == "키워드 검색") and f_ in topic_of and \
                 not KW.on_topic(str(r.get("title", "")) + " " + str(r.get("orig_title", "")), topic_of.get(f_, set())):
             continue  # 지난번에 넓힌 채널에서 들어온 주제 밖 영상은 다시 넣지 않는다
-        r = dict(r, seen_before=True)
+        r = dict(r) if (only and r.get("format") != only) else dict(r, seen_before=True)  # 더 찾지 않은 시리즈는 그대로
         refs.append(r)
         have.add(r["id"])
 
+    if not only:
+        for r in refs:
+            r.pop("new", None)
+    if only:  # 이번에 새로 찾은 영상 표시('이 시리즈 더 찾기')
+        prev_ids = {r.get("id") for r in prev if isinstance(r, dict)}
+        for r in refs:
+            r.pop("new", None)
+            if r.get("format") == only and r["id"] not in prev_ids:
+                r["new"] = True
+        log(f"'{only}' 시리즈에서 새 영상 {sum(1 for r in refs if r.get('new'))}편을 더 찾았어요.")
     out_dir = HOME / today.isoformat()
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "refs.json").write_text(json.dumps(refs, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -77,8 +77,8 @@ TOOLS = [
      "inputSchema": _o({"refresh": {"type": "boolean", "description": "지난 점검을 무시하고 새로 점검"}})},
     {"name": "save_future_me", "description": "롤모델 하나를 기준으로 그린 '나의 미래 채널'을 콘봇 '롤모델 점검' 화면에 저장한다(같은 롤모델이면 바꿔 끼움). 형식은 check_role_models의 how_to_use를 따른다.",
      "inputSchema": _o({"report": {"type": "object", "description": "role(기준 롤모델 이름), earn{headline[{label,value,source}], streams[{name,how,amount,amount_note,weight}], takeaway, sources[{title,url}]}, my_steps[{title,when,condition,income,first}], future{title,day_title,basis,grow[{label,now,then}], week{hours,parts[{label,hours}],note}, day[{time,tag:job|channel|money|rest,text,why}]}, hard_times[{when,event,evidence,do,why_happy,ask}], fit[{q,read,try}], me_channel{...}, target, problems[], value[], money[], day[], calling, roadmap[], questions[], basis"}}, ["report"])},
-    {"name": "start_analysis", "description": "내 시리즈(예시 영상·소재 채널·검색어) 기준으로 최근 평소보다 터진 영상(레퍼런스)과 소재 채널을 새로 찾기 시작한다. 시리즈 소재가 없으면 롤모델 제목 키워드로 찾는다. 몇 분 걸린다.",
-     "inputSchema": _o({})},
+    {"name": "start_analysis", "description": "내 시리즈(예시 영상·소재 채널·검색어) 기준으로 최근 평소보다 터진 영상(레퍼런스)과 소재 채널을 새로 찾기 시작한다. 시리즈 소재가 없으면 롤모델 제목 키워드로 찾는다. 몇 분 걸린다. series(시리즈 이름)를 주면 '이 시리즈 더 찾기': 그 시리즈만 검색어를 늘려 더 깊게 찾고 다른 시리즈는 그대로 둔다(회원이 '○○ 시리즈 영상 더 찾아 줘'라고 할 때).",
+     "inputSchema": _o({"series": S})},
     {"name": "analysis_status", "description": "start_analysis 진행 상황. 끝나면 레퍼런스 개수를 알려 준다.", "inputSchema": _o({})},
     {"name": "list_references", "description": "마지막 분석의 레퍼런스 영상 목록(R1, R2…). 평소 대비 배수가 높은 순.",
      "inputSchema": _o({"format": {"type": "string", "description": "시리즈 이름으로 거르기(선택)"}, "limit": {"type": "integer"}})},
@@ -498,7 +498,7 @@ class Server:
             from . import engine as E
             from . import run as R
             try:
-                res = E.analyze(s, log=self.job["log"].append)
+                res = E.analyze(s, log=self.job["log"].append, only=str(a.get("series") or "").strip() or None)
                 st = R.load_settings()
                 st["subs"] = res["subs"]
                 R.save_settings(st)
