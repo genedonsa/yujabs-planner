@@ -30,3 +30,12 @@ def test_series_sentence_reads_naturally():
 
 def test_brand_tags_dropped():
     assert K.good_tags(["silicon valley girl podcast", "future of work"], "Silicon Valley Girl") == ["future of work"]
+
+
+def test_expanded_channel_topic_filter():
+    W = K.topic_words(["Nobel Economist", "future of work", "Where He Sees the Real Money in AI", "harvard business school"])
+    assert K.on_topic("Kai-Fu Lee on the US-China AI Race", W)
+    assert K.on_topic("Nobel economist on AI's threat to the middle class", W)
+    assert not K.on_topic("AfD co-leader Alice Weidel on Ukraine, migration", W)
+    assert not K.on_topic("Ex-Navy SEAL who killed Osama bin Laden", W)
+    assert not K.on_topic("I said it again", K.topic_words(["AI"]))  # 'ai'는 낱말 단위로만
