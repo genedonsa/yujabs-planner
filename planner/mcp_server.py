@@ -58,8 +58,10 @@ TOOLS = [
                         "hours": {"type": "string", "description": "일주일에 유튜브에 쓸 수 있는 시간 (예: 주 10시간)"}})},
     {"name": "list_series", "description": "회원의 시리즈(이름·한 줄 설명·영상 기간·예시 영상·소재 채널·검색어)와 고를 수 있는 기간, 모든 시리즈에 같은 유잡스 찾는 기준.",
      "inputSchema": _o({})},
-    {"name": "edit_series", "description": "시리즈 하나만 더하기·고치기·지우기(회원이 '시리즈 추가해 줘', '이 시리즈에 이 영상도 참고해 줘', '시리즈 이름 바꿔 줘', '시리즈 지워 줘'라고 할 때). action 'add'|'update'|'delete'. add·update는 series {name, desc, days(7|30|90), examples:[유튜브 영상 주소 1~10], keywords:[]}, update·delete는 name(지금 이름). update로 이름을 바꾸면 지난 분석에서 찾은 영상도 새 이름으로 옮겨요. 지우면 그 시리즈로 찾은 영상도 목록에서 빠지고 기획안은 남아요. 지우기 전에 회원에게 한 번 확인하세요. 더하거나 참고 영상을 바꿨으면 start_analysis로 다시 찾아야 새 레퍼런스가 나와요.",
+    {"name": "edit_series", "description": "시리즈 하나만 더하기·고치기·지우기(회원이 '시리즈 추가해 줘', '이 시리즈에 이 영상도 참고해 줘', '시리즈 이름 바꿔 줘', '시리즈 지워 줘'라고 할 때). action 'add'|'update'|'delete'. add·update는 series {name, who(누가 보나요 — 예: 회사 다니며 부업을 고민하는 30~40대), source(어떤 원본 영상을 가져오나요 — 예: 해외 AI 석학·창업자 인터뷰), action(보고 나서 시청자가 바로 해 볼 행동 하나, '~하기'로 — 예: 이번 주에 AI 부업 하나 시험해 보기), days(7|30|90), examples:[유튜브 영상 주소 1~10, 3개 이상 권장], keywords:[]}. 새 시리즈는 who·source·action을 회원에게 물어서 채워요(한 줄 설명은 콘봇이 이 셋으로 만들어요). update는 바꿀 칸만 보내도 돼요, update·delete는 name(지금 이름). update로 이름을 바꾸면 지난 분석에서 찾은 영상도 새 이름으로 옮겨요. 지우면 그 시리즈로 찾은 영상도 목록에서 빠지고 기획안은 남아요. 지우기 전에 회원에게 한 번 확인하세요. 더하거나 참고 영상을 바꿨으면 start_analysis로 다시 찾아야 새 레퍼런스가 나와요.",
      "inputSchema": _o({"action": S, "name": S, "series": {"type": "object"}}, ["action"])},
+    {"name": "series_keywords", "description": "시리즈 검색어 늘리기. 그 시리즈의 예시 영상(썸네일 사진·제목·태그·해시태그·자막에 자주 나온 말)과 콘봇이 자동으로 만든 검색어를 준다. 썸네일 글자와 썸네일 인물(유명한 사람이면 이름), 제목·자막의 핵심 주제를 보고 유튜브에서 비슷한 영상을 찾을 짧은 검색어(2~5단어, 원본 언어와 한국어 섞어) 6~10개를 만들어 edit_series(action 'update', name, series {keywords:[...]})로 저장한다. 자동 검색어와 겹치는 말은 빼고, 너무 넓은 말('AI', 'money')만 단독으로 쓰지 않는다.",
+     "inputSchema": _o({"name": S}, ["name"])},
     {"name": "manage_edit_style", "description": "편집 스타일 이름 바꾸기·지우기. action 'rename'(name→new_name) | 'delete'(name, 회원에게 먼저 확인. 폴더는 휴지통으로 가서 되살릴 수 있어요). 기본 스타일('유잡스 기본'·'깔끔 자막')은 못 바꿔요.",
      "inputSchema": _o({"action": S, "name": S, "new_name": S}, ["action", "name"])},
     {"name": "remove_role_model", "description": "롤모델 하나 빼기(주소·이름·@핸들). 설정, 지난 점검 결과, 그 롤모델로 그린 미래 채널까지 같이 빠져요. 회원에게 먼저 확인하세요.",
@@ -355,13 +357,56 @@ class Server:
                 R.save_settings(s)
                 return {"deleted": a.get("name"), "dropped_refs": r["dropped"], "series": [x["name"] for x in r["series"]]}
             item = _jsonish(a.get("series")) or {}
-            if act == "update" and not item.get("name"):
-                item["name"] = a.get("name")
+            if act == "update":  # 바꾼 칸만 보내도 나머지(예시 영상 등)는 그대로 두기
+                old = next((x for x in SR.load(s) if x["name"] == str(a.get("name") or "")), None)
+                if old:
+                    item = {**old, **{k: v for k, v in item.items() if v not in (None, "")}}
+                    if any(k in (_jsonish(a.get("series")) or {}) for k in ("who", "source", "action")) and "desc" not in (_jsonish(a.get("series")) or {}):
+                        item["desc"] = ""  # 세 칸을 바꿨으면 한 줄 설명을 새로 만든다
+                if not item.get("name"):
+                    item["name"] = a.get("name")
             cur = SR.upsert(s, item, str(a.get("name") or "") if act == "update" else None, HOME)
         except ValueError as e:
             raise Need(str(e))
         R.save_settings(s)
         return {"series": cur, "next": "참고 영상·검색어를 바꿨으면 회원에게 묻고 start_analysis로 다시 찾으세요(몇 분)."}
+
+    def t_series_keywords(self, a):
+        from . import collect, engine as E, keywords as KW, run as R
+        from .engine import HOME
+        name = str(a.get("name") or "").strip()
+        x = next((y for y in SR.load(R.load_settings()) if y["name"] == name), None)
+        if not x:
+            raise Need(f"'{name}' 시리즈를 찾지 못했어요. list_series로 이름을 확인하세요.")
+        if not x["examples"]:
+            raise Need("이 시리즈엔 예시 영상이 없어요. 회원에게 소재로 쓰고 싶은 원본 영상 링크를 받아 edit_series로 먼저 넣으세요.")
+        tmp = HOME / "회원자료" / "검색어"
+        tmp.mkdir(parents=True, exist_ok=True)
+        exs, metas, imgs = [], [], []
+        for url in x["examples"][:5]:
+            try:
+                t = collect.video_transcript(url)
+            except Exception as e:  # noqa: BLE001
+                exs.append({"url": url, "error": E._friendly(e)})
+                continue
+            texts = [r.get("text", "") for r in (t.get("transcript") or [])][:1500]
+            meta = {"title": t.get("title") or "", "tags": t.get("tags") or [], "description": t.get("description") or "", "transcript": texts}
+            metas.append(meta)
+            row = {"url": url, "title": meta["title"], "tags": meta["tags"][:15], "hashtags": KW.hashtags(meta["description"])[:8],
+                   "transcript_topics": KW.transcript_topics(texts, 6), "description_start": meta["description"][:300]}
+            if t.get("id"):
+                try:
+                    imgs.append(str(collect.save_thumbnail(t["id"], tmp / f"{t['id']}.jpg")))
+                    row["thumbnail"] = f"사진 {len(imgs)}번째"
+                except Exception:  # noqa: BLE001
+                    pass
+            exs.append(row)
+        auto = KW.series_terms(metas, [], x.get("source") or "")
+        return {"series": {k: x.get(k) for k in ("name", "desc", "who", "source", "action", "keywords")},
+                "examples": exs, "auto_terms": auto,
+                "next": "썸네일 사진의 글자·인물과 위 정보를 보고 검색어 6~10개를 만들어 edit_series(action 'update', name, series {keywords:[...]})로 저장하세요. "
+                        "회원에게 어떤 검색어를 어디서 뽑았는지(썸네일 글자·인물·제목·자막) 짧게 알려 주고, start_analysis로 다시 찾을지 물어보세요.",
+                "_images": imgs}
 
     def t_manage_edit_style(self, a):
         from . import style as SY

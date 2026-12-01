@@ -116,13 +116,30 @@ def normalize(items, mode_keys=None) -> list[dict]:
         if not name or name in names or name in ("급상승 영상", "롤모델 채널", "시리즈 미정"):
             continue
         names.add(name)
-        out.append({"name": name, "desc": str(it.get("desc") or "").strip()[:200], "days": snap_days(it),
+        who, src, act = (str(it.get(k) or "").strip()[:80] for k in ("who", "source", "action"))
+        desc = str(it.get("desc") or "").strip()[:200] or (sentence(who, src, act) if (src and act) else "")
+        out.append({"name": name, "desc": desc, "who": who, "source": src, "action": act, "days": snap_days(it),
                     "examples": [u for u in _clean_list(it.get("examples"), 10) if re.search(r"youtu\.?be", u)],
                     "channels": _clean_list(it.get("channels"), 8),
-                    "keywords": _clean_list(it.get("keywords"), 8)})
+                    "keywords": _clean_list(it.get("keywords"), 12)})
         if len(out) >= MAX_SERIES:
             break
     return out
+
+
+def _josa(w: str, a: str, b: str) -> str:
+    w = w.strip()
+    c = ord(w[-1]) if w else 0
+    return w + (a if not 0xAC00 <= c <= 0xD7A3 else (b if (c - 0xAC00) % 28 else a))
+
+
+def sentence(who: str, source: str, action: str) -> str:
+    """시리즈 한 줄: '누가 / 어떤 원본 / 보고 나서 할 행동'을 한 문장으로(화면 미리보기와 같은 규칙).
+    예) 회사 다니며 부업을 고민하는 30~40대가 해외 AI 석학 인터뷰를 보고 이번 주에 AI 부업 하나 시험해 보게 돕는 시리즈"""
+    act = action.strip().rstrip(".")
+    act = act[:-1] + "게" if act.endswith("기") else _josa(act, "를", "을") + " 하게"
+    head = _josa(who, "가", "이") + " " if who.strip() else ""
+    return f"{head}{_josa(source, '를', '을')} 보고 {act} 돕는 시리즈"
 
 
 def load(s: dict) -> list[dict]:

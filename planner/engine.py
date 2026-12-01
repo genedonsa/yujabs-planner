@@ -302,6 +302,17 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
                 x["channels"].append(ch_url)
             if info.get("title"):
                 x["example_titles"].append(info["title"])
+            meta = {"title": info.get("title") or "", "tags": info.get("tags") or [], "description": info.get("description") or "",
+                    "channel": info.get("channel") or "", "transcript": []}
+            if len(x.setdefault("_ex_meta", [])) < 4:  # 예시 4편까지는 자막도 읽어 그 영상이 실제로 다루는 주제를 검색어로
+                try:
+                    t = collect.video_transcript(url)
+                    meta["transcript"] = [r.get("text", "") for r in (t.get("transcript") or [])][:1500]
+                    meta["tags"] = meta["tags"] or t.get("tags") or []
+                    meta["description"] = meta["description"] or t.get("description") or ""
+                except Exception:  # noqa: BLE001 — 자막을 못 읽어도 제목·태그로 찾는다
+                    pass
+            x["_ex_meta"].append(meta)
     # 레퍼런스는 시리즈(예시 영상·소재 채널·검색어)로 찾는 게 먼저. 롤모델은 '이 분야로 사업이 되나'를 보는 기준이라,
     # 롤모델 제목에서 뽑은 키워드 검색은 소재가 정해진 시리즈가 하나도 없을 때만 쓴다(회원이 직접 넣은 키워드는 늘 씀).
     has_material = any(x.get("examples") or x.get("keywords") or x.get("channels") for x in ser)
@@ -314,8 +325,12 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     for x in ser:  # 시리즈 이름·검색어·예시 제목으로도 찾고, 찾은 영상은 그 시리즈로 묶는다
         d = crit_of[x["name"]]["days"]
         # 시리즈 이름은 예시 영상·검색어가 없을 때만 검색어로 쓴다(이름은 '해외 사례 소개'처럼 검색에 약한 말이 많음)
-        names = [] if (x["keywords"] or x["example_titles"]) else [x["name"]]
-        search_terms += [(k[:90], x["name"], x["name"], d) for k in names + x["keywords"] + x["example_titles"]]
+        from . import keywords as KW
+        x["search_terms"] = KW.series_terms(x.pop("_ex_meta", []), x["keywords"], x.get("source") or "")
+        if not x["search_terms"]:
+            x["search_terms"] = [{"term": x["name"], "from": "시리즈 이름"}]
+        log(f"시리즈 '{x['name']}' 검색어 {len(x['search_terms'])}개: " + ", ".join(f"{t['term']}({t['from']})" for t in x["search_terms"]))
+        search_terms += [(t["term"][:90], x["name"], x["name"], d) for t in x["search_terms"]]
     series_found: list[str] = []  # 시리즈 검색에서 나온 채널 (주제가 롤모델과 달라도 그 영상은 본다)
     for term, label, fmt, days in search_terms:
         log(f"검색 중: {term}")

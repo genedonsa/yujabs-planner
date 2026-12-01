@@ -136,7 +136,7 @@ def video_info(url: str, original: bool = False) -> dict:
         return {"id": e.get("id"), "title": e.get("title"), "channel": e.get("channel") or e.get("uploader"),
                 "channel_id": e.get("channel_id"), "views": e.get("view_count"), "duration": e.get("duration"),
                 "upload_date": (_date(e.get("upload_date")) or date.today()).isoformat() if e.get("upload_date") else None,
-                "description": (e.get("description") or "")[:4000]}
+                "description": (e.get("description") or "")[:4000], "tags": (e.get("tags") or [])[:30]}
     except Exception:
         q = urllib.parse.quote(url, safe="")
         with urlopen(f"https://www.youtube.com/oembed?url={q}&format=json", timeout=15) as r:
@@ -372,7 +372,7 @@ def video_transcript(video_url: str) -> dict:
         except Exception as e:  # noqa: BLE001 — 자막이 막혀도 제목·설명란은 쓴다
             tr = _transcript_other_clients(video_url, str(e))[0] if _busy(e) else []
     return {"id": info.get("id"), "title": info.get("title"), "duration": info.get("duration"),
-            "description": info.get("description") or "", "transcript": tr}
+            "description": info.get("description") or "", "tags": (info.get("tags") or [])[:30], "transcript": tr}
 
 
 def save_thumbnail(video_id: str, dest: Path) -> Path:
