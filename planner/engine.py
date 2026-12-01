@@ -714,7 +714,9 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     L += [
           f"## 레퍼런스: {d.get('title')}",
           f"- 링크: https://youtu.be/{d.get('id')}",
-          f"- 채널: {d.get('channel')} · 길이 {ts(d.get('duration') or 0)} · 조회 {d.get('views') or 0:,} · 업로드 {video.get('upload_date') or '(모름)'}",
+          f"- 채널: {d.get('channel')} · 길이 {ts(d.get('duration') or 0)} · 조회 {d.get('views') or 0:,} · 업로드 {video.get('upload_date') or '(모름)'}"
+          + (f" · 오늘 {_today().isoformat()} (올라온 지 {(_today() - date.fromisoformat(video['upload_date'])).days}일 — 이슈형이면 '최초' 효과가 얼마나 남았는지 판단할 것)"
+             if re.match(r"\d{4}-\d{2}-\d{2}$", str(video.get("upload_date") or "")) else f" · 오늘 {_today().isoformat()}"),
           (f"- 채널 평소 대비 {video.get('ratio')}배" + (f" (평소 {video['baseline']:,}회 = 최근 3개월 롱폼 평균)" if video.get("baseline") else ""))
           if video.get("ratio") else "- 채널 평소 대비 배수: (모름)",
           f"- 내 시리즈: {video.get('format') or '(미정)'}" + next(
