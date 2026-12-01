@@ -32,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, zip: CornBot-macOS.zip, tag: mac }
+          - { os: macos-15, zip: CornBot-macOS.zip, tag: mac }
           - { os: macos-15-intel, zip: CornBot-macOS-Intel.zip, tag: mac-intel }
           - { os: windows-latest, zip: CornBot-windows.zip, tag: win }
     runs-on: ${{ matrix.os }}

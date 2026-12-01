@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14            # Apple 칩(M1 이상). macos-latest(15) 대기열이 자주 막혀서 14로(같은 Apple 칩, 더 옛 macOS에서도 실행됨)
+          - os: macos-15            # Apple 칩(M1 이상). macos-latest(=26) 대기열이 자주 막혀서 15로(14는 2026-10 종료)
             label: macOS
           - os: macos-15-intel      # Intel 맥
             label: macOS-Intel
