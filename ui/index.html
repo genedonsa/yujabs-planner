@@ -1244,7 +1244,7 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
     $("mkMat").onclick=async()=>{$("mkMat").disabled=true;$("matMsg").textContent="영상 정보를 가져오는 중…";let r=null;try{r=await api.make_material(v,full());}catch(e){r={ok:false,error:"자료를 만들지 못했어요"};}$("mkMat").disabled=false;
       if(!r.ok){$("matMsg").textContent=r.error;return;}P.folder=r.folder;
       const part=r.partial?` 다만 유튜브가 이번엔 원본 ${r.only_subs?"자막":"자막·댓글"}을 막았어요. 잠시 뒤 다시 누르면 받아질 수 있어요. 지금 붙여 넣어도 기획안은 나와요.`:"";
-      if(r.hearing){const hear=`유튜브가 원본 자막을 막아서 콘봇이 원본 소리를 직접 받아쓰고 있어요(2~5분). 다 되면 여기에 알려 드릴게요. 그때 '자료 복사'를 한 번 더 누르면 원본 대사까지 들어가요.`;
+      if(r.hearing){const hear=`유튜브가 원본 자막을 막아서 콘봇이 원본 소리를 직접 받아쓰고 있어요(영상 길이에 따라 2~15분). 다 되면 여기에 알려 드릴게요. 그때 '자료 복사'를 한 번 더 누르면 원본 대사까지 들어가요.`;
         $("matMsg").textContent=(r.copied?`우선 지금 자료를 복사했어요 (${r.chars.toLocaleString()}자). `:"")+hear;if(!r.copied)cpFallback(r.text);
         const t0=Date.now();clearInterval(watchHear.t);watchHear.t=setInterval(async()=>{let h={};try{h=await api.hearing_status(v.id);}catch(e){}
           if(h.done){clearInterval(watchHear.t);const m=$("matMsg");if(m)m.textContent="원본 받아쓰기가 끝났어요. '자료 복사'를 한 번 더 누르면 원본 대사까지 들어가요.";toast("원본 받아쓰기가 끝났어요");}
