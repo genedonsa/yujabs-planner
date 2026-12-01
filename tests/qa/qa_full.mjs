@@ -85,7 +85,7 @@ await p.fill('#models .chrow:nth-child(1) input', 'https://www.youtube.com/@role
 // 시리즈
 await step(3);
 const S1 = '#serList .sercard:nth-child(1)';
-await p.fill(`${S1} [data-k=name]`, '해외 사례'); await p.fill(`${S1} [data-k=desc]`, '해외 성공 사례 소개');
+await p.fill(`${S1} [data-k=name]`, '해외 사례'); await p.fill(`${S1} [data-k=source]`, '해외 퇴사 성공 사례'); await p.fill(`${S1} [data-k=action]`, '첫 영상 주제 3개 정하기');
 await p.fill(`${S1} [data-k=ex]`, 'https://naver.com/v'); await p.press(`${S1} [data-k=ex]`, 'Tab'); await p.waitForTimeout(300);
 rec('예시 영상 칸', '유튜브가 아닌 주소', '유튜브 영상 주소를 넣으라는 안내', /유튜브 영상 주소/.test(await txt('#exi-0-0')), await txt('#exi-0-0'));
 await p.fill(`${S1} [data-k=ex] >> nth=0`, 'https://youtu.be/EXAMPLEVID1'); await p.press(`${S1} [data-k=ex] >> nth=0`, 'Tab');
@@ -129,6 +129,8 @@ const st1 = await api('get_state');
 rec('저장 내용', '저장 뒤 앱 설정 확인', '좋아하는 일·잘하는 일·시간·소개·시청자·링크·시리즈 기간이 저장됨',
   st1.settings.likes === '사람들 이야기 듣기' && st1.settings.strengths === '회계 10년' && st1.settings.hours === '주 10시간' && st1.settings.audience === '30~40대 직장인' && st1.settings.links[0] === 'https://class101.net/me' && st1.series[0].days === 30,
   JSON.stringify({ l: st1.settings.likes, d: st1.series[0] && st1.series[0].days }));
+rec('시리즈 세 칸', '누가·어떤 원본·보고 나서 할 행동을 쓰고 저장', '세 칸이 저장되고 한 줄 설명이 자연스러운 문장으로 만들어진다',
+  st1.series[0].source === '해외 퇴사 성공 사례' && st1.series[0].action === '첫 영상 주제 3개 정하기' && /해외 퇴사 성공 사례를 보고 첫 영상 주제 3개 정하게 돕는 시리즈$/.test(st1.series[0].desc || ''), st1.series[0].desc);
 
 // ── 롤모델 점검 ──
 SCR = '롤모델 점검';
