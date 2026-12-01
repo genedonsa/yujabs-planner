@@ -46,9 +46,30 @@ jobs:
       zip: ${{ matrix.zip }}
       tag: ${{ matrix.tag }}
 
+  # 이번 앱의 Apple 칩판을 맥미니가 만들었으면(=GitHub Apple 칩 서버가 막힌 날) 검문도 바로 맥미니로.
+  arm-where:
+    needs: clip
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      mini: ${{ steps.w.outputs.mini }}
+    steps:
+      - id: w
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          M=false
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}/jobs?per_page=50" --jq '[.jobs[] | select((.name|test("build-arm-mini")) and .conclusion=="success")] | length' || echo 0)
+            [ "${n:-0}" -gt 0 ] && M=true
+          fi
+          echo "mini=$M" | tee -a "$GITHUB_OUTPUT"
+
   # Apple 칩도 먼저 GitHub 서버에서.
   edit-arm:
-    needs: clip
+    needs: arm-where
+    if: ${{ needs.arm-where.outputs.mini != 'true' }}
     uses: ./.github/workflows/_edit.yml
     with:
       runner: '"macos-15"'
@@ -70,8 +91,8 @@ jobs:
         with: { name: res-mac, path: x }
 
   edit-arm-mini:
-    needs: [edit-arm, arm-ran]
-    if: ${{ always() && needs.arm-ran.outputs.ran == 'false' }}
+    needs: [arm-where, edit-arm, arm-ran]
+    if: ${{ always() && (needs.arm-where.outputs.mini == 'true' || needs.arm-ran.outputs.ran == 'false') }}
     uses: ./.github/workflows/_edit.yml
     with:
       runner: '["self-hosted","macOS","ARM64"]'
