@@ -230,6 +230,15 @@ html{scroll-behavior:smooth}
 @media (max-width:980px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .card{display:flex;flex-direction:column;gap:6px;min-width:0}
 .tw{position:relative}
+.linkbar{display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.linkbar input{flex:1;min-width:0;border:0;background:transparent;font-size:15px;padding:6px 4px;outline:none}
+.linkbar .ic{font-size:18px;flex:none}
+.clipask{position:fixed;top:68px;left:50%;transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;border-radius:14px;padding:12px 14px 12px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.22);max-width:min(680px,calc(100vw - 32px))}
+.clipask img{width:96px;border-radius:6px;flex:none}.clipask .t{font-size:14px;line-height:1.45}.clipask .t b{display:block;font-size:15px}
+.clipask .btn{flex:none}.clipask .btn:not(.go){color:var(--ink);background:#fff}
+.pstep.locked{opacity:.45;pointer-events:none}
+.watchrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.watched{background:var(--ok);color:#fff;border-color:var(--ok)}
 .composer{position:relative}.composer textarea{padding-bottom:52px;width:100%}
 .micbtn{position:absolute;right:10px;bottom:10px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
 .micbtn:hover{background:var(--soft)}.micbtn:focus-visible,.vbtn:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
@@ -498,6 +507,8 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
 <section id="s-refs" class="screen stack" hidden>
   <div class="lhead"><div><h1>영상 고르기 <em id="refN">0편</em></h1><p class="hint" style="margin-top:6px">따라 만들고 싶은 영상의 <b>이 영상으로 기획하기</b>를 누르세요. <span id="refCrit"></span></p></div>
     <button class="btn sm" id="rerun2">다시 찾기</button></div>
+  <div class="stack" style="gap:6px"><div class="linkbar"><span class="ic" aria-hidden="true">🔗</span><input id="linkIn" placeholder="유튜브에서 직접 찾은 영상의 링크를 붙여 넣으세요 (공유 → 복사, 또는 주소창 주소)" aria-label="유튜브 영상 링크"><button class="btn primary sm" id="linkGo">이 영상으로 기획하기</button></div>
+    <p class="hint" id="linkMsg" style="margin:0 4px">링크를 복사한 채로 콘봇에 돌아오면 '이 영상으로 기획할까요?'라고 먼저 물어봐요.</p></div>
   <div class="filters" id="refFilters"><div class="fgroup" id="ftabs"></div></div>
   <div id="fmts"></div>
 </section>
@@ -636,6 +647,7 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   <div class="row" style="justify-content:flex-end"><button class="btn" id="styClose">닫기</button></div>
 </div></div>
 <div class="toast" id="toast" role="status" hidden></div>
+<div class="clipask" id="clipAsk" role="dialog" aria-label="복사한 영상으로 기획하기" hidden></div>
 
 <script>
 let api=null, state=null, R=null, curF="전체", plans=[], curPlan=null;
@@ -751,7 +763,7 @@ async function boot(){
   navOn(true); await loadWeekly();
   const s0=state.settings||{};
   if(!s0.my_channel&&!(s0.role_models||[]).length){navOn(false);fillSetup();show("setup");return;}
-  renderHome();show("home");
+  renderHome();show("home");setTimeout(clipCheck,600);
 }
 document.addEventListener("input",e=>{if(e.target.closest&&e.target.closest("#s-setup"))$("setupErr").hidden=true;});
 $("code").onkeydown=e=>{if(e.key==="Enter")$("codeBtn").click();};
@@ -1011,7 +1023,23 @@ function emptySer(x){if(!x)return "";const d=x.days||30,next=d<30?30:d<90?90:0,n
   return `<div class="warn stack" style="gap:8px"><span>이번엔 이 시리즈에서 <b>${esc(PER[d]||"")}</b> 안에 ${esc(RULE())}인 영상을 찾지 못했어요.${noEx?" 이 시리즈엔 아직 예시 영상이 없어요. 소재로 쓰고 싶은 원본 영상을 여러 개(최대 10개) 넣으면 훨씬 잘 찾아요.":""}</span>
     <div class="row">${next?`<button class="btn sm primary" data-widen="${esc(x.name)}" data-days="${next}">기간을 '${PER[next]}'로 늘려 다시 찾기</button>`:""}<button class="btn sm" data-goedit="${esc(x.name)}">참고 영상 더 넣기</button></div></div>`;}
 let W={items:[]};
-async function loadWeekly(){try{W=await api.weekly_list()||{items:[]};}catch(e){W={items:[]};}}
+let MYL=[];
+async function loadWeekly(){try{W=await api.weekly_list()||{items:[]};}catch(e){W={items:[]};}try{MYL=await api.link_list()||[];}catch(e){MYL=[];}}
+async function linkPlan(url,btn){const m=$("linkMsg");if(btn)btn.disabled=true;if(m)m.textContent="영상과 그 채널 평소 조회수를 읽는 중… (10~20초)";
+  let r=null;try{r=await api.link_add(url);}catch(e){}if(btn)btn.disabled=false;
+  if(!r||!r.ok){const e=(r&&r.error)||"영상을 읽지 못했어요";if(m)m.textContent=e;else toast(e,6000);return false;}
+  MYL=[r.ref,...MYL.filter(x=>x.id!==r.ref.id)];if(m)m.textContent="'내가 찾은 영상'에도 넣어 뒀어요.";if($("linkIn"))$("linkIn").value="";
+  startPlan(r.ref);return true;}
+$("linkGo").onclick=()=>{const u=$("linkIn").value.trim();if(!u){$("linkMsg").textContent="유튜브 영상 링크를 먼저 붙여 넣어 주세요.";return;}linkPlan(u,$("linkGo"));};
+$("linkIn").onkeydown=e=>{if(e.key==="Enter")$("linkGo").click();};
+/* 복사한 유튜브 링크를 들고 콘봇으로 돌아오면 먼저 묻기 (유튜브 링크일 때만, 같은 영상은 한 번만) */
+const clipSeen=new Set();
+async function clipCheck(){if(!api||!state||!state.code_ok||$("monthBadge").hidden||!$("clipAsk").hidden)return;
+  let r={};try{r=await api.clipboard_link()||{};}catch(e){return;}if(!r.id||clipSeen.has(r.id))return;clipSeen.add(r.id);
+  if(curPlan&&curPlan.video&&curPlan.video.id===r.id&&!$("s-plan").hidden)return;
+  const A=$("clipAsk");A.innerHTML=`<img src="https://i.ytimg.com/vi/${esc(r.id)}/mqdefault.jpg" alt=""><div class="t"><b>방금 복사한 영상으로 기획할까요?</b>평소 대비 몇 배인지 보고, 기획하기로 바로 넘어가요.</div><button class="btn go sm" id="clipYes">기획하기</button><button class="btn sm" id="clipNo">괜찮아요</button>`;A.hidden=false;
+  $("clipNo").onclick=()=>{A.hidden=true;};
+  $("clipYes").onclick=async()=>{const b=$("clipYes");b.disabled=true;b.textContent="읽는 중…";const ok=await linkPlan(r.url,null);A.hidden=true;if(!ok)return;};}
 function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const my=SER.map(x=>x.name);
   $("rerun2").hidden=!R;$("refFilters").hidden=false;
   $("refCrit").textContent=R?`${R.date} 분석 · 찾는 기준: ${RULE()} (유잡스 기준)`:"아직 내 분야 분석 전이에요. 급상승 영상은 모든 회원에게 똑같이 보여요";
@@ -1024,6 +1052,7 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   const nearN=wk.filter(near).length;
   const wkNote2=wkNote+(wk.length&&SER.length?(nearN?` <b>내 분야와 가까운 ${nearN}편</b>을 앞에 두었어요.`:" 이번 주엔 내 분야와 바로 맞는 영상이 적어요. 아래 <b>내 시리즈</b> 영상부터 보셔도 돼요."):"");
   const groups=[{t:"급상승 영상",items:wkSorted,note:wkNote2,weekly:true}];
+  if(MYL.length)groups.push({t:"내가 찾은 영상",items:MYL,note:"유튜브를 보다가 직접 넣은 영상이에요. 평소 대비 배수도 자동으로 찾은 영상과 같은 기준이에요"});
   if(R){groups.push(...SER.map(x=>({t:x.name,ser:x,items:R.refs.filter(r=>r.format===x.name),note:esc([x.desc,perLabel(x.days||30)].filter(Boolean).join(" · "))})));
     const rest=R.refs.filter(r=>!my.includes(r.format)),fromRole=rest.filter(r=>r.source==="롤모델"),other=rest.filter(r=>r.source!=="롤모델");
     if(fromRole.length)groups.push({t:"롤모델 채널",items:fromRole,note:`내가 넣은 롤모델이 최근 평소보다 잘된 영상이에요. 시리즈와 상관없이 참고로 모았어요 (${esc(perLabel(30))})`});
@@ -1035,11 +1064,11 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   document.querySelectorAll("#ftabs .pill[data-f]").forEach(b=>b.onclick=()=>{curF=b.dataset.f;renderRefs();});
   const sa=document.querySelector("#ftabs [data-seradd]");if(sa)sa.onclick=()=>serOpen(null);
   const showG=groups.filter(g=>curF==="전체"||g.t===curF);
-  const card=r=>`<div class="card${r.format==="급상승 영상"?" wcard":""}"><div class="tw"><img class="thumb" src="${esc(r.thumb)}" alt="" loading="lazy">${r.ratio?`<span class="ratio"><small>평소의</small>${r.ratio}배</span>`:""}${r.format!=="급상승 영상"&&r.id?`<button class="rx" data-rhide="${esc(r.id)}" title="이 영상 빼기" aria-label="이 영상 목록에서 빼기">✕</button>`:""}
+  const card=r=>`<div class="card${r.format==="급상승 영상"?" wcard":""}"><div class="tw"><img class="thumb" src="${esc(r.thumb)}" alt="" loading="lazy">${r.ratio?`<span class="ratio"><small>평소의</small>${r.ratio}배</span>`:""}${r.format==="내가 찾은 영상"?`<button class="rx" data-lrm="${esc(r.id)}" title="내가 찾은 영상에서 빼기" aria-label="내가 찾은 영상에서 빼기">✕</button>`:r.format!=="급상승 영상"&&r.id?`<button class="rx" data-rhide="${esc(r.id)}" title="이 영상 빼기" aria-label="이 영상 목록에서 빼기">✕</button>`:""}
 </div>
      ${r._near?'<span class="chip" style="align-self:flex-start;background:var(--yellow-soft)">내 분야와 가까워요</span>':""}${r.seen_before?'<span class="chip" style="align-self:flex-start">지난번에도 나온 영상</span>':""}<div class="ctitle" data-url="${esc(r.url)}" title="유튜브에서 보기">${r.code&&r.format==="급상승 영상"?esc(r.code)+". ":""}${esc(r.title)}</div>
      <div class="cmeta"><span>${esc(r.channel)}</span>${r.views!=null?`<span>조회 ${fmtN(r.views)}</span>`:""}${r.age!=null?`<span>${r.age}일 전</span>`:""}</div>
-     ${r.format==="급상승 영상"?(r.note?`<p class="wnote">${esc(r.note)}</p>`:""):`<div class="why">${esc(r.source)} · 평소 ${fmtN(r.baseline)}회</div>`}
+     ${r.format==="급상승 영상"?(r.note?`<p class="wnote">${esc(r.note)}</p>`:""):`<div class="why">${esc(r.source)}${r.baseline?` · 평소 ${fmtN(r.baseline)}회`:r.format==="내가 찾은 영상"?" · 그 채널 평소 조회수는 못 읽었어요":""}</div>`}
      <div class="cact"><button class="btn sm" data-plan="${esc(r.id)}">이 영상으로 기획하기</button></div></div>`;
   $("fmts").innerHTML=showG.map(g=>`<section class="fmt"><div class="fhead"><div><h2>${esc(g.t)}</h2>${g.note?`<p class="hint">${g.note}</p>`:""}</div><div class="fact">${g.ser?`<button class="lnk" data-seredit="${esc(g.t)}">참고 영상 더 넣기·고치기</button><button class="lnk del" data-serdel="${esc(g.t)}">지우기</button>`:""}<span class="chip">${g.items.length}편</span></div></div>
     ${g.items.length?`<div class="grid">${g.items.map(card).join("")}</div>`:(g.weekly?"":emptySer(g.ser))}</section>`).join("")
@@ -1051,9 +1080,10 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   document.querySelectorAll("[data-findnow]").forEach(b=>b.onclick=runAnalysis);
   document.querySelectorAll("[data-seredit]").forEach(b=>b.onclick=()=>serOpen((state.series||[]).find(x=>x.name===b.dataset.seredit)));
   document.querySelectorAll("[data-serdel]").forEach(b=>b.onclick=()=>serDelete(b.dataset.serdel));
-  const all=[...wk,...(R?R.refs:[])];
+  const all=[...wk,...MYL,...(R?R.refs:[])];
   document.querySelectorAll("[data-plan]").forEach(b=>b.onclick=()=>startPlan(all.find(r=>r.id===b.dataset.plan)));
   document.querySelectorAll(".ctitle[data-url]").forEach(t=>t.onclick=()=>openU(t.dataset.url));
+  document.querySelectorAll("[data-lrm]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const id=b.dataset.lrm;try{await api.link_remove(id);}catch(x){}MYL=MYL.filter(x=>x.id!==id);renderRefs();toast("내가 찾은 영상에서 뺐어요");});
   document.querySelectorAll("[data-rhide]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const id=b.dataset.rhide;const r=await api.ref_hide(id);
     if(!r||!r.ok){toast((r&&r.error)||"빼지 못했어요");return;}if(R&&R.refs)R.refs=R.refs.filter(x=>x.id!==id);renderRefs();toast("뺐어요. 다시 찾아도 나오지 않아요");});}
 
@@ -1107,8 +1137,8 @@ let LINK=null,planPoll=0;
 async function linkInfo(){if(LINK)return LINK;try{LINK=await api.claude_link_status()||{};}catch(e){LINK={};}return LINK;}
 function stopPlanPoll(){clearInterval(planPoll);planPoll=0;planTick=null;}
 let planTick=null;
-window.addEventListener("focus",()=>{if(planTick)planTick();if(fuTick)fuTick();});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(planTick)planTick();if(fuTick)fuTick();}});
+window.addEventListener("focus",()=>{if(planTick)planTick();if(fuTick)fuTick();clipCheck();});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(planTick)planTick();if(fuTick)fuTick();clipCheck();}});
 function watchPlan(P,t0){stopPlanPoll();const start=Date.now();
   planTick=async()=>{if(Date.now()-start>20*60e3){stopPlanPoll();const w=$("askWait");if(w)w.innerHTML='<span>20분이 지나도 기획안이 오지 않았어요. Claude 앱에서 답이 끝났는지 확인하고, 끝났다면 Claude에게 "콘봇에 저장해 줘"라고 말해 주세요.</span>';return;}
     let r=null;try{r=await api.plan_for(P.video.id);}catch(e){}
@@ -1118,7 +1148,7 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
   const head=`<div class="row" style="align-items:start;flex-wrap:nowrap;gap:16px"><img src="${esc(v.thumb)}" alt="" style="width:168px;border-radius:6px;flex:none">
     <div class="stack" style="gap:4px"><b style="font-size:17px;line-height:1.4">${esc(v.title)}</b><span class="hint">${esc(v.channel)} · 조회 ${fmtN(v.views)} · ${v.ratio?`평소의 ${v.ratio}배 · `:""}${esc(v.format||"시리즈 미정")}</span>
     <div class="row"><button class="btn sm" data-u="${esc(v.url)}">유튜브에서 보기</button></div></div></div>`
-    +(v.note?`<details class="note"><summary>학원월드 게시글 분석 보기 <span class="hint">· 기획할 때 Claude에게 함께 전해져요</span></summary><p class="wnote" style="max-height:none;margin-top:8px">${esc(v.note)}</p></details>`:"");
+    +(v.note&&(P.plan||P.watched)?`<details class="note"><summary>학원월드 게시글 분석 보기 <span class="hint">· 기획할 때 Claude에게 함께 전해져요</span></summary><p class="wnote" style="max-height:none;margin-top:8px">${esc(v.note)}</p></details>`:"");
   const kt=(P.plan||"").split("\n").find(l=>/^#\s/.test(l));const krTitle=kt?kt.replace(/^#\s*/,"").trim():"";
   const L=P.thumb_lines||{};
   const vs=`<div class="vs"><div><img src="${esc(v.thumb)}" alt="원본 썸네일"><div class="cap">원본 영상</div><div class="ttl">${esc(v.title)}</div>
@@ -1133,13 +1163,19 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
       if(r&&r.ok){P.our_thumb=r.our_thumb;P.thumb_lines=r.thumb_lines;renderPlan();}else toast((r&&r.error)||"시안을 못 만들었어요");};$("rePlan").onclick=()=>{P.plan="";renderPlan();};}
   else{const waiting=!!planPoll&&P._asked;
     $("planBody").innerHTML=head+`
-    <div class="panel stack"><div class="sthead"><span class="num">1</span><h3>내 이야기 쓰기 <span class="req">꼭 필요해요</span></h3></div>
-      <p class="hint"><b>내 경험이나 생각이 들어가야 시청자가 원본 대신 내 영상을 봐요.</b> 동의하는 점, 반대하는 점, 내가 해 보니 달랐던 점을 편하게 적어 주세요.</p>
-      <div class="composer"><textarea id="story" rows="4" placeholder="예) 나도 처음 6개월은 수익이 0원이었다. 조회수보다 상품을 먼저 만들었어야 했다. (오른쪽 아래 마이크를 누르면 말로 써져요)">${esc(P.story||"")}</textarea>
+    <div class="panel stack"><div class="sthead"><span class="num">1</span><h3>원본을 처음부터 끝까지 보기</h3></div>
+      <p class="hint"><b>요약이나 빨리 감기 말고, 시청자처럼 한 번 쭉 보세요.</b> 보면서 '우리 시청자에게 이건 꼭 말해 주고 싶다', '나는 생각이 다르다' 싶은 장면을 기억해 두면 다음 단계가 쉬워요. 게시글 분석은 다 본 뒤에 열려요.</p>
+      <div class="watchrow"><button class="btn" data-u="${esc(v.url)}">▶ 유튜브에서 보기</button><button class="btn ${P.watched?"watched":""}" id="watchedBtn" aria-pressed="${!!P.watched}">${P.watched?"✓ 끝까지 봤어요":"끝까지 봤어요"}</button></div></div>
+    <div class="panel stack pstep ${P.watched?"":"locked"}"><div class="sthead"><span class="num">2</span><h3>이 영상으로 우리 시청자에게 하고 싶은 말 <span class="req">꼭 필요해요</span></h3></div>
+      <p class="hint">원본이 한 말이 아니라 <b>내가</b> 우리 시청자에게 전하고 싶은 말을 한두 문장으로요. 이 문장이 영상 전체의 결론이 돼요.</p>
+      <textarea id="msg" rows="2" placeholder="예) 회사 다니면서 시작해도 늦지 않다. 대신 첫 6개월은 조회수 말고 순서를 봐야 한다.">${esc(P.msg||"")}</textarea></div>
+    <div class="panel stack pstep ${P.watched?"":"locked"}"><div class="sthead"><span class="num">3</span><h3>그 말에 대한 내 의견·내 사례 <span class="req">꼭 필요해요</span></h3></div>
+      <p class="hint"><b>내 경험이 들어가야 시청자가 원본 대신 내 영상을 봐요.</b> 원본에 동의하는 점, 반대하는 점, 내가 직접 해 보니 달랐던 일을 편하게 적거나 말해 주세요.</p>
+      <div class="composer"><textarea id="story" rows="4" placeholder="예) 나도 처음 6개월은 수익이 0원이었다. 그때 조회수만 보다가 지쳤는데, 상품을 먼저 만들었어야 했다. (오른쪽 아래 마이크를 누르면 말로 써져요)">${esc(P.story||"")}</textarea>
         <button class="micbtn" id="micBtn" title="말로 쓰기" aria-label="말로 쓰기"></button>
         <div class="voice" id="voice" hidden><button class="vbtn" id="vno" title="녹음 지우기" aria-label="녹음 지우기"></button><div class="vbars" id="vbars" aria-hidden="true"></div><span class="vtime" id="vtime" aria-live="off"></span><button class="vbtn ok" id="vok" title="다 말했어요" aria-label="다 말했어요, 글로 옮기기"></button></div></div>
       <div class="row" style="justify-content:space-between;gap:8px"><p class="hint" id="storyN" style="margin:0"></p><span class="hint" id="micMsg" role="status"></span></div></div>
-    <div class="panel stack"><div class="sthead"><span class="num">2</span><h3>Claude에게 기획안 부탁하기</h3></div>
+    <div class="panel stack"><div class="sthead"><span class="num">4</span><h3>Claude에게 기획안 부탁하기</h3></div>
       <div id="askArea" class="stack" style="gap:10px"></div>
       <details class="manual" id="manual"><summary>Claude 앱 연결 없이 직접 하기 (자료 복사 → 붙여 넣기)</summary>
       <ol class="howto" style="margin-top:12px">
@@ -1148,11 +1184,16 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
         <li><div><b>Claude가 쓴 기획안을 복사해서 여기에 붙여 넣기</b><p class="hint">Claude 답 아래 복사 버튼을 누르고 여기에 붙여 넣으세요.</p><textarea id="paste" rows="5" style="margin-top:6px"></textarea><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn go" id="savePlan" disabled>기획안 저장</button></div></div></li>
       </ol></details></div>`;
     micWire();
-    const st=$("story");const okS=()=>{const n=st.value.trim().length;P.story=st.value;$("mkMat").disabled=n<10;const a=$("askC");if(a)a.disabled=n<10;$("storyN").textContent=n<10?`${10-n}자만 더 쓰면 다음 단계로 갈 수 있어요`:`${n}자 · 길게 쓸수록 대본이 풍부해져요`;};
+    const st=$("story"),ms=$("msg");
+    const full=()=>`[이 영상으로 우리 시청자에게 하고 싶은 말]\n${ms.value.trim()}\n\n[그 말에 대한 내 의견·내 사례]\n${st.value.trim()}`;
+    const okS=()=>{const n=st.value.trim().length,m=ms.value.trim().length;P.story=st.value;P.msg=ms.value;const ok=!!P.watched&&m>=5&&n>=10;$("mkMat").disabled=!ok;const a=$("askC");if(a)a.disabled=!ok;
+      $("storyN").textContent=!P.watched?"1번에서 원본을 끝까지 본 뒤 '끝까지 봤어요'를 눌러 주세요":m<5?"2번 '하고 싶은 말'을 먼저 적어 주세요":n<10?`${10-n}자만 더 쓰면 Claude에게 부탁할 수 있어요`:`${n}자 · 내 사례가 구체적일수록 대본이 풍부해져요`;};
+    $("watchedBtn").onclick=()=>{P.watched=!P.watched;renderPlan();if(P.watched)setTimeout(()=>{const m=$("msg");if(m)m.focus();},50);};
+    ms.oninput=okS;
     linkInfo().then(l=>{const A=$("askArea");if(!A)return;
       if(l.linked){A.innerHTML=`<p class="hint">버튼을 누르면 부탁할 말이 복사되고 Claude 앱이 열려요. <b>입력창에 붙여 넣고(⌘V / Ctrl+V) 보내기만 하면</b>, Claude가 다 쓴 기획안이 이 화면에 저절로 나타나요.</p>
         <div class="row"><button class="btn go" id="askC">Claude에게 부탁하기</button></div><div id="askWait">${waiting?'<div class="waiting"><span class="spin"></span><span>Claude 입력창에 붙여 넣고 보냈다면, Claude가 다 쓴 기획안이 여기에 저절로 나타나요. (보통 2~5분)</span></div>':""}</div>`;
-        $("askC").onclick=async()=>{const b=$("askC");b.disabled=true;let r=null;try{r=await api.ask_claude_plan(v,st.value);}catch(e){}b.disabled=false;
+        $("askC").onclick=async()=>{const b=$("askC");b.disabled=true;let r=null;try{r=await api.ask_claude_plan(v,full());}catch(e){}b.disabled=false;
           if(!r||!r.ok){toast("부탁할 말을 만들지 못했어요. 아래 '직접 하기'로 해 주세요");return;}
           if(r.folder)P.folder=r.folder;P._asked=true;const t0=Date.now()/1000-2;
           if(!r.copied)cpFallback(r.text,"자동 복사가 안 됐어요. 아래 글을 복사(⌘C / Ctrl+C)해서 Claude 입력창에 붙여 넣어 주세요.");
@@ -1161,7 +1202,7 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
       }else{A.innerHTML=`<p class="warn">Claude 앱 연결이 아직 안 됐어요. <b>설정 → Claude 앱 연결</b>에서 '연결하기'를 누르면, 버튼 한 번으로 Claude가 기획안을 써서 여기에 넣어 줘요. 지금은 아래 '직접 하기'로 할 수 있어요.</p><div><button class="btn sm" data-nav="settings">연결하러 가기</button></div>`;$("manual").open=true;}
       okS();});
     st.oninput=okS;okS();
-    $("mkMat").onclick=async()=>{$("mkMat").disabled=true;$("matMsg").textContent="영상 정보를 가져오는 중…";let r=null;try{r=await api.make_material(v,st.value);}catch(e){r={ok:false,error:"자료를 만들지 못했어요"};}$("mkMat").disabled=false;
+    $("mkMat").onclick=async()=>{$("mkMat").disabled=true;$("matMsg").textContent="영상 정보를 가져오는 중…";let r=null;try{r=await api.make_material(v,full());}catch(e){r={ok:false,error:"자료를 만들지 못했어요"};}$("mkMat").disabled=false;
       if(!r.ok){$("matMsg").textContent=r.error;return;}P.folder=r.folder;
       const part=r.partial?` 다만 유튜브가 이번엔 원본 ${r.only_subs?"자막":"자막·댓글"}을 막았어요. 잠시 뒤 다시 누르면 받아질 수 있어요. 지금 붙여 넣어도 기획안은 나와요.`:"";
       if(r.hearing){const hear=`유튜브가 원본 자막을 막아서 콘봇이 원본 소리를 직접 받아쓰고 있어요(2~5분). 다 되면 여기에 알려 드릴게요. 그때 '자료 복사'를 한 번 더 누르면 원본 대사까지 들어가요.`;
