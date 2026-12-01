@@ -59,7 +59,7 @@ jobs:
   # 돌았는데 점검에서 떨어진 것(진짜 문제)이면 맥미니로 넘기지 않는다.
   arm-ran:
     needs: edit-arm
-    if: ${{ !cancelled() && (needs.edit-arm.result == 'failure' || needs.edit-arm.result == 'cancelled') }}
+    if: ${{ always() && (needs.edit-arm.result == 'failure' || needs.edit-arm.result == 'cancelled') }}
     runs-on: ubuntu-latest
     outputs:
       ran: ${{ steps.d.outcome == 'success' }}
@@ -71,7 +71,7 @@ jobs:
 
   edit-arm-mini:
     needs: [edit-arm, arm-ran]
-    if: ${{ !cancelled() && needs.arm-ran.outputs.ran == 'false' }}
+    if: ${{ always() && needs.arm-ran.outputs.ran == 'false' }}
     uses: ./.github/workflows/_edit.yml
     with:
       runner: '["self-hosted","macOS","ARM64"]'
@@ -99,7 +99,7 @@ jobs:
   # 검문 통과 → 시험판을 '최신 버전'으로. 이때부터 한 줄 설치·자동 업데이트가 이 버전을 받는다.
   promote:
     needs: [edit, edit-arm, edit-arm-mini]
-    if: ${{ !cancelled() && github.event_name == 'workflow_run' && needs.edit.result == 'success' && (needs.edit-arm.result == 'success' || needs.edit-arm-mini.result == 'success') }}
+    if: ${{ always() && github.event_name == 'workflow_run' && needs.edit.result == 'success' && (needs.edit-arm.result == 'success' || needs.edit-arm-mini.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - env:
