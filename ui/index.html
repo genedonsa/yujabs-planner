@@ -394,6 +394,14 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
 /* 창이 작아도 다음·저장 버튼이 늘 보이게 (아래에 붙는 버튼) */
 .setup .foot{position:sticky;bottom:0;background:var(--panel);padding-bottom:14px;margin-bottom:-14px;z-index:3}
 .md blockquote{margin:12px 0;padding:12px 16px;border-left:4px solid var(--accent,#f5c542);background:rgba(245,197,66,.12);border-radius:6px;line-height:1.7}
+.md .ev{display:block;font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:2px}
+.md .ev a{color:var(--muted)}
+.md li.kv{list-style:none;display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:0 14px;padding:9px 0;border-bottom:1px solid var(--line)}
+.md ul:has(> li.kv){padding-left:0}
+.md li.kv .k{font-weight:700;color:var(--ink)}
+.md blockquote{font-size:17px;font-weight:700;line-height:1.6}
+.md blockquote strong{background:none;padding:0}
+.md h2{display:flex;align-items:center;gap:8px}
 </style>
 </head>
 <body>
@@ -1274,13 +1282,13 @@ function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTM
 
 function watchHear(){}
 /* 아주 작은 마크다운 변환기 (제목·굵게·목록·표·코드·링크) */
-function md(src){const L=src.replace(/\r/g,"").split("\n");let o="",i=0;const inl=t=>esc(t).replace(/(^|\s)(https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/[a-z]+default\.jpg)/g,'$1<img class="mdthumb" src="$2" alt="썸네일">').replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" data-ext="$2">$1</a>').replace(/`([^`]+)`/g,"<code>$1</code>");
+function md(src){const L=src.replace(/\r/g,"").split("\n");let o="",i=0;const inl=t=>esc(t).replace(/(^|\s)(https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/[a-z]+default\.jpg)/g,'$1<img class="mdthumb" src="$2" alt="썸네일">').replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" data-ext="$2">$1</a>').replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\s*\(근거: (.+?)\)\s*$/,' <span class="ev">근거 · $1</span>');
   while(i<L.length){const l=L[i];
     if(/^```/.test(l)){let b=[];i++;while(i<L.length&&!/^```/.test(L[i]))b.push(L[i++]);i++;o+=`<pre>${esc(b.join("\n"))}</pre>`;continue;}
     let m=l.match(/^(#{1,4})\s+(.*)/);if(m){const n=Math.min(m[1].length,3);o+=`<h${n}>${inl(m[2])}</h${n}>`;i++;continue;}
     if(/^\s*\|/.test(l)){let rows=[];while(i<L.length&&/^\s*\|/.test(L[i]))rows.push(L[i++]);rows=rows.filter(r=>!/^\s*\|[\s:|-]+\|\s*$/.test(r));
       o+="<table>"+rows.map((r,ri)=>"<tr>"+r.trim().replace(/^\||\|$/g,"").split("|").map(c=>ri===0?`<th>${inl(c.trim())}</th>`:`<td>${inl(c.trim())}</td>`).join("")+"</tr>").join("")+"</table>";continue;}
-    if(/^\s*[-*]\s+/.test(l)){o+="<ul>";while(i<L.length&&/^\s*[-*]\s+/.test(L[i]))o+=`<li>${inl(L[i++].replace(/^\s*[-*]\s+/,""))}</li>`;o+="</ul>";continue;}
+    if(/^\s*[-*]\s+/.test(l)){o+="<ul>";while(i<L.length&&/^\s*[-*]\s+/.test(L[i])){const t=L[i++].replace(/^\s*[-*]\s+/,"");const m2=t.match(/^\*\*(.+?)\*\*\s+[—-]\s+(.*)$/);o+=m2?`<li class="kv"><b class="k">${esc(m2[1])}</b><span>${inl(m2[2])}</span></li>`:`<li>${inl(t)}</li>`;}o+="</ul>";continue;}
     if(/^\s*\d+\.\s+/.test(l)){o+="<ol>";while(i<L.length&&/^\s*\d+\.\s+/.test(L[i]))o+=`<li>${inl(L[i++].replace(/^\s*\d+\.\s+/,""))}</li>`;o+="</ol>";continue;}
     if(/^\s*>/.test(l)){let q=[];while(i<L.length&&/^\s*>/.test(L[i]))q.push(L[i++].replace(/^\s*>\s?/,""));o+=`<blockquote>${inl(q.join(" "))}</blockquote>`;continue;}
     if(/^\s*(---|\*\*\*)\s*$/.test(l)){i++;continue;}
