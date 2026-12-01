@@ -222,6 +222,12 @@ await p.click('.card .ctitle >> nth=0'); await p.waitForTimeout(300);
 rec('카드 제목', '누른다', '유튜브에서 그 영상을 연다', (await called('open_url')).length === 1, JSON.stringify(await called('open_url')));
 await p.click('#rerun2');
 rec('다시 찾기', '누른다', '분석을 다시 돌리고 레퍼런스로 돌아온다', await waitFor(async () => await screen() === 's-prog', 3000) && await waitFor(async () => await screen() === 's-refs', 60000));
+await p.click('[data-sermore] >> nth=0');
+const moreTitle = await txt('#progH');
+const moreDone = await waitFor(async () => await screen() === 's-refs', 60000);
+rec('이 시리즈 더 찾기', '시리즈 이름 옆 버튼을 누른다', "그 시리즈만 더 찾는 중이라고 보이고, 끝나면 그 시리즈 탭으로 돌아와 새로 찾은 편 수를 알려 준다",
+  /시리즈 영상을 더 찾는 중/.test(moreTitle) && moreDone && /더 찾았어요|새로 찾은 영상이 없어요/.test(await toast()) && await p.getAttribute('#ftabs .pill[aria-pressed="true"]', 'data-f') !== '전체', moreTitle + ' / ' + await toast());
+await p.click('#ftabs .pill:text-is("전체")');
 // 0편 시리즈 → 기간 늘리기
 await p.click('.nav[data-nav="settings"]'); await p.click('#editSetup'); await step(3); await p.click(`${S1} [data-days="7"]`);
 await run(); await waitFor(async () => await screen() === 's-refs', 60000);
