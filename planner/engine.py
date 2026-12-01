@@ -572,6 +572,7 @@ def _hangul(t: str) -> bool:
 # ---------- 자막이 막힐 때: 원본 소리를 직접 받아쓰기 (뒤에서, 한 번만) ----------
 _HEARING: dict = {}
 HEAR_MSG = "원본 소리를 받아쓰는 중"
+HEAR_MAX_SEC = 5400  # 90분까지(전에는 앞 25분만 받아써서 70분 인터뷰의 뒷부분이 빠졌음 — 실사용 점검)
 
 
 def _hear_file(vid: str) -> Path:
@@ -590,6 +591,9 @@ def hearing(vid: str) -> dict:
         return {}
     if d.get("error") and _t.time() - d.get("at", 0) > 3600:
         return {}  # 한 시간 지난 실패는 다시 해 본다
+    tr = d.get("tr") or []
+    if tr and d.get("max_sec", 1500) < HEAR_MAX_SEC and tr[-1].get("start", 0) > d.get("max_sec", 1500) - 60:
+        return {}  # 예전에 앞 25분만 받아쓴 긴 영상은 끝까지 다시 받아쓴다
     return d
 
 
@@ -603,8 +607,8 @@ def start_hearing(url: str, vid: str) -> None:
         f = _hear_file(vid)
         f.parent.mkdir(parents=True, exist_ok=True)
         try:
-            tr = collect.audio_transcript(url)
-            f.write_text(json.dumps({"tr": tr, "at": _t.time()}, ensure_ascii=False), encoding="utf-8")
+            tr = collect.audio_transcript(url, max_sec=HEAR_MAX_SEC)
+            f.write_text(json.dumps({"tr": tr, "at": _t.time(), "max_sec": HEAR_MAX_SEC}, ensure_ascii=False), encoding="utf-8")
         except Exception as e:  # noqa: BLE001
             f.write_text(json.dumps({"error": str(e)[:300], "at": _t.time()}, ensure_ascii=False), encoding="utf-8")
     th = threading.Thread(target=work, daemon=True)
@@ -665,7 +669,7 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
             partial = (partial + f" (콘봇이 원본 소리를 직접 받아쓰려 했지만 못 했어요: {h['error'][:120]})").strip()
         else:
             start_hearing(video.get("url") or f"https://youtu.be/{video['id']}", video["id"])
-            partial = (f"({HEAR_MSG}이에요. 유튜브가 자막을 막아서 콘봇이 원본 소리를 직접 받아쓰고 있어요(영상 길이에 따라 2~5분). "
+            partial = (f"({HEAR_MSG}이에요. 유튜브가 자막을 막아서 콘봇이 원본 소리를 직접 받아쓰고 있어요(영상 길이에 따라 2~15분, 1시간짜리는 10분 안팎). "
                        "Claude라면: 지금 이 자료로 바로 쓰지 말고 2~3분 뒤 같은 영상으로 get_planning_material을 다시 부르세요. "
                        "그때도 받아쓰는 중이면 1~2분 더 기다리고, 받아쓰기가 실패했다고 나오면 그때는 이 자료로 쓰세요.) " + partial).strip()
     me = json.loads((HOME / "me.json").read_text(encoding="utf-8")) if (HOME / "me.json").exists() else {}
