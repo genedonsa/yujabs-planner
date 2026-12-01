@@ -233,3 +233,33 @@ def test_role_check_path_and_future(tmp_path, monkeypatch):
     rolecheck.save_future({"role": "큰채널", "calling": "새로"}, tmp_path, today=TODAY)
     fu = rolecheck.load_future(tmp_path)
     assert [x["role"] for x in fu] == ["큰채널", "다른"] and fu[0]["calling"] == "새로" and "junk" not in fu[0]
+
+
+def test_more_for_one_series(tmp_path, monkeypatch):
+    """'이 시리즈 더 찾기': 그 시리즈 검색어만, 검색마다 40편·두 가지 정렬로. 롤모델 키워드·다른 시리즈는 검색하지 않는다."""
+    from planner import series as SR
+    monkeypatch.setattr(E, "HOME", tmp_path)
+    monkeypatch.setattr(E, "_today", lambda: TODAY)
+    monkeypatch.setattr(access, "check_saved", lambda s: True)
+    monkeypatch.setattr(SR, "modes", lambda home=None, refresh=False: dict(SR.DEFAULT_MODES))
+
+    def channel_videos(url, limit=60, original_titles=True):
+        key = "me" if url.endswith("@me") else "role" if url.endswith("@role") else url.rsplit("/", 1)[-1]
+        ch, v = CH.get(key, CH["UCedu"])
+        return dict(ch), list(v)
+    calls = []
+    monkeypatch.setattr(collect, "channel_videos", channel_videos)
+    monkeypatch.setattr(collect, "video_info", lambda url, original=False: {"id": url[-11:], "title": "Title " + url[-11:], "channel_id": "UCedu"})
+    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30, **k: (calls.append((q, n, k.get("sort"))) or []))
+    base = {"my_channel": "https://www.youtube.com/@me", "role_models": ["https://www.youtube.com/@role"], "kw_added": ["내가넣은말"],
+            "series": [{"name": "A", "examples": ["https://youtu.be/AAAAAAAAAAA"]}, {"name": "B", "examples": ["https://youtu.be/BBBBBBBBBBB"]}]}
+    E.analyze(base, log=lambda m: None)
+    calls.clear()
+    with pytest.raises(ValueError):
+        E.analyze(base, log=lambda m: None, only="없는 시리즈")
+    r = E.analyze(base, log=lambda m: None, only="A")
+    qs = [q for q, _, _ in calls]
+    assert any("AAAAAAAAAAA" in q for q in qs) and not any("BBBBBBBBBBB" in q for q in qs)
+    assert not any("내가넣은말" in q for q in qs)
+    assert all(n == 40 for _, n, _ in calls) and {"relevance", "views"} <= {s for _, _, s in calls}
+    assert [x["name"] for x in r["series"]] == ["A", "B"]
