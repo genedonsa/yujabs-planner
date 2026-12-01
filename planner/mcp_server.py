@@ -86,7 +86,7 @@ TOOLS = [
     {"name": "add_benchmark_channel", "description": "소재 채널(구독 리스트)을 직접 추가한다(채널 주소).", "inputSchema": _o({"url": S}, ["url"])},
     {"name": "list_weekly_videos", "description": "이번 주 학원월드 '급상승 영상' 목록(W1, W2…)과 대표가 쓴 분석. 모든 회원에게 같은 목록.", "inputSchema": _o({})},
     {"name": "get_planning_material", "description": "영상 1편의 기획 자료(기획안 작성 지시문 + 내 채널·경험 + 원본 자막·댓글 + 게시글 분석). video는 'R3', 'W2' 또는 유튜브 주소.",
-     "inputSchema": _o({"video": S, "my_story": {"type": "string", "description": "이 주제에 대한 회원 본인의 이야기"}}, ["video"])},
+     "inputSchema": _o({"video": S, "my_story": {"type": "string", "description": "회원 본인의 이야기. 먼저 회원에게 원본을 요약 말고 끝까지 본 뒤 ① 이 영상으로 우리 시청자에게 하고 싶은 말 한 문장 ② 그에 대한 내 의견·내 사례를 물어서, '[하고 싶은 말] … [내 의견·사례] …' 형태로 넣는다"}}, ["video"])},
     {"name": "save_plan", "description": "완성한 기획안·대본(마크다운)을 콘봇 '내 기획안'에 저장한다. thumb_top·thumb_bottom(원본 썸네일 문구의 한국어판 윗줄·아랫줄)을 주면 회원 썸네일 템플릿으로 '우리 썸네일 시안'을 만들어 화면에 원본과 나란히 보여 주고 사진을 돌려준다.",
      "inputSchema": _o({"video": S, "plan_markdown": S, "thumb_top": S, "thumb_bottom": S}, ["video", "plan_markdown"])},
     {"name": "list_plans", "description": "저장된 기획안 목록(최근 순).", "inputSchema": _o({"read": {"type": "integer", "description": "이 번호의 기획안 전문을 함께 돌려줌(1부터)"}})},
@@ -224,7 +224,12 @@ class Server:
         for v in (self._weekly().get("items") or []) + (self._last().get("refs") or []):
             if v.get("id") == vid:
                 return dict(v)
-        return weekly.enrich([found[0]])[0]
+        try:  # 회원이 유튜브에서 직접 찾은 영상: 평소 대비 배수를 붙이고 '내가 찾은 영상'에 남긴다
+            from . import linkref
+            from .engine import HOME
+            return linkref.add(found[0]["url"], HOME)
+        except Exception:  # noqa: BLE001
+            return weekly.enrich([found[0]])[0]
 
     @staticmethod
     def _folder(p: str) -> Path:

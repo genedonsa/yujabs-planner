@@ -423,7 +423,10 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
                 continue  # 회원이 예시로 넣은 영상은 빼요
             # 지난번에 보여 준 영상은 빼지 않고 뒤로 보낸다(빼면 다시 찾을 때마다 목록이 줄어서 '못 찾았어요'가 됨, 실사용 점검에서 발견)
             h["seen_before"] = h["id"] in shown
-            fmt = series_ch.get(cid) or found_by_format.get(h["id"]) or _tag_format(h, formats, {}, words_of)
+            fmt = series_ch.get(cid) or found_by_format.get(h["id"])
+            if not fmt and source != "롤모델":  # 롤모델 영상은 제목 낱말이 겹친다고 시리즈에 넣지 않는다('AI'가 겹쳐 '해외 AI 시리즈'에 롤모델 영상만 들어가던 문제)
+                fmt = _tag_format(h, formats, {}, words_of)
+            fmt = fmt or ""
             cc = crit_of.get(fmt, c)  # 그 시리즈의 찾기 방식 (시리즈가 없으면 유잡스 기본)
             if h["age"] > cc["days"] or h["views"] < cc["min_views"] or h["ratio"] < cc["ratio"]:
                 continue
