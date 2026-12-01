@@ -689,7 +689,8 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     prompt = gate.text("plan_prompt", s)  # 기획안 지시문은 회원 코드 확인 뒤 문지기에서 받는다(앱에 들어 있지 않음)
     L = [prompt, "", "---", "", "# 기획 자료", "",
          "## 내 채널", f"- 채널: {me.get('name','')} ({s.get('my_channel','')})",
-         f"- 내 시청자와 상품: {s.get('audience') or '(비어 있음)'}", "",
+         f"- 내 시청자와 상품: {s.get('audience') or '(비어 있음)'}",
+         f"- 내 끝인사(대본의 마지막 문장, 글자 그대로): {s.get('sign_off') or '(비어 있음 — 대본 틀의 마무리를 따름)'}", "",
          "### 내 채널 조회수 상위 (썸네일 스타일 기준)"]
     for t in me.get("top", []):
         L.append(f"- {t['title']} · 조회 {t['views']:,} · https://youtu.be/{t['id']} · 썸네일 https://i.ytimg.com/vi/{t['id']}/hqdefault.jpg")

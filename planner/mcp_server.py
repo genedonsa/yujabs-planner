@@ -55,7 +55,8 @@ TOOLS = [
      "inputSchema": _o({"my_channel": S, "role_models": {"type": "array", "items": S}, "audience": S,
                         "likes": {"type": "string", "description": "좋아하는 일 (오래 해도 안 지치는 일)"},
                         "strengths": {"type": "string", "description": "잘하는 일 (남보다 잘하거나 성과·경력이 있는 일)"},
-                        "hours": {"type": "string", "description": "일주일에 유튜브에 쓸 수 있는 시간 (예: 주 10시간)"}})},
+                        "hours": {"type": "string", "description": "일주일에 유튜브에 쓸 수 있는 시간 (예: 주 10시간)"},
+                        "sign_off": {"type": "string", "description": "내 끝인사: 모든 대본의 마지막 문장 (예: 모두 부자 되세요. 감사합니다.)"}})},
     {"name": "list_series", "description": "회원의 시리즈(이름·한 줄 설명·영상 기간·예시 영상·소재 채널·검색어)와 고를 수 있는 기간, 모든 시리즈에 같은 유잡스 찾는 기준.",
      "inputSchema": _o({})},
     {"name": "edit_series", "description": "시리즈 하나만 더하기·고치기·지우기(회원이 '시리즈 추가해 줘', '이 시리즈에 이 영상도 참고해 줘', '시리즈 이름 바꿔 줘', '시리즈 지워 줘'라고 할 때). action 'add'|'update'|'delete'. add·update는 series {name, who(누가 보나요 — 예: 회사 다니며 부업을 고민하는 30~40대), source(어떤 원본 영상을 가져오나요 — 예: 해외 AI 석학·창업자 인터뷰), action(보고 나서 시청자가 바로 해 볼 행동 하나, '~하기'로 — 예: 이번 주에 AI 부업 하나 시험해 보기), days(7|30|90), examples:[유튜브 영상 주소 1~10, 3개 이상 권장], keywords:[]}. 새 시리즈는 who·source·action을 회원에게 물어서 채워요(한 줄 설명은 콘봇이 이 셋으로 만들어요). update는 바꿀 칸만 보내도 돼요, update·delete는 name(지금 이름). update로 이름을 바꾸면 지난 분석에서 찾은 영상도 새 이름으로 옮겨요. 지우면 그 시리즈로 찾은 영상도 목록에서 빠지고 기획안은 남아요. 지우기 전에 회원에게 한 번 확인하세요. 더하거나 참고 영상을 바꿨으면 start_analysis로 다시 찾아야 새 레퍼런스가 나와요.",
@@ -504,7 +505,7 @@ class Server:
             if bad:
                 raise Need(f"롤모델에는 유튜브 채널 주소만 넣을 수 있어요: {', '.join(bad)[:200]}")
             s["role_models"] = ms
-        for k in ("audience", "likes", "strengths", "hours"):
+        for k in ("audience", "likes", "strengths", "hours", "sign_off"):
             if a.get(k) is not None:
                 s[k] = str(a[k]).strip()[:1000]
         R.save_settings(s)
