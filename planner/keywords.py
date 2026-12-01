@@ -149,14 +149,21 @@ def series_terms(examples: list[dict], user_keywords: list[str] | None = None, s
     return out
 
 
-TOPIC_STOP = {"how", "why", "what", "life", "changed", "months", "years", "days", "matter", "most", "skills", "become", "best", "real", "sees", "members", "dangerously", "where", "with"}
+TOPIC_STOP = {"how", "why", "what", "life", "changed", "months", "years", "days", "matter", "most", "skills", "become", "best",
+              "real", "sees", "members", "dangerously", "where", "with",
+              # 혼자서는 너무 넓은 말('Germany's future'에도 걸림 — 실사용 점검). 'future of work'처럼 구절로는 남긴다.
+              "future", "work", "education", "business", "school", "money", "board", "world", "people", "story", "growth"}
 
 
 def topic_words(texts: list[str]) -> set[str]:
-    """시리즈 주제 낱말(검색어·예시 제목·'어떤 원본'에서). 'ai'처럼 짧아도 대문자 약어는 남긴다."""
+    """시리즈 주제 낱말·구절(검색어·예시 제목·'어떤 원본'에서). 'AI'처럼 짧아도 대문자 약어는 남긴다.
+    너무 넓은 낱말은 혼자서는 안 쓰고, 검색어 구절('future of work')로만 쓴다."""
     out = set()
     for t in texts:
-        for w in _words(t):
+        ws = _words(t)
+        if 2 <= len(ws) <= 4 and not re.search(r"[가-힣]", t):
+            out.add(" ".join(w.lower() for w in ws))
+        for w in ws:
             lw = w.lower()
             if re.match(r"[가-힣]", w):
                 w2 = KO_TAIL.sub("", w)
