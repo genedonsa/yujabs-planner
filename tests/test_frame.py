@@ -53,3 +53,19 @@ def test_thumb_options_a_b():
     o = TH.options_from_plan(md)
     assert [x["label"] for x in o] == ["A", "B"] and o[0]["bottom"] == "혼자 버는 경제"
     assert TH.lines_from_plan(md) == ("2031년,", "혼자 버는 경제")
+
+
+def test_similar_videos_uses_views_sort_and_korean_region(monkeypatch):
+    from datetime import date
+    from planner import collect
+    from planner.surge import Video
+    seen = {}
+
+    def fake_search(q, n=20, days=30, region=None, sort="relevance"):
+        seen.update(q=q, days=days, region=region, sort=sort)
+        return [Video("a" * 11, "계란과 치매", "c1", "채널1", 900000, date(2026, 5, 1)),
+                Video("b" * 11, "쇼츠", "c2", "채널2", 5, date(2026, 5, 1), 30, True)]
+    monkeypatch.setattr(collect, "search", fake_search)
+    rows = E.similar_videos("치매 계란 전문의")
+    assert seen == {"q": "치매 계란 전문의", "days": 365, "region": "KR", "sort": "views"}
+    assert [r["channel"] for r in rows] == ["채널1"]  # 쇼츠는 뺀다
