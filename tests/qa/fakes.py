@@ -41,7 +41,7 @@ def channel_videos(url, limit=60, original_titles=True):
 
 
 collect.channel_videos = channel_videos
-collect.search = lambda q, n=20, days=30: [CH["UCsrc"][1][0]] if "썸네일" in q or "유튜브" in q else ([CH["UCex"][1][0]] if "quit" in q.lower() else [])
+collect.search = lambda q, n=20, days=30, **k: [CH["UCsrc"][1][0]] if "썸네일" in q or "유튜브" in q else ([CH["UCex"][1][0]] if "quit" in q.lower() else [])
 collect.video_info = lambda url, original=False: {"id": "EXAMPLEVID1", "title": "Quit my job youtube story", "channel": "해외사례", "channel_id": "UCex",
                                                   "views": 900000, "upload_date": (TODAY - timedelta(days=60)).isoformat(), "description": "class101 강의"}
 collect.video_detail = lambda url, n=40: {"id": "X", "title": "t", "channel": "c", "duration": 600, "views": 1000, "upload_date": "20261101",
