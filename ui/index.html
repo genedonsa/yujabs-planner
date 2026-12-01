@@ -468,6 +468,8 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
         <textarea id="strengths" rows="2" placeholder="예) 10년 차 회계 실무, 엑셀 자동화로 팀 업무 절반 줄임"></textarea></div>
       <div class="stack" style="gap:6px"><label for="hours">일주일에 유튜브에 쓸 수 있는 시간</label>
         <input type="text" id="hours" placeholder="예) 주 10시간 (평일 저녁 1시간 + 주말 5시간)"></div>
+      <div class="stack" style="gap:6px"><label for="signOff">내 끝인사 <span class="hint">모든 대본의 마지막 문장으로 그대로 들어가요</span></label>
+        <input type="text" id="signOff" placeholder="예) 모두 부자 되세요. 감사합니다."></div>
     </div>
     <div class="stack" data-step="3" hidden>
       <p class="hint">내 시리즈는 꾸준히 만들 영상 묶음이에요. 시리즈마다 <b>소재로 쓰고 싶은 원본 영상</b>을 넣으면, 콘봇이 비슷하면서 크게 잘된 영상(<span class="ruleTxt">그 채널 평소의 3배 이상</span>)을 찾아 줘요. 하나만 있어도 되고, 지금 건너뛰어도 돼요.</p>
@@ -830,7 +832,7 @@ function checkStep(n){if(n!==1)return "";const my=$("myCh").value.trim();
   if(!vals($("models")).length)return "롤모델 채널을 하나 이상 넣어 주세요.";return "";}
 function fillSetup(step){const s=state.settings||{};
   $("myCh").value=s.my_channel||""; $("intro").value=s.intro||""; $("aud").value=s.audience||"";
-  $("likes").value=s.likes||""; $("strengths").value=s.strengths||""; $("hours").value=s.hours||"";
+  $("likes").value=s.likes||""; $("strengths").value=s.strengths||""; $("hours").value=s.hours||"";$("signOff").value=s.sign_off||"";
   $("models").innerHTML=""; (s.role_models&&s.role_models.length?s.role_models:["",""]).forEach(v=>rowInput($("models"),v,"https://www.youtube.com/@롤모델채널"));
   $("links").innerHTML=""; (s.links&&s.links.length?s.links:[""]).forEach(v=>rowInput($("links"),v,"https://"));
   sers=(state.series||[]).map(x=>({...x,_daysTouched:true}));if(!sers.length)sers=[{name:"",desc:"",days:30,examples:[],channels:[],keywords:[]}];renderSer();
@@ -898,7 +900,7 @@ async function saveSetup(needChannel){
   if(names.some(n=>["급상승 영상","롤모델 채널","시리즈 미정"].includes(n)))return setupErr("'급상승 영상'·'롤모델 채널'·'시리즈 미정'은 콘봇이 쓰는 목록 이름이라 시리즈 이름으로 쓸 수 없어요.",3);
   $("setupErr").hidden=true;
   await api.save_settings({my_channel:my,role_models:models,intro:$("intro").value,audience:$("aud").value.trim(),
-    likes:$("likes").value.trim(),strengths:$("strengths").value.trim(),hours:$("hours").value.trim(),
+    likes:$("likes").value.trim(),strengths:$("strengths").value.trim(),hours:$("hours").value.trim(),sign_off:$("signOff").value.trim(),
     links:vals($("links")),series:sers.filter(x=>x.name).map(({_exinfo,_daysTouched,_exn,...x})=>x)});
   state=await api.get_state();navOn(true);return true;}
 $("runBtn").onclick=async()=>{if(await saveSetup(true))runAnalysis();};
