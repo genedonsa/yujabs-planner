@@ -239,6 +239,12 @@ html{scroll-behavior:smooth}
 .pstep.locked{opacity:.45;pointer-events:none}
 .watchrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .watched{background:var(--ok);color:#fff;border-color:var(--ok)}
+.serq{display:flex;flex-direction:column;gap:8px;background:var(--soft);border-radius:10px;padding:12px}
+.serq label{font-size:13.5px;font-weight:700;color:var(--ink)}.serq label small{font-weight:400;color:var(--muted)}
+.serq input{width:100%}
+.sprev{background:#fff;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;font-size:14.5px;line-height:1.55}
+.sprev b{color:var(--usink)}.sprev .qn{display:block;font-size:12.5px;color:var(--err);margin-top:4px}
+.sterms{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.sterms span{font-size:12.5px;background:var(--soft);border-radius:999px;padding:3px 9px}.sterms span i{font-style:normal;color:var(--muted)}
 .composer{position:relative}.composer textarea{padding-bottom:52px;width:100%}
 .micbtn{position:absolute;right:10px;bottom:10px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
 .micbtn:hover{background:var(--soft)}.micbtn:focus-visible,.vbtn:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
@@ -626,7 +632,7 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   <h2 class="disp" style="font-size:24px" id="serBoxH">새 시리즈</h2>
   <p class="hint" style="margin-top:-6px">참고할 원본 영상을 넣으면 콘봇이 비슷하면서 크게 잘된 영상(<span class="ruleTxt">그 채널 평소의 3배 이상</span>)을 더 찾아요.</p>
   <div class="stack" style="gap:6px"><label for="sbName">시리즈 이름</label><input type="text" id="sbName" maxlength="40" placeholder="예) 해외 유튜브 성공 사례"></div>
-  <div class="stack" style="gap:6px"><label for="sbDesc">한 줄 설명 <span class="hint">(선택)</span></label><input type="text" id="sbDesc" maxlength="200" placeholder="예) 해외에서 화제가 된 유튜브 성공 사례를 한국 시청자에게 소개"></div>
+  <div id="sbQ"></div>
   <div class="stack" style="gap:6px"><label>참고할 원본 영상 <span class="hint">1~10개 · 많을수록 비슷한 영상을 더 많이 찾아요 · 내 영상 말고, 재료가 될 영상</span></label>
     <div id="sbEx" class="stack" style="gap:6px"></div></div>
   <div class="stack" style="gap:6px"><label>찾을 영상이 올라온 기간</label><div class="mpick" id="sbDays"></div></div>
@@ -819,9 +825,27 @@ function fillSetup(step){const s=state.settings||{};
   sers=(state.series||[]).map(x=>({...x,_daysTouched:true}));if(!sers.length)sers=[{name:"",desc:"",days:30,examples:[],channels:[],keywords:[]}];renderSer();
   api.get_rule().then(r=>{if(r&&r.rule&&r.rule!==state.rule){state.rule=r.rule;renderSer();}}).catch(()=>{});
   $("setupErr").hidden=true;goStep(step||1);}
+function josa2(w,a,b){w=String(w||"").trim();const c=w.slice(-1).charCodeAt(0);return w+((c>=0xAC00&&c<=0xD7A3)?((c-0xAC00)%28?b:a):a);}
+/* 시리즈 한 줄 = 누가 + 어떤 원본 + 보고 나서 할 행동 (planner/series.py sentence와 같은 규칙) */
+function serSentence(who,src,act){act=String(act||"").trim().replace(/\.$/,"");if(!src||!act)return "";
+  act=/기$/.test(act)?act.slice(0,-1)+"게":josa2(act,"를","을")+" 하게";return `${who&&who.trim()?josa2(who,"가","이")+" ":""}${josa2(src,"를","을")} 보고 ${act} 돕는 시리즈`;}
+function serNudge(who,src,act,nEx){const q=[];
+  if(!src.trim())q.push("② 어떤 원본 영상을 가져오는지 적어 주세요. 콘봇이 이 말로도 검색해요.");else if(src.trim().length<5)q.push("② 원본을 조금 더 자세히(예: 'AI' → '해외 AI 석학·창업자 인터뷰').");
+  if(!act.trim())q.push("③ 보고 나서 시청자가 바로 해 볼 행동 하나를 적어 주세요.");else{if(act.trim().length<7)q.push("③ 행동을 구체적으로(예: '공부' → 'AI 툴 하나 깔아서 써 보기').");else if(!/기\.?$/.test(act.trim()))q.push("③ '~해 보기', '~정하기'처럼 '~기'로 끝나게 쓰면 문장이 자연스러워요.");}
+  if(nEx===1)q.push("참고 영상이 1개면 찾는 범위가 좁아요. 3개 이상 넣으면 훨씬 잘 찾아요.");return q;}
+function serQHtml(x,k){const aud=((state&&state.settings)||{}).audience||"";return `<div class="serq">
+    <label>① 누가 보나요? <small>내 시청자</small><input type="text" ${k}="who" maxlength="80" value="${esc(x.who||aud||"")}" placeholder="예) 회사 다니며 부업을 고민하는 30~40대"></label>
+    <label>② 어떤 원본 영상을 가져오나요? <small>콘봇이 이 말로도 찾아요</small><input type="text" ${k}="source" maxlength="80" value="${esc(x.source||"")}" placeholder="예) 해외 AI 석학·창업자 인터뷰"></label>
+    <label>③ 보고 나서 시청자가 바로 해 볼 행동 하나 <small>'~하기'로 끝나게</small><input type="text" ${k}="action" maxlength="80" value="${esc(x.action||"")}" placeholder="예) 이번 주에 AI 부업 하나 시험해 보기"></label>
+    <div class="sprev" data-prev></div></div>`;}
+function serQPrev(root,legacy,nEx){const g=k=>((root.querySelector(`[data-k=${k}],[data-q=${k}]`)||{}).value||"");const who=g("who"),src=g("source"),act=g("action");
+  const t=serSentence(who,src,act),q=serNudge(who,src,act,nEx);const P=root.querySelector("[data-prev]");if(!P)return;
+  P.innerHTML=(t?`이 시리즈는: <b>${esc(t)}</b>`:legacy?`지금 한 줄 설명: ${esc(legacy)} <span class="hint">(위 세 칸을 채우면 새로 만들어져요)</span>`:`<span class="hint">세 칸을 채우면 여기에 시리즈 한 줄이 만들어져요. 콘봇은 이 한 줄과 참고 영상으로 검색어를 만들어요.</span>`)
+    +q.map(m=>`<span class="qn">${esc(m)}</span>`).join("");}
 let sers=[];
 function readSer(){document.querySelectorAll("#serList .sercard").forEach((c,i)=>{const x=sers[i];if(!x)return;
-  x.name=c.querySelector("[data-k=name]").value.trim();x.desc=c.querySelector("[data-k=desc]").value.trim();
+  x.name=c.querySelector("[data-k=name]").value.trim();["who","source","action"].forEach(k=>x[k]=(c.querySelector(`[data-k=${k}]`)||{value:""}).value.trim());
+  const t=serSentence(x.who,x.source,x.action);if(t)x.desc=t;
   x.examples=[...c.querySelectorAll("[data-k=ex]")].map(i=>i.value.trim()).filter(Boolean);});}
 const PER={7:"최근 1주",30:"최근 1달",90:"최근 3달"};
 const RULE=()=>state.rule||"그 채널 평소의 3배 이상";
@@ -829,7 +853,7 @@ const perLabel=d=>`${PER[d]||`최근 ${d}일`} · ${RULE()}`;
 function renderSer(){document.querySelectorAll(".ruleTxt").forEach(e=>e.textContent=RULE());
   $("serList").innerHTML=sers.map((x,i)=>{if(!PER[x.days])x.days=30;return `<div class="sercard">
     <div class="srow"><input type="text" data-k="name" maxlength="40" value="${esc(x.name)}" placeholder="시리즈 이름 (예: 해외 유튜브 성공 사례)" aria-label="시리즈 ${i+1} 이름">${sers.length>1?`<button class="btn sm" data-del="${i}">빼기</button>`:""}</div>
-    <input type="text" data-k="desc" maxlength="200" value="${esc(x.desc||"")}" placeholder="한 줄 설명 (예: 해외에서 화제가 된 유튜브 성공 사례를 한국 시청자에게 소개)" aria-label="시리즈 ${i+1} 설명">
+    ${serQHtml(x,"data-k")}
     <div class="stack" style="gap:6px"><small>소재로 쓰고 싶은 원본 영상 1~10개 · 내가 만든 영상 말고, 내 영상의 재료가 될 영상이에요. 콘봇이 이런 영상을 더 찾아요</small>
       ${Array.from({length:Math.min(10,Math.max(3,(x.examples||[]).length+1,x._exn||0))},(_,j)=>j).map(j=>`<div class="srow"><input type="text" data-k="ex" data-i="${i}" data-j="${j}" value="${esc((x.examples||[])[j]||"")}" placeholder="https://youtu.be/… ${j?"(선택)":""}"></div><small class="exinfo" id="exi-${i}-${j}">${esc(((x._exinfo||{})[j])||"")}</small>`).join("")}${Math.max(3,(x.examples||[]).length+1,x._exn||0)<10?`<button class="lnk" type="button" data-exmore="${i}" style="align-self:flex-start">＋ 참고 영상 칸 더 (최대 10개)</button>`:""}</div>
     <div><small>찾을 영상이 올라온 기간</small><div class="mpick">${Object.entries(PER).map(([d,l])=>`<button class="pill" aria-pressed="${+d===+x.days}" data-days="${d}" data-i="${i}">${esc(l)}</button>`).join("")}</div>
@@ -844,6 +868,8 @@ function renderSer(){document.querySelectorAll(".ruleTxt").forEach(e=>e.textCont
     const x=sers[i];x._exinfo=x._exinfo||{};
     x._exinfo[j]=`${r.title} · ${r.channel||""}${r.views!=null?` · 조회 ${fmtN(r.views)}`:""}${r.age!=null?` · ${r.age}일 전`:""}`;
     readSer();if(!x._daysTouched&&PER[r.suggest_days]&&r.suggest_days>(x.days||0)){x.days=r.suggest_days;x._exinfo[j]+=` → 기간 '${PER[r.suggest_days]}'로 맞췄어요`;}renderSer();});
+  document.querySelectorAll("#serList .sercard").forEach((c,i)=>{const x=sers[i];const up=()=>serQPrev(c,x&&!x.who&&!x.source?x.desc:"",[...c.querySelectorAll("[data-k=ex]")].filter(e=>e.value.trim()).length);up();
+    c.querySelectorAll("[data-k=who],[data-k=source],[data-k=action],[data-k=ex]").forEach(e=>e.addEventListener("input",up));});
   document.querySelectorAll("#serList [data-del]").forEach(b=>b.onclick=()=>{readSer();sers.splice(+b.dataset.del,1);renderSer();});}
 $("addSer").onclick=()=>{readSer();sers.push({name:"",desc:"",days:30,examples:[],channels:[],keywords:[]});renderSer();$("serList").lastElementChild.querySelector("input").focus();};
 $("addModel").onclick=()=>rowInput($("models"),"","https://www.youtube.com/@롤모델채널");
@@ -1070,7 +1096,10 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
      <div class="cmeta"><span>${esc(r.channel)}</span>${r.views!=null?`<span>조회 ${fmtN(r.views)}</span>`:""}${r.age!=null?`<span>${r.age}일 전</span>`:""}</div>
      ${r.format==="급상승 영상"?(r.note?`<p class="wnote">${esc(r.note)}</p>`:""):`<div class="why">${esc(r.source)}${r.baseline?` · 평소 ${fmtN(r.baseline)}회`:r.format==="내가 찾은 영상"?" · 그 채널 평소 조회수는 못 읽었어요":""}</div>`}
      <div class="cact"><button class="btn sm" data-plan="${esc(r.id)}">이 영상으로 기획하기</button></div></div>`;
-  $("fmts").innerHTML=showG.map(g=>`<section class="fmt"><div class="fhead"><div><h2>${esc(g.t)}</h2>${g.note?`<p class="hint">${g.note}</p>`:""}</div><div class="fact">${g.ser?`<button class="lnk" data-seredit="${esc(g.t)}">참고 영상 더 넣기·고치기</button><button class="lnk del" data-serdel="${esc(g.t)}">지우기</button>`:""}<span class="chip">${g.items.length}편</span></div></div>
+  const termsOf=n=>(((R&&R.series)||[]).find(y=>y&&y.name===n)||{}).search_terms||[];
+  const termBox=g=>{const T=termsOf(g.t);if(!g.ser)return "";return `<details class="hint" style="margin-top:4px"><summary>${T.length?`이 검색어 ${T.length}개로 찾았어요`:"아직 이 시리즈 검색어가 없어요"} · <button class="lnk" data-kwclaude="${esc(g.t)}">Claude로 검색어 늘리기</button></summary>
+      ${T.length?`<div class="sterms">${T.map(t=>`<span>${esc(t.term)} <i>· ${esc(t.from)}</i></span>`).join("")}</div>`:""}<p class="hint" style="margin-top:6px">콘봇은 참고 영상의 제목·태그·해시태그·자막에 자주 나온 말과 ② '어떤 원본' 칸으로 검색어를 만들어요. 썸네일 글자·인물은 Claude가 보고 더해 줘요.</p></details>`;};
+  $("fmts").innerHTML=showG.map(g=>`<section class="fmt"><div class="fhead"><div><h2>${esc(g.t)}</h2>${g.note?`<p class="hint">${g.note}</p>`:""}${termBox(g)}</div><div class="fact">${g.ser?`<button class="lnk" data-seredit="${esc(g.t)}">참고 영상 더 넣기·고치기</button><button class="lnk del" data-serdel="${esc(g.t)}">지우기</button>`:""}<span class="chip">${g.items.length}편</span></div></div>
     ${g.items.length?`<div class="grid">${g.items.map(card).join("")}</div>`:(g.weekly?"":emptySer(g.ser))}</section>`).join("")
     +(!R&&(curF==="전체")?`<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">내 분야 레퍼런스는 분석 후에 나와요</h2><p class="hint">내 시리즈에 예시 영상을 넣고 분석을 시작하면, 시리즈마다 평소보다 크게 터진 영상이 여기에 함께 나와요.</p><button class="btn go" data-start>분석 시작하러 가기</button></div>`:"");
   $("refN").textContent=showG.reduce((a,g)=>a+g.items.length,0)+"편";
@@ -1078,6 +1107,9 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
     const S=(state.series||[]).map(x=>x.name===n?{...x,days:d}:x);await api.save_settings({series:S});state=await api.get_state();runAnalysis();});
   document.querySelectorAll("[data-goedit]").forEach(b=>b.onclick=()=>serOpen((state.series||[]).find(x=>x.name===b.dataset.goedit)||null));
   document.querySelectorAll("[data-findnow]").forEach(b=>b.onclick=runAnalysis);
+  document.querySelectorAll("[data-kwclaude]").forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();let r=null;try{r=await api.ask_claude_keywords(b.dataset.kwclaude);}catch(x){}
+    if(!r){toast("Claude 앱을 열지 못했어요");return;}if(r.copied)toast(r.opened===false?"할 말을 복사했어요. Claude 앱을 열고 입력창에 붙여 넣어 주세요":"할 말을 복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요. 다 되면 '다시 찾기'를 눌러 주세요",7000);
+    else cpFallback(r.text,"자동 복사가 안 됐어요. 아래 글을 복사해서 Claude 입력창에 붙여 넣어 주세요.");});
   document.querySelectorAll("[data-seredit]").forEach(b=>b.onclick=()=>serOpen((state.series||[]).find(x=>x.name===b.dataset.seredit)));
   document.querySelectorAll("[data-serdel]").forEach(b=>b.onclick=()=>serDelete(b.dataset.serdel));
   const all=[...wk,...MYL,...(R?R.refs:[])];
@@ -1287,8 +1319,11 @@ function ask(h,p,yes){return new Promise(res=>{$("askH").textContent=h;$("askP")
 let sbOld="",sbDays=30,sbInfo={};
 function sbDaysRender(){$("sbDays").innerHTML=Object.entries(PER).map(([d,l])=>`<button class="pill" aria-pressed="${+d===sbDays}" data-d="${d}">${esc(l)}</button>`).join("");
   $("sbDays").querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{sbDays=+b.dataset.d;sbDaysRender();});}
+let sbLegacy="";
 function serOpen(x){sbOld=x?x.name:"";sbDays=(x&&x.days)||30;sbInfo={};
-  $("serBoxH").textContent=x?`'${x.name}' 시리즈`:"새 시리즈";$("sbName").value=x?x.name:"";$("sbDesc").value=(x&&x.desc)||"";
+  $("serBoxH").textContent=x?`'${x.name}' 시리즈`:"새 시리즈";$("sbName").value=x?x.name:"";$("sbQ").innerHTML=serQHtml(x||{},"data-q");sbLegacy=(x&&!x.who&&!x.source&&x.desc)||"";
+  const upQ=()=>serQPrev($("serBox"),sbLegacy,[...$("sbEx").querySelectorAll("input")].filter(e=>e.value.trim()).length);
+  $("sbQ").querySelectorAll("input").forEach(e=>e.addEventListener("input",upQ));setTimeout(()=>{upQ();$("sbEx").querySelectorAll("input").forEach(e=>e.addEventListener("input",upQ));},0);
   const ex=(x&&x.examples)||[];
   sbExRender(ex);
   document.querySelectorAll(".ruleTxt").forEach(e=>e.textContent=RULE());
@@ -1309,7 +1344,8 @@ async function serSave(go){const name=$("sbName").value.trim();
   const exs=[...$("sbEx").querySelectorAll("input")].map(i=>i.value.trim()).filter(Boolean);
   if(exs.some(u=>!/youtu\.?be/.test(u))){$("sbErr").textContent="참고 영상에는 유튜브 영상 주소만 넣어 주세요.";$("sbErr").hidden=false;return;}
   const old=(state.series||[]).find(x=>x.name===sbOld)||{};
-  const item={...old,name,desc:$("sbDesc").value.trim(),days:sbDays,examples:exs};
+  const q=k=>(($("sbQ").querySelector(`[data-q=${k}]`)||{}).value||"").trim();const who=q("who"),source=q("source"),action=q("action");
+  const item={...old,name,who,source,action,desc:serSentence(who,source,action)||old.desc||"",days:sbDays,examples:exs};
   let r=null;try{r=await api.series_save(item,sbOld);}catch(e){}
   if(!r||!r.ok){$("sbErr").textContent=(r&&r.error)||"저장하지 못했어요";$("sbErr").hidden=false;return;}
   $("serBox").hidden=true;state=await api.get_state();R=state.last||R;if(sbOld&&sbOld!==name&&curF===sbOld)curF=name;
