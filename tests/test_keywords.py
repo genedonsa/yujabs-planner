@@ -45,3 +45,12 @@ def test_broad_word_alone_is_not_topic():
     W = K.topic_words(["future of work", "Nobel Economist"])
     assert not K.on_topic("AfD co-leader Alice Weidel on Ukraine, migration and Germany's future", W)
     assert K.on_topic("The future of work is here", W)
+
+
+def test_transcript_block_fits_and_keeps_end():
+    from planner import engine as E
+    tr = [{"start": i * 2.5, "text": "word " * 5} for i in range(1800)]  # 75분 인터뷰(말 약 1만 개)
+    b = E.transcript_block(tr, 60_000)
+    assert len(b) <= 60_000 and "[1:14:" in b and "여기까지만" not in b  # 끝까지 담는다
+    tiny = E.transcript_block(tr, 3_000)
+    assert len(tiny) <= 3_100 and "여기까지만" in tiny
