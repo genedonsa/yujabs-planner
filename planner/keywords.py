@@ -18,6 +18,9 @@ when where which there here about into over under after before again out up down
 full video videos episode ep part official live shorts short vlog podcast interview reaction react explained explain watch
 channel subscribe ft feat vs via get got make makes made way ways thing things really actually like know think going
 let lets let's don't doesn't i'm it's you're we're they're that's what's there's here's he's she's isn't aren't wasn't
+need sure want wanna gonna yeah okay ok right kind lot mean said say says saying look looking good great well maybe
+because something someone people person everyone everything anything nothing always never still already would've
+go going goes went come coming came see seen tell told talk talking said thank thanks hey guys gonna gotta stuff
 """.split())
 KO_STOP = set("영상 이야기 방법 이유 사람 진짜 정말 오늘 지금 우리 그냥 이렇게 저렇게 무조건 완벽 정리 총정리 풀버전 하이라이트".split())
 GENERIC_TAGS = {"youtube", "video", "videos", "shorts", "podcast", "interview", "news", "vlog", "funny", "viral", "trending"}
@@ -53,13 +56,22 @@ def hashtags(description: str) -> list[str]:
     return [t for t in tags if t.lower() not in GENERIC_TAGS and not t.isdigit()]
 
 
+def _squash(t: str) -> str:
+    return re.sub(r"[^0-9a-z가-힣]", "", str(t or "").lower())
+
+
+def _brand(t: str, channel: str) -> bool:
+    """채널 이름이 들어간 태그·해시태그('silicon valley girl podcast', '#siliconvalleygirl')는 그 채널 자기 영상만 찾게 해서 뺀다."""
+    a, b = _squash(t), _squash(channel)
+    return bool(a and b and (a in b or b in a))
+
+
 def good_tags(tags: list[str], channel: str = "") -> list[str]:
-    ch = (channel or "").lower()
     out = []
     for t in tags or []:
         t = str(t).strip()
         lt = t.lower()
-        if not t or lt in GENERIC_TAGS or (ch and lt in ch) or len(t) > 40:
+        if not t or lt in GENERIC_TAGS or _brand(t, channel) or len(t) > 40:
             continue
         if len([w for w in _words(t) if _keep(w)]) >= 1:
             out.append(t)
@@ -67,14 +79,30 @@ def good_tags(tags: list[str], channel: str = "") -> list[str]:
     return sorted(out, key=lambda t: -len(t.split()))
 
 
-def transcript_topics(texts: list[str], n: int = 3) -> list[str]:
-    """자막에서 자주 나온 두 낱말 묶음. 한 번만 나온 말은 버린다."""
-    words = [w.lower() for w in _words(" ".join(texts or [])) if _keep(w)]
+KO_TAIL = re.compile(r"(에서는|에서|으로|에게|까지|부터|이라는|라는|이랑|하고|이고|들이|들을|들은|이|가|을|를|은|는|의|에|로|와|과|도|만)$")
+
+
+def transcript_topics(texts: list[str], n: int = 3, anchor: set[str] | None = None) -> list[str]:
+    """자막에서 자주 나온 두 낱말 묶음. 세 번 넘게 나와야 하고, 제목·태그와 겹치는 말이 있으면 앞으로
+    (자막에 우연히 많이 나온 'need sure', 'steve jobs' 같은 말이 검색어가 되지 않게 — 실사용 점검)."""
+    words = []
+    for w in _words(" ".join(texts or [])):
+        if re.match(r"[가-힣]", w):
+            w = KO_TAIL.sub("", w)
+            if len(w) < 2 or w in KO_STOP:
+                continue
+        elif not _keep(w) or len(w) < 3:
+            continue
+        words.append(w.lower())
     pairs = Counter(zip(words, words[1:]))
+    anchor = {a.lower() for a in (anchor or set())}
+    ranked = sorted(pairs.items(), key=lambda kv: -(kv[1] * (3 if anchor and (kv[0][0] in anchor or kv[0][1] in anchor) else 1)))
     out = []
-    for (a, b), c in pairs.most_common(40):
+    for (a, b), c in ranked[:60]:
         if c < 3 or a == b:
             continue
+        if anchor and not (a in anchor or b in anchor) and c < 6:
+            continue  # 제목·태그와 상관없는 말은 아주 자주 나올 때만
         term = f"{a} {b}"
         if any(term in o or o in term for o in out):
             continue
@@ -95,8 +123,9 @@ def series_terms(examples: list[dict], user_keywords: list[str] | None = None, s
         ph = title_phrases(ex.get("title") or "")
         titles += ph[:2]
         tag_l += good_tags(ex.get("tags") or [], ex.get("channel") or "")[:3]
-        hash_l += hashtags(ex.get("description") or "")[:2]
-        tr_l += transcript_topics(ex.get("transcript") or [], 2)
+        hash_l += [h for h in hashtags(ex.get("description") or "") if not _brand(h, ex.get("channel") or "")][:2]
+        anchor = {w for w in _words(" ".join([ex.get("title") or ""] + [str(t) for t in (ex.get("tags") or [])] + [source])) if _keep(w) or re.match(r"[가-힣]", w)}
+        tr_l += transcript_topics(ex.get("transcript") or [], 2, anchor)
     pools += [("예시 제목", titles), ("예시 태그", tag_l), ("설명란 해시태그", hash_l), ("자막에 자주 나온 말", tr_l)]
     # 출처를 번갈아 가며 고른다(한 출처가 검색어를 독차지하지 않게)
     out, seen = [], set()

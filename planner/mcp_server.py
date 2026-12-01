@@ -385,7 +385,7 @@ class Server:
         exs, metas, imgs = [], [], []
         for url in x["examples"][:5]:
             try:
-                t = collect.video_transcript(url)
+                t = collect.video_transcript(url, original=True)
             except Exception as e:  # noqa: BLE001
                 exs.append({"url": url, "error": E._friendly(e)})
                 continue

@@ -146,18 +146,39 @@ def video_info(url: str, original: bool = False) -> dict:
 
 # 유튜브 검색 '업로드 날짜' 필터 (유튜브가 최신순 정렬을 없애서 yt-dlp의 ytsearchdate도 사라졌다)
 _DATE_SP = [(1, "EgIIAg%3D%3D"), (7, "EgIIAw%3D%3D"), (31, "EgIIBA%3D%3D"), (366, "EgIIBQ%3D%3D")]
+# 같은 기간 필터 + '조회수 순' 정렬 (관련도 순 상위 20편만 보면 큰 채널·오래 쌓인 영상 쪽으로 기운다)
+_DATE_SP_VIEWS = [(1, "CAMSAggC"), (7, "CAMSAggD"), (31, "CAMSAggE"), (366, "CAMSAggF")]
+# 검색 나라·언어: 콘봇은 로그인·시청 기록 없이 검색하지만, 유튜브는 접속한 나라·언어로 순서를 정한다.
+# 해외 영상을 찾을 땐 미국·영어 기준으로, 한국어 검색어는 한국·한국어 기준으로 찾는다.
+REGIONS = {"KR": ("KR", "ko"), "US": ("US", "en")}
 
 
-def search_url(query: str, days: int = 30) -> str:
-    sp = next((v for d, v in _DATE_SP if days <= d), _DATE_SP[-1][1])
+def search_url(query: str, days: int = 30, sort: str = "relevance") -> str:
+    table = _DATE_SP_VIEWS if sort == "views" else _DATE_SP
+    sp = next((v for d, v in table if days <= d), table[-1][1])
     return f"https://www.youtube.com/results?search_query={urllib.parse.quote(query)}&sp={sp}"
 
 
-def search(query: str, n: int = 20, days: int = 30) -> list[Video]:
-    """최근 days일 안에 올라온 영상 검색 (유튜브 관련도 순)."""
+def _set_region(ydl, region: str | None) -> None:
+    """로그아웃 상태 유튜브의 나라·언어 설정(PREF 쿠키). 회원 계정·시청 기록과는 상관없다."""
+    if not region or region not in REGIONS:
+        return
+    import http.cookiejar
+    gl, hl = REGIONS[region]
+    ydl.cookiejar.set_cookie(http.cookiejar.Cookie(
+        0, "PREF", f"gl={gl}&hl={hl}", None, False, ".youtube.com", True, True, "/", True, True,
+        None, False, None, None, {}))
+
+
+def search(query: str, n: int = 20, days: int = 30, region: str | None = None, sort: str = "relevance") -> list[Video]:
+    """최근 days일 안에 올라온 영상 검색. 로그인·쿠키 없이(회원 시청 기록과 무관), region이면 그 나라·언어 기준으로.
+    sort='views'면 조회수 순."""
     opts = {**BASE_OPTS, "extract_flat": True, "playlistend": n}
+    if region in REGIONS:
+        opts["extractor_args"] = {"youtube": {"lang": [REGIONS[region][1]]}}
     with YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(search_url(query, days), download=False)
+        _set_region(ydl, region)
+        info = ydl.extract_info(search_url(query, days, sort), download=False)
     return [_to_video(e) for e in (info.get("entries") or [])[:n] if e]
 
 
@@ -201,9 +222,9 @@ def _get_caption(url: str, ydl=None, waits=(0, 3, 8)) -> bytes:
     raise last or RuntimeError("자막을 받지 못했어요")
 
 
-def transcript(info: dict, ydl=None, waits=(0, 3, 8)) -> list[dict]:
-    """[{start: 초, text: 문장}] — json3 형식을 읽는다."""
-    picked = _pick_caption(info)
+def transcript(info: dict, ydl=None, waits=(0, 3, 8), langs=("ko", "en")) -> list[dict]:
+    """[{start: 초, text: 문장}] — json3 형식을 읽는다. langs 순서로 자막 언어를 고른다."""
+    picked = _pick_caption(info, langs)
     if not picked:
         return []
     _, _, formats = picked
@@ -363,12 +384,15 @@ def video_detail(video_url: str, max_comments: int = 40) -> dict:
     }
 
 
-def video_transcript(video_url: str) -> dict:
-    """댓글 없이 제목·길이·자막만 (내 경험 익히기용, 빠르게)."""
+def video_transcript(video_url: str, original: bool = False) -> dict:
+    """댓글 없이 제목·길이·자막만 (내 경험 익히기용, 빠르게). original=True면 원래 언어 자막을 먼저
+    (해외 영상의 검색어는 한국어 번역 자막이 아니라 원래 말에서 뽑아야 한다)."""
     with YoutubeDL({**BASE_OPTS}) as ydl:
         info = ydl.extract_info(video_url, download=False)
+        lang0 = str(info.get("language") or "").split("-")[0]
+        langs = tuple(dict.fromkeys([lang0, "en", "ko"])) if original and lang0 else (("en", "ko") if original else ("ko", "en"))
         try:
-            tr = transcript(info, ydl)
+            tr = transcript(info, ydl, langs=langs)
         except Exception as e:  # noqa: BLE001 — 자막이 막혀도 제목·설명란은 쓴다
             tr = _transcript_other_clients(video_url, str(e))[0] if _busy(e) else []
     return {"id": info.get("id"), "title": info.get("title"), "duration": info.get("duration"),

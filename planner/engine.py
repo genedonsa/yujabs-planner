@@ -306,7 +306,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
                     "channel": info.get("channel") or "", "transcript": []}
             if len(x.setdefault("_ex_meta", [])) < 4:  # 예시 4편까지는 자막도 읽어 그 영상이 실제로 다루는 주제를 검색어로
                 try:
-                    t = collect.video_transcript(url)
+                    t = collect.video_transcript(url, original=True)
                     meta["transcript"] = [r.get("text", "") for r in (t.get("transcript") or [])][:1500]
                     meta["tags"] = meta["tags"] or t.get("tags") or []
                     meta["description"] = meta["description"] or t.get("description") or ""
@@ -321,7 +321,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     search_mode = "series" if has_material else "role"
     if has_material:
         log("시리즈 소재(예시 영상·소재 채널·검색어)로 찾아요. 롤모델 키워드는 시리즈 소재가 없을 때만 써요.")
-    search_terms = [(q(k), k, None, 30) for k in search_kws]
+    search_terms = [(q(k), k, None, 30, "KR", "relevance", None) for k in search_kws]
     for x in ser:  # 시리즈 이름·검색어·예시 제목으로도 찾고, 찾은 영상은 그 시리즈로 묶는다
         d = crit_of[x["name"]]["days"]
         # 시리즈 이름은 예시 영상·검색어가 없을 때만 검색어로 쓴다(이름은 '해외 사례 소개'처럼 검색에 약한 말이 많음)
@@ -330,16 +330,27 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         if not x["search_terms"]:
             x["search_terms"] = [{"term": x["name"], "from": "시리즈 이름"}]
         log(f"시리즈 '{x['name']}' 검색어 {len(x['search_terms'])}개: " + ", ".join(f"{t['term']}({t['from']})" for t in x["search_terms"]))
-        search_terms += [(t["term"][:90], x["name"], x["name"], d) for t in x["search_terms"]]
+        # 해외 시리즈(참고 영상 제목이 한글이 아님)는 영어 검색어를 미국·영어 기준으로, 한국어 검색어는 한국 기준으로 찾는다.
+        # 앞쪽 검색어 6개는 '관련도 순'과 '조회수 순'으로 두 번 본다(상위 20편만 보는 치우침을 줄임).
+        overseas = any(t and not _hangul(t) for t in x["example_titles"])
+        for i, t in enumerate(x["search_terms"]):
+            t["region"] = "KR" if _hangul(t["term"]) or not overseas else "US"
+            for sort in (("relevance", "views") if i < 6 else ("relevance",)):
+                search_terms.append((t["term"][:90], x["name"], x["name"], d, t["region"], sort, t))
     series_found: list[str] = []  # 시리즈 검색에서 나온 채널 (주제가 롤모델과 달라도 그 영상은 본다)
-    for term, label, fmt, days in search_terms:
-        log(f"검색 중: {term}")
+    ser_hits: dict[tuple[str, str], set] = {}  # (시리즈, 채널) → 걸린 검색어들
+    for term, label, fmt, days, region, sort, tref in search_terms:
+        log(f"검색 중: {term} ({'해외·영어' if region == 'US' else '한국'}{' · 조회수 순' if sort == 'views' else ''})")
         try:
-            res = collect.search(term, 20, days=max(days, 7))
+            res = collect.search(term, 20, days=max(days, 7), region=region, sort=sort)
         except Exception as e:
             log(f"  검색 실패 ({str(e)[:60]})")
             continue
+        if tref is not None:
+            tref["found"] = tref.get("found", 0) + len(res)
         for v in res:
+            if fmt and v.channel_id and v.channel_id not in role_ids and not v.is_short:
+                ser_hits.setdefault((fmt, v.channel_id), set()).add(term)
             if not v.channel_id or v.channel_id in role_ids or v.is_short:
                 continue
             found_count[v.channel_id] += 1
@@ -365,6 +376,12 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
             channel_vids.setdefault(ch["id"], (ch, vids))
             series_ch.setdefault(ch["id"], x["name"])
 
+    # 한 시리즈의 서로 다른 검색어 2개 이상에 걸린 채널은 그 시리즈를 꾸준히 다루는 채널로 보고, 검색에 안 걸린 영상까지
+    # 최신순 목록에서 고른다(검색 순위와 상관없는 가장 중립적인 경로).
+    for (fmt_, cid), terms_ in ser_hits.items():
+        if len(terms_) >= 2 and cid not in series_ch and cid not in role_ids:
+            series_ch[cid] = fmt_
+            log(f"시리즈 '{fmt_}' 채널로 더함: 검색어 {len(terms_)}개에 걸린 채널")
     subs = s.get("subs")  # 회원이 고른 구독 리스트 (채널 id → 정보)
     subs = dict(subs) if isinstance(subs, dict) else {}
     removed_subs = set(s.get("subs_removed", []))
@@ -374,6 +391,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     why: Counter = Counter()
     topic_ok: dict[str, bool] = {}
     check_ids += [cid for cid in series_found[:12] if cid not in check_ids]
+    check_ids += [cid for cid in series_ch if cid not in check_ids and cid not in channel_vids]  # 검색어 2개 이상에 걸린 시리즈 채널
     check_ids += [cid for cid in subs if cid not in check_ids]
     for cid in check_ids:
         try:
@@ -499,6 +517,10 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     (HOME / "last_result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     step("done"); log("완료!")
     return result
+
+
+def _hangul(t: str) -> bool:
+    return any("가" <= ch <= "힣" for ch in str(t or ""))
 
 
 # ---------- 자막이 막힐 때: 원본 소리를 직접 받아쓰기 (뒤에서, 한 번만) ----------
