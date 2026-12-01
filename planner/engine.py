@@ -730,6 +730,15 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     for cm in d.get("comments") or []:
         tag = ("고정 댓글 · " if cm.get("pinned") else "") + ("채널 주인 · " if cm.get("by_uploader") else "")
         L.append(f"- ({tag}좋아요 {cm['likes']}) {cm['text'].replace(chr(10), ' ')[:300]}")
+    if d.get("channel_url"):  # '누가'의 권위: 이 채널이 평소 무엇을 얼마나 오래 다뤘나(조회수가 낮아도 쌓인 전문성)
+        try:
+            _, cv = collect.channel_videos(d["channel_url"], 25, original_titles=False)
+            cv = [v for v in cv if not v.is_short and v.id != d.get("id")][:15]
+            if cv:
+                L += ["", "### 이 채널의 평소 영상 (최근 롱폼 · '누가' 판단용: 한 분야를 오래 다뤄 쌓은 전문성이 있는지, 이번 영상이 그 전문 분야를 대중 소재에 섞은 것인지 볼 것)"]
+                L += [f"- {v.title} · 조회 {v.views:,}" + (f" · {v.upload_date.isoformat()}" if v.upload_date else "") for v in cv]
+        except Exception:  # noqa: BLE001 — 못 받아도 기획은 한다
+            pass
     lang = d.get("transcript_lang") or ""
     lang_note = f" — 원래 언어({lang}) 자막. 원문 한 줄은 여기서 그대로 인용하고 한국어 번역은 직접 쓸 것" if lang and lang != "ko" else ""
     L += ["", "### 자막 (시간 포함)" + (" — 유튜브 자막이 막혀 콘봇이 원본 소리를 직접 받아쓴 것. 고유명사·숫자는 틀릴 수 있으니 대사 인용 때 '받아쓰기'라고 적을 것" if heard else lang_note)]
@@ -866,3 +875,21 @@ def frame_section(video: dict, s: dict) -> list[str]:
     return [f"## 대본 틀 ({label})",
             f"({why}. Claude라면: 기획을 쓰기 전에 script_frame(series='{name}')으로 틀 카드를 먼저 만들어 저장하고, "
             "get_planning_material을 다시 부를 것. 회원이 지금 바로 원하면 틀 없이 써도 되지만 그 사실을 기획안 맨 위에 적을 것)", ""]
+
+
+def similar_videos(query: str, n: int = 10) -> list[dict]:
+    """같은 소재 조합의 다른 영상(최근 1년, 조회수 순). '빼 보기'의 근거: 다른 사람·채널도 같은 조합으로 떴다면
+    그 영상이 뜬 가장 큰 이유는 '누가'가 아니라 '무엇'(검증된 소재 조합)이다."""
+    q = re.sub(r"\s+", " ", str(query or "")).strip()[:60]
+    if not q:
+        raise ValueError("찾을 소재를 2~4단어로 넣어 주세요. 예: '치매 계란 전문의'")
+    region = "KR" if re.search(r"[가-힣]", q) else "US"
+    out = []
+    for v in collect.search(q, n=max(n * 2, 20), days=365, region=region, sort="views"):
+        if v.is_short:
+            continue
+        out.append({"title": v.title, "channel": v.channel_name, "views": v.views,
+                    "upload_date": v.upload_date.isoformat() if v.upload_date else None, "url": v.url})
+        if len(out) >= n:
+            break
+    return out

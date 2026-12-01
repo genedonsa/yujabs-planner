@@ -64,6 +64,8 @@ TOOLS = [
      "inputSchema": _o({"name": S}, ["name"])},
     {"name": "script_frame", "description": "대본 틀(말하는 방식) 만들기·저장. 레퍼런스 영상은 '무슨 내용'만 맡고, '어떻게 말할지'(인트로 문장 패턴·공감 끄는 법·근거 놓는 순서·전환 문장·마무리)는 시리즈마다 회원이 고른 '대본 틀 영상'에서 배운다. card 없이 부르면 틀 영상(없으면 회원 채널 인기 영상)의 자막과 '틀 카드' 쓰는 법을 준다. 카드를 다 쓰면 같은 series로 card를 넣어 다시 불러 저장한다. series를 비우면 시리즈 없는 영상에 쓰는 기본 틀. get_planning_material이 '대본 틀이 없어요'라고 하면 먼저 이걸 하세요.",
      "inputSchema": _o({"series": S, "card": {"type": "string", "description": "완성한 틀 카드(마크다운). 넣으면 저장한다"}}, [])},
+    {"name": "similar_videos", "description": "같은 소재 조합의 다른 영상(최근 1년, 조회수 순 10편). 기획안 '원본은 왜 떴나'에서 ★를 붙이기 전에 빼 보기 근거로 쓴다: 다른 사람·채널도 같은 조합으로 많이 봤다면 ★는 '누가'가 아니라 '무엇'(검증된 소재 조합). query는 핵심 소재 조합 2~4단어(예: '치매 계란 전문의', '코스트코 와인').",
+     "inputSchema": _o({"query": S}, ["query"])},
     {"name": "manage_edit_style", "description": "편집 스타일 이름 바꾸기·지우기. action 'rename'(name→new_name) | 'delete'(name, 회원에게 먼저 확인. 폴더는 휴지통으로 가서 되살릴 수 있어요). 기본 스타일('유잡스 기본'·'깔끔 자막')은 못 바꿔요.",
      "inputSchema": _o({"action": S, "name": S, "new_name": S}, ["action", "name"])},
     {"name": "remove_role_model", "description": "롤모델 하나 빼기(주소·이름·@핸들). 설정, 지난 점검 결과, 그 롤모델로 그린 미래 채널까지 같이 빠져요. 회원에게 먼저 확인하세요.",
@@ -373,6 +375,15 @@ class Server:
             raise Need(str(e))
         R.save_settings(s)
         return {"series": cur, "next": "참고 영상·검색어를 바꿨으면 회원에게 묻고 start_analysis로 다시 찾으세요(몇 분)."}
+
+    def t_similar_videos(self, a):
+        from . import engine as E
+        try:
+            rows = E.similar_videos(str(a.get("query") or ""))
+        except ValueError as e:
+            raise Need(str(e))
+        return {"query": a.get("query"), "videos": rows,
+                "how_to_use": "이 소재 조합으로 다른 채널·다른 사람의 영상도 크게 봤다면 원본이 뜬 ★는 '무엇'(검증된 조합)이다. 원본만 유독 높다면 '누가'·'언제'·'어떻게'를 의심해 본다."}
 
     def t_script_frame(self, a):
         from . import engine as E
