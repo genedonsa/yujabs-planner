@@ -404,6 +404,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
 
     # 한 시리즈의 서로 다른 검색어 2개 이상에 걸린 채널은 그 시리즈를 꾸준히 다루는 채널로 보고, 검색에 안 걸린 영상까지
     # 최신순 목록에서 고른다(검색 순위와 상관없는 가장 중립적인 경로).
+    explicit_ser = set(series_ch)  # 회원이 넣은 참고 영상·소재 채널(이 채널 영상은 주제 거르기 없이 다 본다)
     auto_ser: set[str] = set()  # 검색으로 넓힌 시리즈 채널(회원이 넣은 채널이 아님) → 주제 맞는 영상만
     for (fmt_, cid), terms_ in ser_hits.items():
         if len(terms_) >= 2 and cid not in series_ch and cid not in role_ids:
@@ -477,7 +478,9 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     refs, seen = [], set()
     words_of = {x["name"]: " ".join([x["name"]] + x["keywords"]) for x in ser}
     from . import keywords as KW
-    topic_of = {x["name"]: KW.topic_words([t["term"] for t in x.get("search_terms") or []] + (x.get("example_titles") or []) + [x.get("source") or ""]) for x in ser}
+    topic_of = {x["name"]: (KW.core_words(x.get("example_titles") or [], x.get("source") or "")
+                            or KW.topic_words([t["term"] for t in x.get("search_terms") or []] + (x.get("example_titles") or []) + [x.get("source") or ""]))
+                for x in ser}
     for cid, (ch, vids) in channel_vids.items():
         source = ("롤모델" if cid in role_ids else "시리즈 채널" if cid in series_ch else
                   "구독 리스트" if cid in subs else "키워드 검색")
@@ -532,7 +535,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         f_ = r.get("format")
         if f_ in crit_of and prev_days.get(f_) and crit_of[f_]["days"] < prev_days[f_] and (r.get("age") or 0) > crit_of[f_]["days"]:
             continue  # 회원이 기간을 줄였으면 새 기간 밖 영상은 다시 넣지 않는다
-        if (r.get("channel_id") in auto_ser or r.get("source") == "키워드 검색") and f_ in topic_of and \
+        if r.get("channel_id") not in explicit_ser and r.get("source") in ("시리즈 채널", "키워드 검색") and f_ in topic_of and \
                 not KW.on_topic(str(r.get("title", "")) + " " + str(r.get("orig_title", "")), topic_of.get(f_, set())):
             continue  # 지난번에 넓힌 채널에서 들어온 주제 밖 영상은 다시 넣지 않는다
         r = dict(r) if (only and r.get("format") != only) else dict(r, seen_before=True)  # 더 찾지 않은 시리즈는 그대로

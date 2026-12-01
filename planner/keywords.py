@@ -185,3 +185,23 @@ def on_topic(title: str, words: set[str]) -> bool:
         elif re.search(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])", low):
             return True
     return False
+
+
+ALIASES = {"ai": {"인공지능"}, "youtube": {"유튜브", "유튜버"}, "youtuber": {"유튜버"}, "money": {"돈"},
+           "business": {"사업", "비즈니스"}, "startup": {"스타트업", "창업"}}
+
+
+def core_words(example_titles: list[str], source: str = "") -> set[str]:
+    """시리즈의 '핵심 주제 말': 참고 영상 제목 2개 이상에 함께 나온 말(+ '어떤 원본' 칸의 말).
+    예) 참고 영상 세 개 제목에 모두 'AI' → 'ai'. 검색어 한 개에서 온 말('Nobel', 'self improvement')로
+    노벨상 발표·자기계발 영상이 끼지 않게 한다. 참고 영상이 1개뿐이면 빈 집합(그땐 검색어 전체로 본다)."""
+    cnt: Counter = Counter()
+    for t in example_titles or []:
+        for w in {x for x in topic_words([t]) if " " not in x}:
+            cnt[w] += 1
+    core = {w for w, c in cnt.items() if c >= 2}
+    for w in list(core):  # 한국어 제목(자동 번역 포함)에서도 알아보게
+        core |= ALIASES.get(w, set())
+    if source.strip():
+        core |= {x for x in topic_words([source]) if " " not in x}
+    return core
