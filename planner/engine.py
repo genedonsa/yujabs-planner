@@ -630,10 +630,11 @@ def transcript_block(tr: list[dict], budget: int, vid: str = "") -> str:
     for win in (12, 20, 30, 45, 60, 90):
         out, cur, t0 = [], [], None
         for x in tr:
+            st = float(x.get("start") or 0)
             if t0 is None:
-                t0 = x["start"]
-            cur.append(str(x["text"]).replace("\n", " ").strip())
-            if x["start"] - t0 >= win:
+                t0 = st
+            cur.append(str(x.get("text") or "").replace("\n", " ").strip())
+            if st - t0 >= win:
                 out.append(f"[{ts(t0)}] " + " ".join(cur))
                 cur, t0 = [], None
         if cur:
@@ -649,7 +650,7 @@ def transcript_block(tr: list[dict], budget: int, vid: str = "") -> str:
     if not m:
         return kept + "\n(자막이 너무 길어 여기까지만 넣었어요. 뒷부분은 원본 영상에서 확인할 것)"
     sec = sum(int(p) * 60 ** i for i, p in enumerate(reversed(m.group(1).split(":"))))
-    end = ts(tr[-1]["start"])
+    end = ts(tr[-1].get("start") or 0)
     how = (f"get_planning_material(video='https://youtu.be/{vid}', transcript_from={sec})" if vid
            else f"get_planning_material(같은 영상, transcript_from={sec})")
     return kept + (f"\n(자막이 길어 {m.group(1)} 앞까지만 넣었어요. 영상 끝은 {end}. "
@@ -709,6 +710,7 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     if rm:
         L += ["## 롤모델은 영상에서 무엇으로 연결했나 (롤모델 점검 결과, 최근 영상 설명란 기준. 이 영상 끝에 내 상품을 어떻게 연결할지 참고하고, "
               "내 상품이 아직 없으면 남의 상품(제휴 링크·공동구매·다른 강사 강의) 연결도 제안할 것)", rm, ""]
+    L += frame_section(video, s)
     L += [
           f"## 레퍼런스: {d.get('title')}",
           f"- 링크: https://youtu.be/{d.get('id')}",
@@ -766,3 +768,99 @@ def transcript_rest(vid: str, from_sec: float, budget: int = 60_000) -> str:
                 " — 콘봇이 원본 소리를 받아쓴 것" if data.get("heard") else "")
             return head + "\n" + transcript_block(tr, budget, vid)
     raise ValueError("이 영상의 기획 자료를 아직 안 받았어요. 먼저 get_planning_material(video=…)을 transcript_from 없이 부르세요.")
+
+
+# ---------- 대본 틀: '어떻게 말할지'는 레퍼런스와 따로, 시리즈마다 회원이 고른 영상에서 배운다 ----------
+FRAME_BUDGET = 26_000  # 틀 영상 한 편당 자막 글자(두 편이면 약 5만 자)
+FRAME_FALLBACK = ("이 자막들에서 '말하는 방식'만 뽑아 틀 카드를 쓰세요(내용은 버림): 구간 순서와 각 구간의 역할, 구간별 시간 비율, "
+                  "인트로 첫 문장 패턴, 공감을 끄는 방식, 근거를 놓는 순서, 구간을 넘기는 전환 문장, 마무리·구독 유도 방식, "
+                  "자주 쓰는 말투·문장 길이. 각 항목에 자막 속 실제 문장 예시를 짧게(시간 포함) 붙이세요.")
+
+
+def _vid_of(u: str) -> str:
+    m = re.search(r"(?:v=|youtu\.be/|/shorts/|/live/)([A-Za-z0-9_-]{11})", u or "")
+    return m.group(1) if m else ""
+
+
+def frame_sources(name: str, s: dict) -> tuple[list[str], str]:
+    """틀을 배울 영상 주소와 어디서 왔는지. 시리즈에 넣은 틀 영상 → 없으면 회원 채널 조회수 상위 영상 2편."""
+    from . import series as SR
+    x = next((y for y in SR.load(s) if y["name"] == name), None) if name else None
+    if x and x.get("frames"):
+        return x["frames"][:SR.FRAME_MAX], "회원이 고른 대본 틀 영상"
+    me = json.loads((HOME / "me.json").read_text(encoding="utf-8")) if (HOME / "me.json").exists() else {}
+    return [f"https://youtu.be/{t['id']}" for t in (me.get("top") or [])[:2] if t.get("id")], "내 채널 조회수 상위 영상(틀 영상을 안 넣어서)"
+
+
+def frame_state(name: str, s: dict) -> dict:
+    """{card, stale, urls, origin}. 카드를 만든 뒤 틀 영상을 바꿨으면 stale."""
+    from . import series as SR
+    urls, origin = frame_sources(name, s)
+    x = next((y for y in SR.load(s) if y["name"] == name), None) if name else None
+    if x:
+        card, made = x.get("frame_card") or "", x.get("frame_from") or []
+    else:
+        d = s.get("frame_default") or {}
+        card, made = str(d.get("card") or ""), list(d.get("from") or [])
+    ids = [_vid_of(u) for u in urls]
+    return {"card": card, "stale": bool(card) and sorted(ids) != sorted(made), "urls": urls, "origin": origin}
+
+
+def frame_material(name: str) -> str:
+    from . import gate, run as R
+    s = R.load_settings()
+    urls, origin = frame_sources(name, s)
+    if not urls:
+        raise ValueError("틀을 배울 영상이 없어요. 시리즈의 '대본 틀 영상'에 말하는 방식을 따라 하고 싶은 영상 링크를 넣거나, 설정에서 내 채널을 넣어 주세요.")
+    try:
+        how = gate.text("frame_prompt", s) or FRAME_FALLBACK
+    except Exception:  # noqa: BLE001
+        how = FRAME_FALLBACK
+    L = [how, "", "---", "", f"# 대본 틀 자료 — {'시리즈: ' + name if name else '기본 틀(시리즈 없는 영상용)'}", f"- 틀을 배울 영상: {origin}", ""]
+    from .bundle import ts
+    for u in urls:
+        try:
+            t = collect.video_transcript(u, original=True)
+        except Exception as e:  # noqa: BLE001
+            L += [f"## {u}", f"(자막을 못 받았어요: {_friendly(e)})", ""]
+            continue
+        tr = t.get("transcript") or []
+        L += [f"## {t.get('title') or u}", f"- 링크: {u} · 길이 {ts(t.get('duration') or 0)}", "",
+              transcript_block(tr, FRAME_BUDGET) if tr else "(자막 없음)", ""]
+    L.append(f"(콘봇 메모: 틀 카드를 다 쓰면 script_frame(series='{name}', card=카드 전문)으로 저장하세요. "
+             "그다음 기획은 get_planning_material을 다시 부르면 이 카드가 함께 와요.)")
+    return "\n".join(L)
+
+
+def save_frame_card(name: str, card: str) -> dict:
+    from . import run as R, series as SR
+    s = R.load_settings()
+    urls, origin = frame_sources(name, s)
+    ids = [_vid_of(u) for u in urls]
+    if name:
+        x = next((y for y in SR.load(s) if y["name"] == name), None)
+        if not x:
+            raise ValueError(f"'{name}' 시리즈를 찾지 못했어요. list_series로 이름을 확인하세요.")
+        SR.upsert(s, {**x, "frame_card": card, "frame_from": ids}, name, HOME)
+    else:
+        s["frame_default"] = {"card": card[:6000], "from": ids}
+    R.save_settings(s)
+    return {"saved": name or "기본 틀", "from": origin, "videos": urls,
+            "next": "이제 get_planning_material로 기획 자료를 받으면 이 틀 카드가 함께 와요. 대본은 카드의 구간 순서·문장 패턴을 따르세요."}
+
+
+def frame_section(video: dict, s: dict) -> list[str]:
+    """기획 자료에 넣을 '대본 틀' 칸."""
+    name = video.get("format") or ""
+    from . import series as SR
+    if name and not any(x["name"] == name for x in SR.load(s)):
+        name = ""
+    st = frame_state(name, s)
+    label = f"'{name}' 시리즈" if name else "기본 틀"
+    if st["card"] and not st["stale"]:
+        return [f"## 대본 틀 ({label}의 말하는 방식 — {st['origin']}에서 배움. 레퍼런스는 '무슨 내용', 이 틀은 '어떻게 말할지'. 대본은 이 틀의 구간 순서·문장 패턴을 따를 것)",
+                st["card"], ""]
+    why = "틀 영상을 바꿔서 카드를 다시 만들어야 해요" if st["stale"] else "아직 대본 틀 카드가 없어요"
+    return [f"## 대본 틀 ({label})",
+            f"({why}. Claude라면: 기획을 쓰기 전에 script_frame(series='{name}')으로 틀 카드를 먼저 만들어 저장하고, "
+            "get_planning_material을 다시 부를 것. 회원이 지금 바로 원하면 틀 없이 써도 되지만 그 사실을 기획안 맨 위에 적을 것)", ""]

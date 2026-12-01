@@ -24,6 +24,7 @@ DEFAULT_MODES = {
             "desc": "최근 90일, 평소의 2배 이상, 조회 10만 이상. 오래 가는 주제 시리즈에 맞아요."},
 }
 MAX_SERIES = 6
+FRAME_MAX = 2  # 시리즈마다 대본 틀 영상 1~2개
 PERIODS = {7: "최근 1주", 30: "최근 1달", 90: "최근 3달"}
 DEFAULT_DAYS = 30
 MODE_DAYS = {"weekly": 7, "hidden": 30, "big": 90}
@@ -121,7 +122,11 @@ def normalize(items, mode_keys=None) -> list[dict]:
         out.append({"name": name, "desc": desc, "who": who, "source": src, "action": act, "days": snap_days(it),
                     "examples": [u for u in _clean_list(it.get("examples"), 10) if re.search(r"youtu\.?be", u)],
                     "channels": _clean_list(it.get("channels"), 8),
-                    "keywords": _clean_list(it.get("keywords"), 12)})
+                    "keywords": _clean_list(it.get("keywords"), 12),
+                    # 대본 틀: 이 시리즈를 '어떻게 말할지' 배울 영상(레퍼런스와 별개)과, Claude가 그 영상에서 뽑아 둔 틀 카드
+                    "frames": [u for u in _clean_list(it.get("frames"), 10) if re.search(r"youtu\.?be", u)][:FRAME_MAX],
+                    "frame_card": str(it.get("frame_card") or "").strip()[:6000],
+                    "frame_from": _clean_list(it.get("frame_from"), FRAME_MAX)})
         if len(out) >= MAX_SERIES:
             break
     return out

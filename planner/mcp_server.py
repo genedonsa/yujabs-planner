@@ -62,6 +62,8 @@ TOOLS = [
      "inputSchema": _o({"action": S, "name": S, "series": {"type": "object"}}, ["action"])},
     {"name": "series_keywords", "description": "시리즈 검색어 늘리기. 그 시리즈의 예시 영상(썸네일 사진·제목·태그·해시태그·자막에 자주 나온 말)과 콘봇이 자동으로 만든 검색어를 준다. 썸네일 글자와 썸네일 인물(유명한 사람이면 이름), 제목·자막의 핵심 주제를 보고 유튜브에서 비슷한 영상을 찾을 짧은 검색어(2~5단어, 원본 언어와 한국어 섞어) 6~10개를 만들어 edit_series(action 'update', name, series {keywords:[...]})로 저장한다. 자동 검색어와 겹치는 말은 빼고, 너무 넓은 말('AI', 'money')만 단독으로 쓰지 않는다.",
      "inputSchema": _o({"name": S}, ["name"])},
+    {"name": "script_frame", "description": "대본 틀(말하는 방식) 만들기·저장. 레퍼런스 영상은 '무슨 내용'만 맡고, '어떻게 말할지'(인트로 문장 패턴·공감 끄는 법·근거 놓는 순서·전환 문장·마무리)는 시리즈마다 회원이 고른 '대본 틀 영상'에서 배운다. card 없이 부르면 틀 영상(없으면 회원 채널 인기 영상)의 자막과 '틀 카드' 쓰는 법을 준다. 카드를 다 쓰면 같은 series로 card를 넣어 다시 불러 저장한다. series를 비우면 시리즈 없는 영상에 쓰는 기본 틀. get_planning_material이 '대본 틀이 없어요'라고 하면 먼저 이걸 하세요.",
+     "inputSchema": _o({"series": S, "card": {"type": "string", "description": "완성한 틀 카드(마크다운). 넣으면 저장한다"}}, [])},
     {"name": "manage_edit_style", "description": "편집 스타일 이름 바꾸기·지우기. action 'rename'(name→new_name) | 'delete'(name, 회원에게 먼저 확인. 폴더는 휴지통으로 가서 되살릴 수 있어요). 기본 스타일('유잡스 기본'·'깔끔 자막')은 못 바꿔요.",
      "inputSchema": _o({"action": S, "name": S, "new_name": S}, ["action", "name"])},
     {"name": "remove_role_model", "description": "롤모델 하나 빼기(주소·이름·@핸들). 설정, 지난 점검 결과, 그 롤모델로 그린 미래 채널까지 같이 빠져요. 회원에게 먼저 확인하세요.",
@@ -371,6 +373,17 @@ class Server:
             raise Need(str(e))
         R.save_settings(s)
         return {"series": cur, "next": "참고 영상·검색어를 바꿨으면 회원에게 묻고 start_analysis로 다시 찾으세요(몇 분)."}
+
+    def t_script_frame(self, a):
+        from . import engine as E
+        name = str(a.get("series") or "").strip()
+        card = str(a.get("card") or "").strip()
+        try:
+            if card:
+                return E.save_frame_card(name, card)
+            return E.frame_material(name)
+        except ValueError as e:
+            raise Need(str(e))
 
     def t_series_keywords(self, a):
         from . import collect, engine as E, keywords as KW, run as R

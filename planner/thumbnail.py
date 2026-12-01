@@ -139,18 +139,30 @@ def compose(background: Path, line1: str, line2: str, out: Path,
     return out
 
 
-def lines_from_plan(md: str) -> tuple[str, str]:
-    """기획안의 '썸네일 시안용 문구' 칸(```1. 윗줄 / 아랫줄```)에서 첫 시안을 꺼낸다."""
+def options_from_plan(md: str) -> list[dict]:
+    """기획안의 '썸네일 시안용 문구' 칸에서 시안 문구들: ```A. 윗줄 / 아랫줄``` · ```1. 윗줄 / 아랫줄``` 모두."""
     import re
     i = md.find("썸네일 시안용 문구")
     if i < 0:
-        return "", ""
-    for line in md[i:].splitlines()[1:12]:
-        t = re.sub(r"^\s*(?:\d+[.)]|[-*])\s*", "", line.strip().strip("`")).strip()
+        return []
+    out = []
+    for line in md[i:].splitlines()[1:14]:
+        raw = line.strip().strip("`").strip()
+        if raw.startswith("#"):
+            break
+        m = re.match(r"^(?:([A-Za-z]|\d+)\s*[.)안:]\s*|[-*]\s*)?(.*)$", raw)
+        label, t = (m.group(1) or ""), m.group(2).strip()
+        t = re.sub(r"\s*[—(（].*$", "", t) if "/" in t.split("—")[0] else t  # 뒤의 설명(— 원본 규칙 ✓ …)은 뺀다
         if "/" in t:
             a, _, b = t.partition("/")
-            return a.strip().strip('"“”'), b.strip().strip('"“”')
-    return "", ""
+            out.append({"label": label.upper(), "top": a.strip().strip('"“”'), "bottom": b.strip().strip('"“”')})
+    return out
+
+
+def lines_from_plan(md: str) -> tuple[str, str]:
+    """첫 시안(보통 A안)."""
+    o = options_from_plan(md)
+    return (o[0]["top"], o[0]["bottom"]) if o else ("", "")
 
 
 def make_plan_thumb(folder: Path, video_id: str, top: str, bottom: str, s: dict) -> Path:
