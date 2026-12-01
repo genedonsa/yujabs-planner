@@ -52,7 +52,7 @@ def run(tmp_path, monkeypatch):
         ch, v = CH[key]
         return dict(ch), list(v)
     monkeypatch.setattr(collect, "channel_videos", channel_videos)
-    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30: [CH["UCedu"][1][0], CH["UCtrv"][1][-1], CH["UCkor"][1][0], CH["UCmid"][1][0]])
+    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30, **k: [CH["UCedu"][1][0], CH["UCtrv"][1][-1], CH["UCkor"][1][0], CH["UCmid"][1][0]])
     monkeypatch.setattr(collect, "video_transcript", lambda url: {"transcript": [{"text": "저는 회사를 다니며 유튜브를 했어요."}]})
     s = {"my_channel": "https://www.youtube.com/@me", "role_models": ["https://www.youtube.com/@role", "https://www.youtube.com/@role2"],
          "formats": [], "subs": {"UCold": {"name": "예전자동", "auto": True}, "UCmine": {"name": "직접넣음"}},
@@ -92,7 +92,7 @@ def test_series_modes_and_channels(tmp_path, monkeypatch):
         ch, v = chans[key]
         return dict(ch), list(v)
     monkeypatch.setattr(collect, "channel_videos", channel_videos)
-    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30: [])
+    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30, **k: [])
     monkeypatch.setattr(collect, "video_transcript", lambda url: {"transcript": []})
     base = {"my_channel": "https://www.youtube.com/@me", "role_models": ["https://www.youtube.com/@role"], "formats": ["옛 포맷"]}
     s = dict(base, series=[{"name": "해외 성공 사례", "desc": "해외 유튜브 성공 사례 소개", "mode": "hidden",
@@ -146,7 +146,7 @@ def test_series_examples(tmp_path, monkeypatch):
     monkeypatch.setattr(collect, "channel_videos", channel_videos)
     monkeypatch.setattr(collect, "video_info", lambda url, original=False: {"id": "EXAMPLE0001", "title": "Failed Small Channel Got 650K Views",
                                                                             "channel_id": "UCex", "views": 15000})
-    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30: (searched.append((q, days)) or ([hit] if "650K" in q else [])))
+    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30, **k: (searched.append((q, days)) or ([hit] if "650K" in q else [])))
     monkeypatch.setattr(collect, "video_transcript", lambda url: {"transcript": []})
     s = {"my_channel": "https://www.youtube.com/@me", "role_models": ["https://www.youtube.com/@role"],
          "series": [{"name": "해외 성공 사례", "mode": "hidden", "examples": ["https://youtu.be/EXAMPLE0001"]}]}
@@ -191,7 +191,7 @@ def test_series_first_search(tmp_path, monkeypatch):
     searched = []
     monkeypatch.setattr(collect, "channel_videos", channel_videos)
     monkeypatch.setattr(collect, "video_info", lambda url, original=False: {"id": "EXAMPLE0002", "title": "My Example Title", "channel_id": "UCedu"})
-    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30: (searched.append(q) or []))
+    monkeypatch.setattr(collect, "search", lambda q, n=20, days=30, **k: (searched.append(q) or []))
     monkeypatch.setattr(collect, "video_transcript", lambda url: {"transcript": []})
     base = {"my_channel": "https://www.youtube.com/@me", "role_models": ["https://www.youtube.com/@role"], "kw_added": ["내가넣은말"]}
     r = E.analyze({**base, "series": [{"name": "사례", "mode": "hidden", "examples": ["https://youtu.be/EXAMPLE0002"]}]}, log=lambda m: None)

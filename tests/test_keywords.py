@@ -10,11 +10,12 @@ def test_title_phrases_are_short_and_natural():
 def test_series_terms_mix_sources():
     ex = [{"title": "Nobel Economist: Where He Sees the Real Money in AI", "tags": ["Daron Acemoglu", "AI economy"],
            "description": "#economics", "channel": "Bloomberg",
-           "transcript": ["the labor market", "labor market change", "labor market and AI", "productivity growth", "productivity growth now", "productivity growth again"]}]
+           "transcript": ["real money", "the real money is", "real money again", "need sure", "need sure", "need sure", "need sure"]}]
     terms = K.series_terms(ex, [], "해외 AI 석학 인터뷰")
     froms = {t["from"] for t in terms}
     assert {"회원이 쓴 원본 설명", "예시 제목", "예시 태그", "설명란 해시태그", "자막에 자주 나온 말"} <= froms
     assert any(t["term"] == "Daron Acemoglu" for t in terms)
+    assert any(t["term"] == "real money" for t in terms) and not any(t["term"] == "need sure" for t in terms)
     assert terms[-1]["from"] == "예시 원래 제목"  # 긴 원래 제목은 맨 끝에 한 번만
     assert len({t["term"].lower() for t in terms}) == len(terms)
 
@@ -25,3 +26,7 @@ def test_series_sentence_reads_naturally():
     assert SR.sentence("유튜브를 막 시작한 직장인", "해외 유튜버 성공 사례", "첫 영상 주제 3개 정하기").startswith("유튜브를 막 시작한 직장인이 ")
     x = SR.normalize([{"name": "a", "who": "40대", "source": "AI 뉴스", "action": "툴 써 보기"}])[0]
     assert x["desc"].endswith("AI 뉴스를 보고 툴 써 보게 돕는 시리즈") and x["source"] == "AI 뉴스"
+
+
+def test_brand_tags_dropped():
+    assert K.good_tags(["silicon valley girl podcast", "future of work"], "Silicon Valley Girl") == ["future of work"]
