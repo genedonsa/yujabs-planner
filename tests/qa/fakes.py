@@ -47,8 +47,14 @@ collect.video_info = lambda url, original=False: {"id": "EXAMPLEVID1", "title": 
 collect.video_detail = lambda url, n=40: {"id": "X", "title": "t", "channel": "c", "duration": 600, "views": 1000, "upload_date": "20261101",
                                           "description": "d", "comments": [{"text": "40대 직장인인데 도움 됐어요", "likes": 12, "by_uploader": False}],
                                           "comment_count": 1, "transcript": [{"start": 1.0, "text": "안녕하세요"}], "thumbnail": ""}
-collect.video_transcript = lambda url: {"transcript": [{"text": "저는 회사를 다니며 유튜브를 했어요."}]}
-collect.save_thumbnail = lambda vid, dest: dest
+collect.video_transcript = lambda url, **k: {"transcript": [{"text": "저는 회사를 다니며 유튜브를 했어요."}]}
+def _thumb(vid, dest):  # 원본 썸네일 대신 회색 그림(인터넷 없이 '우리 썸네일 시안'을 만들 수 있게)
+    from PIL import Image
+    Image.new("RGB", (1280, 720), (90, 110, 130)).save(dest, "JPEG")
+    return dest
+
+
+collect.save_thumbnail = _thumb
 WEEKLY = 'id,url,title,channel,views,ratio,note,post_date,post_title\n"abcdefghijk","","주간 급상승 영상","채널A","50000","5.2","왜 터졌나: 테스트","2026-11-27","11월 4주차"\n'
 
 
