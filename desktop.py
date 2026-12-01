@@ -528,6 +528,39 @@ class Api:
             self._rc = rolecheck.Job()
         return self._rc.status(E.HOME)
 
+    # ---- 내가 찾은 영상 (링크로 기획하기) ----
+    def link_list(self) -> list:
+        from planner import linkref
+        return linkref.load(E.HOME)
+
+    def link_add(self, url: str) -> dict:
+        """유튜브 링크 → 평소 대비 배수까지 붙인 카드. 넣은 영상은 '내가 찾은 영상'에 남는다."""
+        from planner import linkref
+        try:
+            return {"ok": True, "ref": linkref.add(url, E.HOME)}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"영상을 읽지 못했어요. 주소를 확인하거나 잠시 뒤 다시 해 주세요. ({str(e)[:60]})"}
+
+    def link_remove(self, vid: str) -> dict:
+        from planner import linkref
+        linkref.remove(E.HOME, str(vid or ""))
+        return {"ok": True}
+
+    def clipboard_link(self) -> dict:
+        """방금 복사한 글이 유튜브 영상 링크면 그 주소(창으로 돌아올 때 '이 영상으로 기획할까요?'를 묻기 위해).
+        유튜브 링크가 아니면 아무것도 돌려주지 않는다(다른 복사 내용은 보지도 남기지도 않음)."""
+        from planner import clipboard, linkref
+        try:
+            t = (clipboard.read() or "").strip()
+        except Exception:  # noqa: BLE001
+            return {}
+        if len(t) > 300:
+            return {}
+        vid = linkref.video_id(t)
+        return {"id": vid, "url": f"https://youtu.be/{vid}"} if vid else {}
+
     def example_info(self, url: str) -> dict:
         """시리즈 예시 영상 미리 보기 + 찾기 방식 추천."""
         return SR.example_info(url)
