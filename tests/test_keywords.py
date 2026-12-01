@@ -52,8 +52,38 @@ def test_transcript_block_fits_and_keeps_end():
     tr = [{"start": i * 2.5, "text": "word " * 5} for i in range(1800)]  # 75분 인터뷰(말 약 1만 개)
     b = E.transcript_block(tr, 60_000)
     assert len(b) <= 60_000 and "[1:14:" in b and "여기까지만" not in b  # 끝까지 담는다
-    tiny = E.transcript_block(tr, 3_000)
-    assert len(tiny) <= 3_100 and "여기까지만" in tiny
+    tiny = E.transcript_block(tr, 3_000, "ZBGh-Mw7UV0")
+    assert "앞까지만" in tiny and "transcript_from=" in tiny and "1:14:" in tiny  # 이어 받는 법과 영상 끝을 알려 줌
+    sec = int(tiny.split("transcript_from=")[1].split(")")[0])
+    last = tiny.split("\n(자막이 길어")[0].splitlines()[-1]
+    assert 0 < sec and last.startswith("[")  # 넣은 마지막 문단 다음부터 이어진다
+
+
+def test_transcript_rest(tmp_path, monkeypatch):
+    import json
+    from planner import engine as E
+    monkeypatch.setattr(E, "HOME", tmp_path)
+    d = tmp_path / "기획" / "2026-12-01_abcdefghijk"
+    d.mkdir(parents=True)
+    tr = [{"start": i * 2.5, "text": "word " * 5} for i in range(1800)]
+    (d / "원본자막.json").write_text(json.dumps({"tr": tr}), encoding="utf-8")
+    first = E.transcript_block(tr, 20_000, "abcdefghijk")
+    sec = int(first.split("transcript_from=")[1].split(")")[0])
+    rest = E.transcript_rest("abcdefghijk", sec, 60_000)
+    assert "자막 이어서" in rest and "[1:14:" in rest and "앞까지만" not in rest
+
+
+def test_pick_caption_prefers_original_over_dub_translation():
+    from planner import collect as C
+    info = {"automatic_captions": {
+        "en": [{"ext": "json3", "url": "https://x/?lang=nl&tlang=en"}, {"ext": "json3", "url": "https://x/?lang=en"}],
+        "en-orig": [{"ext": "json3", "url": "https://x/?lang=en&kind=asr"}],
+        "ko": [{"ext": "json3", "url": "https://x/?lang=nl&tlang=ko"}]}}
+    key, kind, fmts = C._pick_caption(info, ("en", "ko"))
+    assert key == "en-orig" and "tlang" not in fmts[0]["url"]
+    info["automatic_captions"].pop("en-orig")
+    key, _, fmts = C._pick_caption(info, ("en", "ko"))
+    assert key == "en" and "tlang" not in fmts[0]["url"]  # 같은 언어 안에서도 번역 아닌 것 먼저
 
 
 def test_core_words_shared_by_examples():
