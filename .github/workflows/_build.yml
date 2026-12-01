@@ -22,9 +22,20 @@ jobs:
           mkdir -p "$HOME/actions-toolcache"
           echo "AGENT_TOOLSDIRECTORY=$HOME/actions-toolcache" >> "$GITHUB_ENV"
           echo "RUNNER_TOOL_CACHE=$HOME/actions-toolcache" >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v5
+      - if: runner.environment != 'self-hosted'
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # 맥미니: GitHub용 파이썬 설치기는 /Users/runner에만 깔려서, uv로 내 홈 폴더에 파이썬 3.12를 따로 만든다
+      - name: Python 3.12 (Mac mini)
+        if: runner.environment == 'self-hosted'
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+          V="$HOME/cornbot-build/py312"
+          [ -x "$V/bin/python" ] || uv venv --seed --python 3.12 "$V"
+          echo "$V/bin" >> "$GITHUB_PATH"
+          "$V/bin/python" --version
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
