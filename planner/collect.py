@@ -117,6 +117,8 @@ def _korean_titles(url: str, limit: int, ch: dict, vids: list[Video]) -> None:
     ko = {e.get("id"): e.get("title") for e in info.get("entries") or [] if e and e.get("title")}
     for v in vids:
         if ko.get(v.id):
+            if ko[v.id] != v.title:
+                v.extra["orig_title"] = v.title  # 원래(영어) 제목은 주제 맞는지 볼 때 쓴다
             v.title = ko[v.id]
     name = (info.get("channel") or info.get("title") or "").replace(" - Videos", "").replace(" - 동영상", "")
     if name:

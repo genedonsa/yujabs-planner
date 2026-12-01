@@ -147,3 +147,34 @@ def series_terms(examples: list[dict], user_keywords: list[str] | None = None, s
         if t and t.lower() not in seen:
             out.append({"term": t, "from": "예시 원래 제목"})
     return out
+
+
+TOPIC_STOP = {"how", "why", "what", "life", "changed", "months", "years", "days", "matter", "most", "skills", "become", "best", "real", "sees", "members", "dangerously", "where", "with"}
+
+
+def topic_words(texts: list[str]) -> set[str]:
+    """시리즈 주제 낱말(검색어·예시 제목·'어떤 원본'에서). 'ai'처럼 짧아도 대문자 약어는 남긴다."""
+    out = set()
+    for t in texts:
+        for w in _words(t):
+            lw = w.lower()
+            if re.match(r"[가-힣]", w):
+                w2 = KO_TAIL.sub("", w)
+                if len(w2) >= 2 and w2 not in KO_STOP:
+                    out.add(w2)
+            elif (len(lw) >= 4 and lw not in STOP and lw not in TOPIC_STOP) or (w.isupper() and 2 <= len(w) <= 4):
+                out.add(lw)
+    return out
+
+
+def on_topic(title: str, words: set[str]) -> bool:
+    if not words:
+        return True
+    low = (title or "").lower()
+    for w in words:
+        if re.match(r"[가-힣]", w):
+            if w in title:
+                return True
+        elif re.search(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])", low):
+            return True
+    return False

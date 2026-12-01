@@ -190,7 +190,7 @@ def hits(ch: dict, vids: list[Video], base: float, today: date, c: dict) -> list
                         "channel_id": ch.get("id"), "views": v.views, "ratio": round(r, 1),
                         "baseline": int(base), "upload_date": v.upload_date.isoformat(), "age": age,
                         "duration": v.duration, "url": f"https://youtu.be/{v.id}",
-                        "thumb": f"https://i.ytimg.com/vi/{v.id}/mqdefault.jpg"})
+                        "thumb": f"https://i.ytimg.com/vi/{v.id}/mqdefault.jpg", "orig_title": v.extra.get("orig_title") or ""})
     return out
 
 
@@ -378,9 +378,11 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
 
     # 한 시리즈의 서로 다른 검색어 2개 이상에 걸린 채널은 그 시리즈를 꾸준히 다루는 채널로 보고, 검색에 안 걸린 영상까지
     # 최신순 목록에서 고른다(검색 순위와 상관없는 가장 중립적인 경로).
+    auto_ser: set[str] = set()  # 검색으로 넓힌 시리즈 채널(회원이 넣은 채널이 아님) → 주제 맞는 영상만
     for (fmt_, cid), terms_ in ser_hits.items():
         if len(terms_) >= 2 and cid not in series_ch and cid not in role_ids:
             series_ch[cid] = fmt_
+            auto_ser.add(cid)
             log(f"시리즈 '{fmt_}' 채널로 더함: 검색어 {len(terms_)}개에 걸린 채널")
     subs = s.get("subs")  # 회원이 고른 구독 리스트 (채널 id → 정보)
     subs = dict(subs) if isinstance(subs, dict) else {}
@@ -448,6 +450,8 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
                     pass
     refs, seen = [], set()
     words_of = {x["name"]: " ".join([x["name"]] + x["keywords"]) for x in ser}
+    from . import keywords as KW
+    topic_of = {x["name"]: KW.topic_words([t["term"] for t in x.get("search_terms") or []] + x["example_titles"] + [x.get("source") or ""]) for x in ser}
     for cid, (ch, vids) in channel_vids.items():
         source = ("롤모델" if cid in role_ids else "시리즈 채널" if cid in series_ch else
                   "구독 리스트" if cid in subs else "키워드 검색")
@@ -463,6 +467,8 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
             cc = crit_of.get(fmt, c)  # 그 시리즈의 찾기 방식 (시리즈가 없으면 유잡스 기본)
             if h["age"] > cc["days"] or h["views"] < cc["min_views"] or h["ratio"] < cc["ratio"]:
                 continue
+            if cid in auto_ser and h["id"] not in found_vids and not KW.on_topic(h["title"] + " " + h.get("orig_title", ""), topic_of.get(fmt, set())):
+                continue  # 검색으로 넓힌 채널은 그 시리즈 주제 말이 제목에 있는 영상만(뉴스·인터뷰 채널의 다른 주제 영상이 섞이지 않게 — 실사용 점검)
             if source == "키워드 검색" and not topic_ok.get(cid) and h["id"] not in found_by_format:
                 continue  # 롤모델과 주제가 다른 채널(키워드 하나만 걸린 채널)의 영상은 레퍼런스로 쓰지 않는다
             if source == "키워드 검색" and h["id"] not in found_vids:
@@ -502,6 +508,9 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         f_ = r.get("format")
         if f_ in crit_of and prev_days.get(f_) and crit_of[f_]["days"] < prev_days[f_] and (r.get("age") or 0) > crit_of[f_]["days"]:
             continue  # 회원이 기간을 줄였으면 새 기간 밖 영상은 다시 넣지 않는다
+        if r.get("channel_id") in auto_ser and r.get("source") == "시리즈 채널" and \
+                not KW.on_topic(str(r.get("title", "")) + " " + str(r.get("orig_title", "")), topic_of.get(f_, set())):
+            continue  # 지난번에 넓힌 채널에서 들어온 주제 밖 영상은 다시 넣지 않는다
         r = dict(r, seen_before=True)
         refs.append(r)
         have.add(r["id"])
