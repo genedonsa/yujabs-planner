@@ -15,9 +15,15 @@ permissions:
 
 jobs:
   clip:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # build가 '실패'로 끝나도(GitHub Apple 칩 서버 실패 → 맥미니가 대신 만듦) 시험판이 올라왔으면 검문한다.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' }}
     runs-on: macos-15-intel   # 음성 만들기는 아무 맥이나 됨. Apple 칩 맥은 깃허브 대기열이 자주 막혀서 Intel 맥에서
     steps:
+      - name: 이번 시험판이 올라왔는지
+        if: ${{ github.event_name == 'workflow_run' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "v0.2.${{ github.event.workflow_run.run_number }}" --repo "${{ github.repository }}" >/dev/null
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
@@ -32,78 +38,49 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, zip: CornBot-macOS.zip, tag: mac }
           - { os: macos-15-intel, zip: CornBot-macOS-Intel.zip, tag: mac-intel }
           - { os: windows-latest, zip: CornBot-windows.zip, tag: win }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    env:
-      PYTHONUTF8: "1"
-      TAG: v0.2.${{ github.event.workflow_run.run_number }}
+    uses: ./.github/workflows/_edit.yml
+    with:
+      runner: ${{ toJSON(matrix.os) }}
+      zip: ${{ matrix.zip }}
+      tag: ${{ matrix.tag }}
+
+  # Apple 칩도 먼저 GitHub 서버에서.
+  edit-arm:
+    needs: clip
+    uses: ./.github/workflows/_edit.yml
+    with:
+      runner: '"macos-15"'
+      zip: CornBot-macOS.zip
+      tag: mac
+
+  # GitHub Apple 칩 서버가 '자리를 못 잡아' 실패했는지 본다: 실제로 돌았다면 결과(res-mac)가 남는다.
+  # 돌았는데 점검에서 떨어진 것(진짜 문제)이면 맥미니로 넘기지 않는다.
+  arm-ran:
+    needs: edit-arm
+    if: ${{ always() && needs.edit-arm.result == 'failure' }}
+    runs-on: ubuntu-latest
+    outputs:
+      ran: ${{ steps.d.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install -r requirements.txt
-      - uses: actions/download-artifact@v4
-        with: { name: clip, path: clip }
-      - name: Edit
-        shell: bash
-        run: |
-          mkdir -p res
-          python tests/video/real.py run clip res > res/log_${{ matrix.tag }}.txt 2>&1 || echo "exit $?" >> res/log_${{ matrix.tag }}.txt
-          cat res/log_${{ matrix.tag }}.txt
-          for f in res/report_*.json; do [ -f "$f" ] && mv "$f" "res/report_${{ matrix.tag }}.json"; done; true
-      - name: App selftest (this build's test release)
-        if: ${{ github.event_name == 'workflow_run' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}   # 코드 저장소가 비공개여도 받을 수 있게
-        run: |
-          gh release download "$TAG" --repo "${{ github.repository }}" -p "${{ matrix.zip }}" -O app.zip
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            ditto -x -k app.zip appx && appx/CornBot.app/Contents/MacOS/CornBot "--selftest=$PWD/res/selftest_${{ matrix.tag }}.json"
-          else
-            powershell -Command "Expand-Archive app.zip appx; Start-Process -Wait -FilePath appx\CornBot.exe -ArgumentList '--selftest=$(cygpath -w $PWD)\res\selftest_${{ matrix.tag }}.json'"
-          fi
-          cat res/selftest_${{ matrix.tag }}.json || true
-      - name: Open by icon while Claude's helper runs (mac)
-        if: ${{ github.event_name == 'workflow_run' && runner.os == 'macOS' }}
-        shell: bash
-        run: |
-          # Claude 앱은 콘봇을 '--mcp'로 늘 띄워 둔다. 그 상태에서 회원이 콘봇 아이콘을 눌렀을 때 창이 정말 뜨는지.
-          A="$PWD/appx/CornBot.app"; M="$HOME/유잡스 기획/window.json"
-          (sleep 240 | "$A/Contents/MacOS/CornBot" --mcp >/dev/null 2>&1 &)
-          sleep 8; rm -f "$M"
-          echo "helper_in_dock=$(lsappinfo list | grep -c 'CornBot' || true)" | tee res/open_${{ matrix.tag }}.txt
-          open "$A" || true
-          for i in $(seq 1 60); do [ -f "$M" ] && break; sleep 1; done
-          if [ -f "$M" ]; then echo "open_with_helper=ok ${i}s" | tee -a res/open_${{ matrix.tag }}.txt; else echo "open_with_helper=FAIL" | tee -a res/open_${{ matrix.tag }}.txt; fi
-          pkill -f "CornBot.app/Contents/MacOS/CornBot" || true; sleep 2
-          # 도구용 콘봇이 Dock에 '두 번째 콘봇'으로 남지 않는지: 실제 도구를 부른 뒤(plain), 옛 버전처럼 Dock에 올라온 채 시작했을 때(stale)
-          rm -f "$HOME/유잡스 기획/dock.txt"
-          for mode in plain stale old; do
-            case "$mode" in stale) export CORNBOT_TEST_DOCK=1;; old) export CORNBOT_TEST_DOCK=old;; *) unset CORNBOT_TEST_DOCK;; esac
-            ( printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cornbot_status","arguments":{}}}'; sleep 25 ) | "$A/Contents/MacOS/CornBot" --mcp >/dev/null 2>&1 &
-            sleep 12
-            P=$(pgrep -f "MacOS/CornBot --mcp" | head -1 || true)
-            T=$(lsappinfo list | grep -E "pid = ${P:-0}( |$)" | sed -E 's/.*type="([^"]*)".*/\1/' | tr '\n' '+' || true)
-            echo "dock_${mode}=${T:-none} pid=${P:-?}" | tee -a res/open_${{ matrix.tag }}.txt
-            pkill -f "CornBot.app/Contents/MacOS/CornBot" || true; sleep 2
-          done
-          unset CORNBOT_TEST_DOCK
-          cat "$HOME/유잡스 기획/dock.txt" 2>/dev/null | tee -a res/open_${{ matrix.tag }}.txt || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: res-${{ matrix.tag }}
-          path: res
-      - name: Gate
-        shell: bash
-        run: python tests/video/gate.py res ${{ github.event_name == 'workflow_run' && 'app' || '' }}
+      - id: d
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: { name: res-mac, path: x }
+
+  edit-arm-mini:
+    needs: [edit-arm, arm-ran]
+    if: ${{ always() && needs.arm-ran.outputs.ran == 'false' }}
+    uses: ./.github/workflows/_edit.yml
+    with:
+      runner: '["self-hosted","macOS","ARM64"]'
+      zip: CornBot-macOS.zip
+      tag: mac
+      mini: true
 
   publish:
-    needs: edit
+    needs: [edit, edit-arm, edit-arm-mini]
     if: ${{ always() && needs.edit.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
@@ -113,7 +90,7 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           mkdir -p /tmp/res && cp -R all/. /tmp/res/ 2>/dev/null || true
-          echo "${{ needs.edit.result }}" > /tmp/res/GATE.txt
+          echo "${{ needs.edit.result }} / arm ${{ needs.edit-arm.result }} / arm-mini ${{ needs.edit-arm-mini.result }}" > /tmp/res/GATE.txt
           cd /tmp/res && ls -la && git init -q && git checkout -q -b video-results
           git config user.name "cornbot-video"; git config user.email "video@users.noreply.github.com"
           git add -A && git commit -q -m "video ${{ github.run_number }}" --allow-empty
@@ -121,8 +98,8 @@ jobs:
 
   # 검문 통과 → 시험판을 '최신 버전'으로. 이때부터 한 줄 설치·자동 업데이트가 이 버전을 받는다.
   promote:
-    needs: edit
-    if: ${{ github.event_name == 'workflow_run' && needs.edit.result == 'success' }}
+    needs: [edit, edit-arm, edit-arm-mini]
+    if: ${{ always() && github.event_name == 'workflow_run' && needs.edit.result == 'success' && (needs.edit-arm.result == 'success' || needs.edit-arm-mini.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - env:

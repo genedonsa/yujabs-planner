@@ -1,0 +1,82 @@
+name: _edit (부품)
+
+# video-test.yml이 부르는 '한 컴퓨터에서 검문하기' 부품.
+# mini=true(대표님 맥미니, GitHub Apple 칩 서버가 막혔을 때만)면 영상 편집 점검만 한다.
+# 앱을 띄워 복사·창·Dock을 보는 점검은 대표님이 쓰는 콘봇·화면을 건드리므로 맥미니에서는 하지 않는다.
+on:
+  workflow_call:
+    inputs:
+      runner: { type: string, required: true }
+      zip: { type: string, required: true }
+      tag: { type: string, required: true }
+      mini: { type: boolean, default: false }
+
+jobs:
+  edit:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      TAG: v0.2.${{ github.event.workflow_run.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with: { name: clip, path: clip }
+      - name: Edit
+        shell: bash
+        run: |
+          mkdir -p res
+          python tests/video/real.py run clip res > res/log_${{ inputs.tag }}.txt 2>&1 || echo "exit $?" >> res/log_${{ inputs.tag }}.txt
+          cat res/log_${{ inputs.tag }}.txt
+          for f in res/report_*.json; do [ -f "$f" ] && mv "$f" "res/report_${{ inputs.tag }}.json"; done; true
+      - name: App selftest (this build's test release)
+        if: ${{ github.event_name == 'workflow_run' && !inputs.mini }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}   # 코드 저장소가 비공개여도 받을 수 있게
+        run: |
+          gh release download "$TAG" --repo "${{ github.repository }}" -p "${{ inputs.zip }}" -O app.zip
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            ditto -x -k app.zip appx && appx/CornBot.app/Contents/MacOS/CornBot "--selftest=$PWD/res/selftest_${{ inputs.tag }}.json"
+          else
+            powershell -Command "Expand-Archive app.zip appx; Start-Process -Wait -FilePath appx\CornBot.exe -ArgumentList '--selftest=$(cygpath -w $PWD)\res\selftest_${{ inputs.tag }}.json'"
+          fi
+          cat res/selftest_${{ inputs.tag }}.json || true
+      - name: Open by icon while Claude's helper runs (mac)
+        if: ${{ github.event_name == 'workflow_run' && runner.os == 'macOS' && !inputs.mini }}
+        shell: bash
+        run: |
+          # Claude 앱은 콘봇을 '--mcp'로 늘 띄워 둔다. 그 상태에서 회원이 콘봇 아이콘을 눌렀을 때 창이 정말 뜨는지.
+          A="$PWD/appx/CornBot.app"; M="$HOME/유잡스 기획/window.json"
+          (sleep 240 | "$A/Contents/MacOS/CornBot" --mcp >/dev/null 2>&1 &)
+          sleep 8; rm -f "$M"
+          echo "helper_in_dock=$(lsappinfo list | grep -c 'CornBot' || true)" | tee res/open_${{ inputs.tag }}.txt
+          open "$A" || true
+          for i in $(seq 1 60); do [ -f "$M" ] && break; sleep 1; done
+          if [ -f "$M" ]; then echo "open_with_helper=ok ${i}s" | tee -a res/open_${{ inputs.tag }}.txt; else echo "open_with_helper=FAIL" | tee -a res/open_${{ inputs.tag }}.txt; fi
+          pkill -f "CornBot.app/Contents/MacOS/CornBot" || true; sleep 2
+          # 도구용 콘봇이 Dock에 '두 번째 콘봇'으로 남지 않는지: 실제 도구를 부른 뒤(plain), 옛 버전처럼 Dock에 올라온 채 시작했을 때(stale)
+          rm -f "$HOME/유잡스 기획/dock.txt"
+          for mode in plain stale old; do
+            case "$mode" in stale) export CORNBOT_TEST_DOCK=1;; old) export CORNBOT_TEST_DOCK=old;; *) unset CORNBOT_TEST_DOCK;; esac
+            ( printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cornbot_status","arguments":{}}}'; sleep 25 ) | "$A/Contents/MacOS/CornBot" --mcp >/dev/null 2>&1 &
+            sleep 12
+            P=$(pgrep -f "MacOS/CornBot --mcp" | head -1 || true)
+            T=$(lsappinfo list | grep -E "pid = ${P:-0}( |$)" | sed -E 's/.*type="([^"]*)".*/\1/' | tr '\n' '+' || true)
+            echo "dock_${mode}=${T:-none} pid=${P:-?}" | tee -a res/open_${{ inputs.tag }}.txt
+            pkill -f "CornBot.app/Contents/MacOS/CornBot" || true; sleep 2
+          done
+          unset CORNBOT_TEST_DOCK
+          cat "$HOME/유잡스 기획/dock.txt" 2>/dev/null | tee -a res/open_${{ inputs.tag }}.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: res-${{ inputs.tag }}
+          path: res
+      - name: Gate
+        shell: bash
+        run: python tests/video/gate.py res ${{ github.event_name == 'workflow_run' && !inputs.mini && 'app' || '' }}
+
