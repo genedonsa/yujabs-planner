@@ -341,7 +341,7 @@ def video_detail(video_url: str, max_comments: int = 40) -> dict:
     유튜브가 잠깐 막으면(429·로봇 확인) 쉬었다가 다른 접속 방식으로 다시 읽고, 그래도 안 되면 댓글 없이라도 읽는다.
     자막만 못 받은 경우엔 설명란·댓글은 살리고 transcript_error에 이유를 남긴다."""
     tries = [(0, {}, True), (4, {"player_client": ["tv", "web_safari"]}, True), (10, {"player_client": ["mweb"]}, False)]
-    info, last, tr, tr_err = None, None, [], ""
+    info, last, tr, tr_err, tr_lang = None, None, [], "", ""
     for wait, extra, with_comments in tries:
         if wait:
             time.sleep(wait)
@@ -352,8 +352,13 @@ def video_detail(video_url: str, max_comments: int = 40) -> dict:
         try:
             with YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(video_url, download=False)
+                # 원래 언어 자막을 먼저(해외 영상의 한국어 자동 번역 자막은 뜻이 틀린 곳이 많고, 기획안은 원문 한 줄을 인용해야 한다)
+                lang0 = str(info.get("language") or "").split("-")[0]
+                langs = tuple(dict.fromkeys([lang0, "ko", "en"])) if lang0 else ("ko", "en")
                 try:
-                    tr = transcript(info, ydl)
+                    tr = transcript(info, ydl, langs=langs)
+                    if tr:
+                        tr_lang = lang0 or "ko"
                 except Exception as e:  # noqa: BLE001 — 자막만 실패: 나머지는 살린다
                     tr, tr_err = [], str(e)[:120]
             break
@@ -382,6 +387,7 @@ def video_detail(video_url: str, max_comments: int = 40) -> dict:
                       "pinned": bool(c.get("is_pinned")), "by_uploader": bool(c.get("author_is_uploader"))}
                      for c in comments[:max_comments]],
         "transcript": tr,
+        "transcript_lang": tr_lang,
         "transcript_error": tr_err,
     }
 

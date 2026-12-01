@@ -610,6 +610,34 @@ def start_hearing(url: str, vid: str) -> None:
 
 
 # ---------- 기획하기: 영상 1편 자료 ----------
+MATERIAL_MAX = 85_000  # Claude 앱 연결이 한 번에 넘기는 글은 약 10만 자에서 잘린다(70분 인터뷰 자막이 뒤 6분 잘림 — 실사용 점검)
+
+
+def transcript_block(tr: list[dict], budget: int) -> str:
+    """자막을 짧은 조각 대신 몇 초씩 묶은 문단으로(시간은 문단 앞에 한 번). 길면 묶는 시간을 늘려 끝까지 담고,
+    그래도 넘치면 뒷부분을 줄였다고 밝힌다."""
+    from .bundle import ts
+    if not tr:
+        return ""
+    for win in (12, 20, 30, 45, 60, 90):
+        out, cur, t0 = [], [], None
+        for x in tr:
+            if t0 is None:
+                t0 = x["start"]
+            cur.append(str(x["text"]).replace("\n", " ").strip())
+            if x["start"] - t0 >= win:
+                out.append(f"[{ts(t0)}] " + " ".join(cur))
+                cur, t0 = [], None
+        if cur:
+            out.append(f"[{ts(t0)}] " + " ".join(cur))
+        text = "\n".join(out)
+        if len(text) <= budget:
+            return text
+    cut = text[:budget]
+    last = cut.rfind("\n[")
+    return cut[:last] + f"\n(자막이 너무 길어 여기까지만 넣었어요. 뒷부분은 원본 영상에서 확인할 것)"
+
+
 def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     from . import series as SR
     from .bundle import ts
@@ -680,13 +708,16 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     for cm in d.get("comments") or []:
         tag = ("고정 댓글 · " if cm.get("pinned") else "") + ("채널 주인 · " if cm.get("by_uploader") else "")
         L.append(f"- ({tag}좋아요 {cm['likes']}) {cm['text'].replace(chr(10), ' ')[:300]}")
-    L += ["", "### 자막 (시간 포함)" + (" — 유튜브 자막이 막혀 콘봇이 원본 소리를 직접 받아쓴 것. 고유명사·숫자는 틀릴 수 있으니 대사 인용 때 '받아쓰기'라고 적을 것" if heard else "")]
+    lang = d.get("transcript_lang") or ""
+    lang_note = f" — 원래 언어({lang}) 자막. 원문 한 줄은 여기서 그대로 인용하고 한국어 번역은 직접 쓸 것" if lang and lang != "ko" else ""
+    L += ["", "### 자막 (시간 포함)" + (" — 유튜브 자막이 막혀 콘봇이 원본 소리를 직접 받아쓴 것. 고유명사·숫자는 틀릴 수 있으니 대사 인용 때 '받아쓰기'라고 적을 것" if heard else lang_note)]
     tr = d.get("transcript") or []
     if not tr:
         L.append(partial or "(자막 없음 — 설명란·댓글로 분석하고 그 사실을 적을 것)")
         if partial:
             L.append("(원본 대사를 지어내지 말 것. 제목·썸네일·내 이야기로 기획하고, 원본 대사가 필요한 곳은 '원본 확인 필요'로 표시할 것)")
-    L += [f"[{ts(x['start'])}] {x['text']}" for x in tr]
+    head = "\n".join(L)
+    L.append(transcript_block(tr, max(20_000, MATERIAL_MAX - len(head))))
     text = "\n".join(L)
     folder = HOME / "기획" / f"{_today().isoformat()}_{video['id']}"
     folder.mkdir(parents=True, exist_ok=True)
