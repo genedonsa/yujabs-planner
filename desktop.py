@@ -332,6 +332,15 @@ class Api:
     PLAN_ASK = ("콘봇으로 이 영상 기획안이랑 대본 써 줘.\n영상: {url} ({title})\n\n내 이야기:\n{story}\n\n"
                 "다 쓰면 콘봇에 저장해 줘(save_plan).")
 
+    KW_ASK = ("콘봇 '{name}' 시리즈 검색어를 늘려 줘. series_keywords로 예시 영상(썸네일 사진 포함)을 보고, "
+              "썸네일 글자·인물, 제목, 자막 주제에서 검색어를 만들어 edit_series로 저장해 줘. 어디서 뽑았는지도 알려 줘.")
+
+    def ask_claude_keywords(self, name: str) -> dict:
+        """Claude 앱에 '이 시리즈 검색어 늘려 줘'를 복사하고 Claude 앱을 연다(썸네일 글자·인물은 Claude가 봐야 알 수 있어서)."""
+        text = self.KW_ASK.format(name=str(name or "").strip())
+        copied = self.copy_text(text)
+        return {"ok": True, "copied": copied, "opened": self.open_claude_app(), "text": "" if copied else text}
+
     def ask_claude_plan(self, video: dict, story: str) -> dict:
         """Claude 앱에 보낼 부탁을 복사하고 Claude 앱을 연다. 기획 폴더도 미리 만들어 둔다."""
         text = self.PLAN_ASK.format(url=video.get("url", ""), title=video.get("title", ""), story=(story or "").strip())
