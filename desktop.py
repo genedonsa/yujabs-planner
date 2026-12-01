@@ -261,16 +261,17 @@ class Api:
         return {"ok": True, "channel": ch}
 
     # ---- 분석 ----
-    def start(self) -> bool:
+    def start(self, only: str | None = None) -> bool:
+        """분석 시작. only=시리즈 이름이면 그 시리즈만 더 깊게 찾는다('이 시리즈 더 찾기')."""
         if self.progress["running"]:
             return False
         s = R.load_settings()
-        self.progress = {"running": True, "step": "me", "log": [], "error": None, "result": None}
+        self.progress = {"running": True, "step": "me", "log": [], "error": None, "result": None, "only": only or ""}
 
         def work():
             try:
                 res = E.analyze(s, log=self.progress["log"].append,
-                                step=lambda k: self.progress.__setitem__("step", k))
+                                step=lambda k: self.progress.__setitem__("step", k), only=only or None)
                 st = R.load_settings()
                 st["subs"] = res["subs"]
                 R.save_settings(st)
