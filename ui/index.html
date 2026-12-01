@@ -895,14 +895,17 @@ $("saveOnly").onclick=async()=>{if(!await saveSetup(false))return;toast("저장�
 
 /* ---------- 분석 ---------- */
 const STEPS=[["me","내 채널과 내 경험 읽기 (영상 대본·소개·링크)"],["models","롤모델 채널 읽기"],["search","내 시리즈 예시 영상·검색어로 찾기"],["bench","소재 채널 확인"],["pick","기준을 넘은 영상 고르기"]];
-async function runAnalysis(){show("prog");$("perr").hidden=true;$("progH").textContent="분석하는 중이에요";$("progHint").hidden=false;await api.start();poll();}
+let runOnly="";
+async function runAnalysis(only){runOnly=typeof only==="string"?only:"";show("prog");$("perr").hidden=true;$("progH").textContent=runOnly?`'${runOnly}' 시리즈 영상을 더 찾는 중이에요`:"분석하는 중이에요";$("progHint").hidden=false;await api.start(runOnly||null);poll();}
 async function poll(){const p=await api.get_progress();const idx=STEPS.findIndex(s=>s[0]===p.step);
   $("plist").innerHTML=STEPS.map((s,i)=>`<li class="${p.step==="done"||i<idx?"done":i===idx?"now":""}"><span class="dot">${p.step==="done"||i<idx?"✓":""}</span>${s[1]}</li>`).join("");
   $("plog").textContent=(p.log||[]).map(l=>l.replace(/https?:\/\/\S+/g,"").replace(/\s{2,}/g," ").trim()).filter(Boolean).join("\n");
   if(p.error){$("perrMsg").textContent=p.error;$("perr").hidden=false;$("progH").textContent="분석을 마치지 못했어요";$("progHint").hidden=true;document.querySelectorAll("#plist .now").forEach(x=>x.classList.remove("now"));return;}
-  if(p.result){R=p.result;navOn(true);state=await api.get_state();await loadWeekly();renderRefs();show("refs");toast("분석을 마쳤어요");return;}
+  if(p.result){R=p.result;navOn(true);state=await api.get_state();await loadWeekly();
+    if(runOnly){const n=(R.refs||[]).filter(r=>r.new).length;curF=runOnly;renderRefs();show("refs");toast(n?`'${runOnly}'에서 새 영상 ${n}편을 더 찾았어요`:`'${runOnly}'에서 새로 찾은 영상이 없어요. 참고 영상을 더 넣거나 'Claude로 검색어 늘리기'를 해 보세요`,7000);runOnly="";return;}
+    renderRefs();show("refs");toast("분석을 마쳤어요");return;}
   setTimeout(poll,1200);}
-$("retry").onclick=runAnalysis; $("rerun2").onclick=runAnalysis;
+$("retry").onclick=()=>runAnalysis(runOnly); $("rerun2").onclick=()=>runAnalysis();
 
 const PIX={own:"#fde68a",other:"#bbf7d0",ad:"#e5e7eb"};
 const ym=d=>d?d.slice(0,7).replace("-","."):"";
@@ -1095,21 +1098,22 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   const showG=groups.filter(g=>curF==="전체"||g.t===curF);
   const card=r=>`<div class="card${r.format==="급상승 영상"?" wcard":""}"><div class="tw"><img class="thumb" src="${esc(r.thumb)}" alt="" loading="lazy">${r.ratio?`<span class="ratio"><small>평소의</small>${r.ratio}배</span>`:""}${r.format==="내가 찾은 영상"?`<button class="rx" data-lrm="${esc(r.id)}" title="내가 찾은 영상에서 빼기" aria-label="내가 찾은 영상에서 빼기">✕</button>`:r.format!=="급상승 영상"&&r.id?`<button class="rx" data-rhide="${esc(r.id)}" title="이 영상 빼기" aria-label="이 영상 목록에서 빼기">✕</button>`:""}
 </div>
-     ${r._near?'<span class="chip" style="align-self:flex-start;background:var(--yellow-soft)">내 분야와 가까워요</span>':""}${r.seen_before?'<span class="chip" style="align-self:flex-start">지난번에도 나온 영상</span>':""}<div class="ctitle" data-url="${esc(r.url)}" title="유튜브에서 보기">${r.code&&r.format==="급상승 영상"?esc(r.code)+". ":""}${esc(r.title)}</div>
+     ${r._near?'<span class="chip" style="align-self:flex-start;background:var(--yellow-soft)">내 분야와 가까워요</span>':""}${r.new?'<span class="chip" style="align-self:flex-start;background:#E6F4EA;color:#1f5a36">새로 찾음</span>':""}${r.seen_before&&!r.new?'<span class="chip" style="align-self:flex-start">지난번에도 나온 영상</span>':""}<div class="ctitle" data-url="${esc(r.url)}" title="유튜브에서 보기">${r.code&&r.format==="급상승 영상"?esc(r.code)+". ":""}${esc(r.title)}</div>
      <div class="cmeta"><span>${esc(r.channel)}</span>${r.views!=null?`<span>조회 ${fmtN(r.views)}</span>`:""}${r.age!=null?`<span>${r.age}일 전</span>`:""}</div>
      ${r.format==="급상승 영상"?(r.note?`<p class="wnote">${esc(r.note)}</p>`:""):`<div class="why">${esc(r.source)}${r.baseline?` · 평소 ${fmtN(r.baseline)}회`:r.format==="내가 찾은 영상"?" · 그 채널 평소 조회수는 못 읽었어요":""}</div>`}
      <div class="cact"><button class="btn sm" data-plan="${esc(r.id)}">이 영상으로 기획하기</button></div></div>`;
   const termsOf=n=>(((R&&R.series)||[]).find(y=>y&&y.name===n)||{}).search_terms||[];
   const termBox=g=>{const T=termsOf(g.t);if(!g.ser)return "";return `<details class="hint" style="margin-top:4px"><summary>${T.length?`이 검색어 ${T.length}개로 찾았어요`:"아직 이 시리즈 검색어가 없어요"} · <button class="lnk" data-kwclaude="${esc(g.t)}">Claude로 검색어 늘리기</button></summary>
       ${T.length?`<div class="sterms">${T.map(t=>`<span>${esc(t.term)} <i>· ${esc(t.from)}${t.region==="US"?" · 해외 기준":""}${t.found!=null?` · ${t.found}편 걸림`:""}</i></span>`).join("")}</div>`:""}<p class="hint" style="margin-top:6px">콘봇은 참고 영상의 제목·태그·해시태그·자막에 자주 나온 말과 ② '어떤 원본' 칸으로 검색어를 만들어요. 썸네일 글자·인물은 Claude가 보고 더해 줘요. 검색은 로그인 없이 해서 내 시청 기록과 상관없고, 해외 시리즈의 영어 검색어는 해외 기준으로 찾아요.</p></details>`;};
-  $("fmts").innerHTML=showG.map(g=>`<section class="fmt"><div class="fhead"><div><h2>${esc(g.t)}</h2>${g.note?`<p class="hint">${g.note}</p>`:""}${termBox(g)}</div><div class="fact">${g.ser?`<button class="lnk" data-seredit="${esc(g.t)}">참고 영상 더 넣기·고치기</button><button class="lnk del" data-serdel="${esc(g.t)}">지우기</button>`:""}<span class="chip">${g.items.length}편</span></div></div>
+  $("fmts").innerHTML=showG.map(g=>`<section class="fmt"><div class="fhead"><div><h2>${esc(g.t)}</h2>${g.note?`<p class="hint">${g.note}</p>`:""}${termBox(g)}</div><div class="fact">${g.ser?`<button class="btn sm" data-sermore="${esc(g.t)}" title="이 시리즈만 검색어를 늘려 더 깊게 찾아요(다른 시리즈는 그대로)">이 시리즈 더 찾기</button><button class="lnk" data-seredit="${esc(g.t)}">참고 영상 더 넣기·고치기</button><button class="lnk del" data-serdel="${esc(g.t)}">지우기</button>`:""}<span class="chip">${g.items.length}편</span></div></div>
     ${g.items.length?`<div class="grid">${g.items.map(card).join("")}</div>`:(g.weekly?"":emptySer(g.ser))}</section>`).join("")
     +(!R&&(curF==="전체")?`<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">내 분야 레퍼런스는 분석 후에 나와요</h2><p class="hint">내 시리즈에 예시 영상을 넣고 분석을 시작하면, 시리즈마다 평소보다 크게 터진 영상이 여기에 함께 나와요.</p><button class="btn go" data-start>분석 시작하러 가기</button></div>`:"");
   $("refN").textContent=showG.reduce((a,g)=>a+g.items.length,0)+"편";
   document.querySelectorAll("[data-widen]").forEach(b=>b.onclick=async()=>{const n=b.dataset.widen,d=+b.dataset.days;
     const S=(state.series||[]).map(x=>x.name===n?{...x,days:d}:x);await api.save_settings({series:S});state=await api.get_state();runAnalysis();});
   document.querySelectorAll("[data-goedit]").forEach(b=>b.onclick=()=>serOpen((state.series||[]).find(x=>x.name===b.dataset.goedit)||null));
-  document.querySelectorAll("[data-findnow]").forEach(b=>b.onclick=runAnalysis);
+  document.querySelectorAll("[data-findnow]").forEach(b=>b.onclick=()=>runAnalysis());
+  document.querySelectorAll("[data-sermore]").forEach(b=>b.onclick=()=>runAnalysis(b.dataset.sermore));
   document.querySelectorAll("[data-kwclaude]").forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();let r=null;try{r=await api.ask_claude_keywords(b.dataset.kwclaude);}catch(x){}
     if(!r){toast("Claude 앱을 열지 못했어요");return;}if(r.copied)toast(r.opened===false?"할 말을 복사했어요. Claude 앱을 열고 입력창에 붙여 넣어 주세요":"할 말을 복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요. 다 되면 '다시 찾기'를 눌러 주세요",7000);
     else cpFallback(r.text,"자동 복사가 안 됐어요. 아래 글을 복사해서 Claude 입력창에 붙여 넣어 주세요.");});
