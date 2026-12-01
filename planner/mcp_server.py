@@ -88,7 +88,8 @@ TOOLS = [
     {"name": "add_benchmark_channel", "description": "소재 채널(구독 리스트)을 직접 추가한다(채널 주소).", "inputSchema": _o({"url": S}, ["url"])},
     {"name": "list_weekly_videos", "description": "이번 주 학원월드 '급상승 영상' 목록(W1, W2…)과 대표가 쓴 분석. 모든 회원에게 같은 목록.", "inputSchema": _o({})},
     {"name": "get_planning_material", "description": "영상 1편의 기획 자료(기획안 작성 지시문 + 내 채널·경험 + 원본 자막·댓글 + 게시글 분석). video는 'R3', 'W2' 또는 유튜브 주소.",
-     "inputSchema": _o({"video": S, "my_story": {"type": "string", "description": "회원 본인의 이야기. 먼저 회원에게 원본을 요약 말고 끝까지 본 뒤 ① 이 영상으로 우리 시청자에게 하고 싶은 말 한 문장 ② 그에 대한 내 의견·내 사례를 물어서, '[하고 싶은 말] … [내 의견·사례] …' 형태로 넣는다"}}, ["video"])},
+     "inputSchema": _o({"video": S, "my_story": {"type": "string", "description": "회원 본인의 이야기. 먼저 회원에게 원본을 요약 말고 끝까지 본 뒤 ① 이 영상으로 우리 시청자에게 하고 싶은 말 한 문장 ② 그에 대한 내 의견·내 사례를 물어서, '[하고 싶은 말] … [내 의견·사례] …' 형태로 넣는다"},
+                                      "transcript_from": {"type": "integer", "description": "긴 영상 자막의 뒷부분만 이어 받을 때: 이 초부터(자료 끝에 적힌 숫자). 이때는 자막만 돌려준다"}}, ["video"])},
     {"name": "save_plan", "description": "완성한 기획안·대본(마크다운)을 콘봇 '내 기획안'에 저장한다. thumb_top·thumb_bottom(원본 썸네일 문구의 한국어판 윗줄·아랫줄)을 주면 회원 썸네일 템플릿으로 '우리 썸네일 시안'을 만들어 화면에 원본과 나란히 보여 주고 사진을 돌려준다.",
      "inputSchema": _o({"video": S, "plan_markdown": S, "thumb_top": S, "thumb_bottom": S}, ["video", "plan_markdown"])},
     {"name": "list_plans", "description": "저장된 기획안 목록(최근 순).", "inputSchema": _o({"read": {"type": "integer", "description": "이 번호의 기획안 전문을 함께 돌려줌(1부터)"}})},
@@ -577,6 +578,8 @@ class Server:
     def t_get_planning_material(self, a):
         from . import engine as E
         v = self._video(a["video"])
+        if a.get("transcript_from") is not None:  # 긴 영상: 자막 뒷부분만
+            return E.transcript_rest(v["id"], float(a["transcript_from"]))
         text, folder = E.plan_material(v, a.get("my_story") or "", self._settings())
         th = folder / "원본썸네일.jpg"
         memo = (f"\n\n(콘봇 메모: 자료 폴더 {folder}. 원본 썸네일 이미지를 아래에 함께 보냈어요 — 이미지에 적힌 문구를 직접 읽고 한국어로 옮기세요(비워 두지 말 것). "

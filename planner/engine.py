@@ -617,12 +617,13 @@ def start_hearing(url: str, vid: str) -> None:
 
 
 # ---------- 기획하기: 영상 1편 자료 ----------
-MATERIAL_MAX = 85_000  # Claude 앱 연결이 한 번에 넘기는 글은 약 10만 자에서 잘린다(70분 인터뷰 자막이 뒤 6분 잘림 — 실사용 점검)
+MATERIAL_MAX = 70_000  # 넘치면 뒷부분은 transcript_from으로 이어 받는다. Claude 앱 연결이 한 번에 넘기는 글은 약 10만 자에서 잘린다(70분 인터뷰 자막이 뒤 6분 잘림 — 실사용 점검)
 
 
-def transcript_block(tr: list[dict], budget: int) -> str:
+def transcript_block(tr: list[dict], budget: int, vid: str = "") -> str:
     """자막을 짧은 조각 대신 몇 초씩 묶은 문단으로(시간은 문단 앞에 한 번). 길면 묶는 시간을 늘려 끝까지 담고,
-    그래도 넘치면 뒷부분을 줄였다고 밝힌다."""
+    그래도 넘치면 어디까지 넣었는지 밝히고, 뒷부분을 이어 받는 방법(transcript_from)을 적는다.
+    (실사용 점검: 73분 인터뷰가 40분에서 잘려, 회원이 고른 '뒷부분' 이야기가 기획에서 빠졌음)"""
     from .bundle import ts
     if not tr:
         return ""
@@ -642,7 +643,17 @@ def transcript_block(tr: list[dict], budget: int) -> str:
             return text
     cut = text[:budget]
     last = cut.rfind("\n[")
-    return cut[:last] + f"\n(자막이 너무 길어 여기까지만 넣었어요. 뒷부분은 원본 영상에서 확인할 것)"
+    kept = cut[:last] if last > 0 else cut
+    nxt = out[kept.count("\n") + 1] if kept.count("\n") + 1 < len(out) else ""
+    m = re.match(r"\[([0-9:]+)\]", nxt)
+    if not m:
+        return kept + "\n(자막이 너무 길어 여기까지만 넣었어요. 뒷부분은 원본 영상에서 확인할 것)"
+    sec = sum(int(p) * 60 ** i for i, p in enumerate(reversed(m.group(1).split(":"))))
+    end = ts(tr[-1]["start"])
+    how = (f"get_planning_material(video='https://youtu.be/{vid}', transcript_from={sec})" if vid
+           else f"get_planning_material(같은 영상, transcript_from={sec})")
+    return kept + (f"\n(자막이 길어 {m.group(1)} 앞까지만 넣었어요. 영상 끝은 {end}. "
+                   f"Claude라면: 기획을 쓰기 전에 {how}로 뒷부분을 끝까지 이어 읽을 것 — 회원이 말한 내용이 뒷부분에 있을 수 있어요)")
 
 
 def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
@@ -724,10 +735,12 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
         if partial:
             L.append("(원본 대사를 지어내지 말 것. 제목·썸네일·내 이야기로 기획하고, 원본 대사가 필요한 곳은 '원본 확인 필요'로 표시할 것)")
     head = "\n".join(L)
-    L.append(transcript_block(tr, max(20_000, MATERIAL_MAX - len(head))))
+    L.append(transcript_block(tr, max(20_000, MATERIAL_MAX - len(head)), video.get("id") or ""))
     text = "\n".join(L)
     folder = HOME / "기획" / f"{_today().isoformat()}_{video['id']}"
     folder.mkdir(parents=True, exist_ok=True)
+    if tr:  # 긴 영상의 뒷부분을 이어 받을 수 있게(transcript_rest)
+        (folder / "원본자막.json").write_text(json.dumps({"tr": tr, "heard": heard}, ensure_ascii=False), encoding="utf-8")
     (folder / "기획자료.md").write_text(text, encoding="utf-8")
     (folder / "video.json").write_text(json.dumps(video, ensure_ascii=False, indent=2), encoding="utf-8")
     if video.get("id") and not (folder / "원본썸네일.jpg").exists():  # Claude가 썸네일 문구를 직접 읽게(이미지로 보냄)
@@ -736,3 +749,20 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
         except Exception:  # noqa: BLE001
             pass
     return text, folder
+
+
+def transcript_rest(vid: str, from_sec: float, budget: int = 60_000) -> str:
+    """get_planning_material로 받은 자막의 뒷부분(from_sec초부터). 먼저 기획 자료를 한 번 받아야 있다."""
+    from .bundle import ts
+    root = HOME / "기획"
+    for d in sorted(root.glob(f"*_{vid}"), reverse=True) if root.exists() else []:
+        f = d / "원본자막.json"
+        if f.exists():
+            data = json.loads(f.read_text(encoding="utf-8"))
+            tr = [x for x in data.get("tr") or [] if x.get("start", 0) >= float(from_sec) - 0.5]
+            if not tr:
+                return f"(자막은 {ts(from_sec)} 전에 끝나요. 더 읽을 부분이 없어요)"
+            head = f"### 자막 이어서 ({ts(tr[0]['start'])}부터, 영상 끝 {ts(tr[-1]['start'])})" + (
+                " — 콘봇이 원본 소리를 받아쓴 것" if data.get("heard") else "")
+            return head + "\n" + transcript_block(tr, budget, vid)
+    raise ValueError("이 영상의 기획 자료를 아직 안 받았어요. 먼저 get_planning_material(video=…)을 transcript_from 없이 부르세요.")

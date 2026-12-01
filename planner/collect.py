@@ -191,13 +191,21 @@ def _fetch(url: str) -> bytes:
 
 
 def _pick_caption(info: dict, langs=("ko", "en")) -> tuple[str, str, list[dict]] | None:
-    """수동 자막 우선, 없으면 자동 자막. (언어, 종류, 포맷 목록)"""
+    """수동 자막 우선, 없으면 자동 자막. (언어, 종류, 포맷 목록)
+    자동 자막은 '<언어>-orig'(그 언어로 말한 소리를 받아쓴 것)를 먼저 고른다. 유튜브 자동 더빙이 있는 영상은
+    더빙 소리마다 자동 자막이 따로 있어서, 그냥 'en'은 네덜란드어·힌디어 더빙 자막을 영어로 다시 번역한 글이
+    섞여 온다(실사용 점검: OpenAI 수석 경제학자 영상의 'en' 자막이 원래 대사와 전혀 다른 번역투였음).
+    같은 언어 안에서도 번역(tlang=)이 아닌 포맷을 먼저 둔다."""
     for kind in ("subtitles", "automatic_captions"):
         tracks = info.get(kind) or {}
         for lang in langs:
-            for key in tracks:
-                if key == lang or key.startswith(lang + "-"):
-                    return key, kind, tracks[key]
+            keys = [k for k in tracks if k == lang or k.startswith(lang + "-")]
+            if kind == "automatic_captions":
+                keys.sort(key=lambda k: 0 if k == f"{lang}-orig" else 1)
+            for key in keys:
+                fmts = sorted(tracks[key] or [], key=lambda f: "tlang=" in str(f.get("url") or ""))
+                if fmts:
+                    return key, kind, fmts
     return None
 
 
