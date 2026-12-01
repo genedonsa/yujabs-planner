@@ -15,6 +15,13 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runner) }}
     steps:
       - uses: actions/checkout@v4
+      # 맥미니(자체 컴퓨터)에는 GitHub 서버의 /Users/runner 폴더가 없어서, 파이썬·deno 받는 곳을 내 홈 폴더 안으로
+      - name: Tool folder (Mac mini)
+        if: runner.environment == 'self-hosted'
+        run: |
+          mkdir -p "$HOME/actions-toolcache"
+          echo "AGENT_TOOLSDIRECTORY=$HOME/actions-toolcache" >> "$GITHUB_ENV"
+          echo "RUNNER_TOOL_CACHE=$HOME/actions-toolcache" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

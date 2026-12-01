@@ -20,6 +20,12 @@ jobs:
       TAG: v0.2.${{ github.event.workflow_run.run_number }}
     steps:
       - uses: actions/checkout@v4
+      - name: Tool folder (Mac mini)
+        if: runner.environment == 'self-hosted'
+        run: |
+          mkdir -p "$HOME/actions-toolcache"
+          echo "AGENT_TOOLSDIRECTORY=$HOME/actions-toolcache" >> "$GITHUB_ENV"
+          echo "RUNNER_TOOL_CACHE=$HOME/actions-toolcache" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r requirements.txt
