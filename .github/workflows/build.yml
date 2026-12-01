@@ -39,7 +39,7 @@ jobs:
   # GitHub Apple 칩 서버가 실패했을 때(자리를 못 잡는 경우가 잦음)만, 바로 대표님 맥미니에서 다시 만든다.
   build-arm-mini:
     needs: build-arm
-    if: ${{ always() && needs.build-arm.result == 'failure' }}
+    if: ${{ !cancelled() && (needs.build-arm.result == 'failure' || needs.build-arm.result == 'cancelled') }}  # 자리를 못 잡으면 '취소됨'으로 끝남
     uses: ./.github/workflows/_build.yml
     with:
       runner: '["self-hosted","macOS","ARM64"]'
@@ -52,7 +52,7 @@ jobs:
     needs: [build, build-arm, build-arm-mini]
     # 세 가지(맥 Apple·맥 Intel·윈도우) 모두 있을 때만 올린다. 하나라도 빠지면 '최신 버전' 주소가 깨지기 때문.
     # Apple 칩은 GitHub 서버 또는 맥미니 중 하나만 성공하면 된다.
-    if: ${{ always() && github.ref == 'refs/heads/main' && needs.build.result == 'success' && (needs.build-arm.result == 'success' || needs.build-arm-mini.result == 'success') }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build.result == 'success' && (needs.build-arm.result == 'success' || needs.build-arm-mini.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
