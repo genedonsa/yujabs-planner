@@ -635,6 +635,8 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   <div id="sbQ"></div>
   <div class="stack" style="gap:6px"><label>참고할 원본 영상 <span class="hint">1~10개 · 많을수록 비슷한 영상을 더 많이 찾아요 · 내 영상 말고, 재료가 될 영상</span></label>
     <div id="sbEx" class="stack" style="gap:6px"></div></div>
+  <div class="stack" style="gap:6px"><label>대본 틀 영상 <span class="hint">선택 · 1~2개 · 이 시리즈를 <b>이렇게 말하고 싶다</b> 싶은 영상(인트로·전개·마무리 방식을 배워요). 비우면 내 채널 인기 영상으로 배워요</span></label>
+    <div id="sbFr" class="stack" style="gap:6px"></div><small class="hint" id="sbFrSt"></small></div>
   <div class="stack" style="gap:6px"><label>찾을 영상이 올라온 기간</label><div class="mpick" id="sbDays"></div></div>
   <p class="err" id="sbErr" hidden></p>
   <div class="row" style="justify-content:flex-end"><button class="btn" id="sbNo">취소</button><button class="btn" id="sbSave">저장만</button><button class="btn primary" id="sbGo">저장하고 지금 찾기</button></div>
@@ -1181,25 +1183,35 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(planTi
 function watchPlan(P,t0){stopPlanPoll();const start=Date.now();
   planTick=async()=>{if(Date.now()-start>20*60e3){stopPlanPoll();const w=$("askWait");if(w)w.innerHTML='<span>20분이 지나도 기획안이 오지 않았어요. Claude 앱에서 답이 끝났는지 확인하고, 끝났다면 Claude에게 "콘봇에 저장해 줘"라고 말해 주세요.</span>';return;}
     let r=null;try{r=await api.plan_for(P.video.id);}catch(e){}
-    if(r&&r.plan&&r.mtime>t0){stopPlanPoll();for(const x of [P,...plans])if(x.video&&x.video.id===P.video.id){x.plan=r.plan;x.folder=r.folder;x.our_thumb=r.our_thumb;x.thumb_lines=r.thumb_lines;}if(curPlan&&curPlan.video.id===P.video.id){renderPlan();}else{renderSide();}toast("Claude가 쓴 기획안이 도착했어요");}};
+    if(r&&r.plan&&r.mtime>t0){stopPlanPoll();for(const x of [P,...plans])if(x.video&&x.video.id===P.video.id){x.plan=r.plan;x.folder=r.folder;x.our_thumb=r.our_thumb;x.thumb_lines=r.thumb_lines;x._mt=r.mtime;}if(curPlan&&curPlan.video.id===P.video.id){renderPlan();}else{renderSide();}toast("Claude가 쓴 기획안이 도착했어요");}};
   planPoll=setInterval(()=>planTick&&planTick(),4000);}
+/* 기획안 '썸네일 시안용 문구' 칸의 A안·B안 (planner/thumbnail.options_from_plan과 같은 규칙) */
+function thumbOpts(md){const i=md.indexOf("썸네일 시안용 문구");if(i<0)return [];const out=[];
+  for(const line of md.slice(i).split("\n").slice(1,14)){const raw=line.trim().replace(/^`+|`+$/g,"").trim();if(raw.startsWith("#"))break;
+    const m=raw.match(/^(?:([A-Za-z]|\d+)\s*[.)안:]\s*|[-*]\s*)?(.*)$/);let t=m[2].trim();if(t.split("—")[0].includes("/"))t=t.replace(/\s*[—(（].*$/,"");
+    if(t.includes("/")){const k=t.indexOf("/");out.push({label:(m[1]||"").toUpperCase(),top:t.slice(0,k).trim().replace(/^["“”]|["“”]$/g,""),bottom:t.slice(k+1).trim().replace(/^["“”]|["“”]$/g,"")});}}
+  return out;}
 function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTML='<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">아직 기획안이 없어요</h2><p class="hint">영상 고르기에서 따라 만들고 싶은 영상의 \'이 영상으로 기획하기\'를 눌러 주세요.</p><button class="btn go" data-nav="refs">영상 고르러 가기</button></div>';return;}const v=P.video;
   const head=`<div class="row" style="align-items:start;flex-wrap:nowrap;gap:16px"><img src="${esc(v.thumb)}" alt="" style="width:168px;border-radius:6px;flex:none">
     <div class="stack" style="gap:4px"><b style="font-size:17px;line-height:1.4">${esc(v.title)}</b><span class="hint">${esc(v.channel)} · 조회 ${fmtN(v.views)} · ${v.ratio?`평소의 ${v.ratio}배 · `:""}${esc(v.format||"시리즈 미정")}</span>
     <div class="row"><button class="btn sm" data-u="${esc(v.url)}">유튜브에서 보기</button></div></div></div>`
     +(v.note&&(P.plan||P.watched)?`<details class="note"><summary>학원월드 게시글 분석 보기 <span class="hint">· 기획할 때 Claude에게 함께 전해져요</span></summary><p class="wnote" style="max-height:none;margin-top:8px">${esc(v.note)}</p></details>`:"");
   const kt=(P.plan||"").split("\n").find(l=>/^#\s/.test(l));const krTitle=kt?kt.replace(/^#\s*/,"").trim():"";
-  const L=P.thumb_lines||{};
+  const L=P.thumb_lines||{};const TO=thumbOpts(P.plan||"");
   const vs=`<div class="vs"><div><img src="${esc(v.thumb)}" alt="원본 썸네일"><div class="cap">원본 영상</div><div class="ttl">${esc(v.title)}</div>
       <div class="cap" style="margin-top:4px">${esc(v.channel||"")}${v.views?` · 조회 ${fmtN(v.views)}`:""}</div></div>
     <div>${P.our_thumb?`<img src="${P.our_thumb}" alt="우리 썸네일 시안">`:`<div class="noth">썸네일 시안이 아직 없어요.<br>아래에 원본 썸네일 문구를 한국어로 넣고 '시안 만들기'를 누르세요.</div>`}
       <div class="cap">우리 영상 (제안)</div><div class="ttl">${esc(krTitle||"(기획안 제목)")}</div>
-      <div class="cap" style="margin-top:4px">제목·문구: 원본을 한국어로 / 스타일: 내 썸네일 템플릿</div>
+      <div class="cap" style="margin-top:4px">제목·문구: 원본 규칙 안에서 내 방향 / 스타일: 내 썸네일 템플릿</div>
+      ${TO.length>1?`<div class="row thopts" style="gap:6px;margin-top:8px">${TO.map((o,i)=>`<button class="pill" data-to="${i}" aria-pressed="${o.top===(L.top||"")&&o.bottom===(L.bottom||"")}">${esc(o.label?o.label+"안":(i+1)+"안")} · ${esc(o.top)} / ${esc(o.bottom)}</button>`).join("")}</div>`:""}
       <div class="row" style="gap:6px;margin-top:8px"><input id="thTop" placeholder="윗줄" value="${esc(L.top||"")}" style="flex:1;min-width:0"><input id="thBot" placeholder="아랫줄(강조)" value="${esc(L.bottom||"")}" style="flex:1;min-width:0"><button class="btn sm" id="thMake">시안 만들기</button></div></div></div>`;
-  if(P.plan){$("planBody").innerHTML=head+vs+`<div class="row"><button class="btn sm" id="cpPlan">기획안 복사</button>${P.folder?`<button class="btn sm" data-f="${esc(P.folder)}">저장된 폴더 열기</button>`:""}<button class="btn sm" id="rePlan">다시 만들기</button></div><div class="panel md">${md(P.plan)}</div>`;
+  if(P.plan){if(!planPoll){if(P._mt==null)P._mt=Date.now()/1000;/* Claude에게 고쳐 달라고 한 뒤 콘봇으로 돌아오면 새 기획안으로 바꿔 보여 준다 */
+      planTick=async()=>{let r=null;try{r=await api.plan_for(P.video.id);}catch(e){}if(r&&r.plan&&r.mtime>P._mt+0.5&&r.plan!==P.plan){P.plan=r.plan;P.folder=r.folder;P.our_thumb=r.our_thumb;P.thumb_lines=r.thumb_lines;P._mt=r.mtime;if(curPlan===P){renderPlan();toast("Claude가 고친 기획안으로 바꿨어요");}}else if(r&&r.mtime)P._mt=Math.max(P._mt,r.mtime);};}
+    $("planBody").innerHTML=head+vs+`<div class="row"><button class="btn sm" id="cpPlan">기획안 복사</button>${P.folder?`<button class="btn sm" data-f="${esc(P.folder)}">저장된 폴더 열기</button>`:""}<button class="btn sm" id="rePlan">다시 만들기</button></div><div class="panel md">${md(P.plan)}</div>`;
     $("cpPlan").onclick=()=>copyText(P.plan,"기획안을 복사했어요. 붙여 넣을 곳에서 ⌘V(윈도우는 Ctrl+V)");
     $("thMake").onclick=async()=>{const b=$("thMake");b.disabled=true;b.textContent="만드는 중…";const r=await api.make_plan_thumb(P.folder,$("thTop").value,$("thBot").value);b.disabled=false;b.textContent="시안 만들기";
-      if(r&&r.ok){P.our_thumb=r.our_thumb;P.thumb_lines=r.thumb_lines;renderPlan();}else toast((r&&r.error)||"시안을 못 만들었어요");};$("rePlan").onclick=()=>{P.plan="";renderPlan();};}
+      if(r&&r.ok){P.our_thumb=r.our_thumb;P.thumb_lines=r.thumb_lines;renderPlan();}else toast((r&&r.error)||"시안을 못 만들었어요");};
+    $("planBody").querySelectorAll("[data-to]").forEach(b=>b.onclick=()=>{const o=TO[+b.dataset.to];$("thTop").value=o.top;$("thBot").value=o.bottom;$("thMake").click();});$("rePlan").onclick=()=>{P.plan="";renderPlan();};}
   else{const waiting=!!planPoll&&P._asked;
     $("planBody").innerHTML=head+`
     <div class="panel stack"><div class="sthead"><span class="num">1</span><h3>원본을 처음부터 끝까지 보기</h3></div>
@@ -1333,6 +1345,8 @@ function serOpen(x){sbOld=x?x.name:"";sbDays=(x&&x.days)||30;sbInfo={};
   $("sbQ").querySelectorAll("input").forEach(e=>e.addEventListener("input",upQ));setTimeout(()=>{upQ();$("sbEx").querySelectorAll("input").forEach(e=>e.addEventListener("input",upQ));},0);
   const ex=(x&&x.examples)||[];
   sbExRender(ex);
+  const fr=(x&&x.frames)||[];$("sbFr").innerHTML=[0,1].map(j=>`<input type="text" data-fj="${j}" value="${esc(fr[j]||"")}" placeholder="https://youtu.be/… ${j?"(선택)":""}" aria-label="대본 틀 영상 ${j+1}">`).join("");
+  $("sbFrSt").textContent=x&&x.frame_card?"✓ Claude가 이 영상들에서 대본 틀을 배워 뒀어요. 영상을 바꾸면 다음 기획 때 다시 배워요.":"기획할 때 Claude가 이 영상들의 말하는 방식을 먼저 배워요.";
   document.querySelectorAll(".ruleTxt").forEach(e=>e.textContent=RULE());
   sbDaysRender();$("sbErr").hidden=true;$("serBox").hidden=false;setTimeout(()=>{const t=x?$("sbEx").querySelector("input"):$("sbName");if(t)t.focus();},50);}
 const EX_MAX=10;
@@ -1350,9 +1364,11 @@ async function serSave(go){const name=$("sbName").value.trim();
   if(!name){$("sbErr").textContent="시리즈 이름을 넣어 주세요.";$("sbErr").hidden=false;return;}
   const exs=[...$("sbEx").querySelectorAll("input")].map(i=>i.value.trim()).filter(Boolean);
   if(exs.some(u=>!/youtu\.?be/.test(u))){$("sbErr").textContent="참고 영상에는 유튜브 영상 주소만 넣어 주세요.";$("sbErr").hidden=false;return;}
+  const frs=[...$("sbFr").querySelectorAll("input")].map(i=>i.value.trim()).filter(Boolean);
+  if(frs.some(u=>!/youtu\.?be/.test(u))){$("sbErr").textContent="대본 틀 영상에는 유튜브 영상 주소만 넣어 주세요.";$("sbErr").hidden=false;return;}
   const old=(state.series||[]).find(x=>x.name===sbOld)||{};
   const q=k=>(($("sbQ").querySelector(`[data-q=${k}]`)||{}).value||"").trim();const who=q("who"),source=q("source"),action=q("action");
-  const item={...old,name,who,source,action,desc:serSentence(who,source,action)||old.desc||"",days:sbDays,examples:exs};
+  const item={...old,name,who,source,action,desc:serSentence(who,source,action)||old.desc||"",days:sbDays,examples:exs,frames:frs};
   let r=null;try{r=await api.series_save(item,sbOld);}catch(e){}
   if(!r||!r.ok){$("sbErr").textContent=(r&&r.error)||"저장하지 못했어요";$("sbErr").hidden=false;return;}
   $("serBox").hidden=true;state=await api.get_state();R=state.last||R;if(sbOld&&sbOld!==name&&curF===sbOld)curF=name;
