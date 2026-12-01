@@ -54,3 +54,14 @@ def test_transcript_block_fits_and_keeps_end():
     assert len(b) <= 60_000 and "[1:14:" in b and "여기까지만" not in b  # 끝까지 담는다
     tiny = E.transcript_block(tr, 3_000)
     assert len(tiny) <= 3_100 and "여기까지만" in tiny
+
+
+def test_core_words_shared_by_examples():
+    c = K.core_words(["Nobel Economist: Where He Sees the Real Money in AI",
+                      "The Leadership Skills for CEOs That Will Matter Most in the Age of AI",
+                      "How To Become Dangerously Self-Educated (with AI)"])
+    assert "ai" in c and "nobel" not in c
+    assert not K.on_topic("First reactions | Anne Carson, Nobel Prize in Literature", c)
+    assert not K.on_topic("7 years of self improvement lessons in 4 min", c)
+    assert K.on_topic("인공지능이 인류를 멸망시킬 수 있는 방법", c)
+    assert K.core_words(["one title only about AI"]) == set()
