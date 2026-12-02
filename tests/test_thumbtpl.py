@@ -95,3 +95,23 @@ def test_grid_and_fonts(tmp_path):
     for name in ["gothic-300", "gothic-900", "display", "round", "serif", "pen"]:
         assert Path(TT.font_path(name)).exists(), name
     assert TT.font_label("gothic-700") == "프리텐다드 Bold"
+
+
+def test_outline_hint_and_sticker(tmp_path):
+    """어두운 바탕 위 검은 테두리(픽셀로 안 보임)는 Claude가 본 값으로, 아이콘은 레퍼런스에서 잘라 붙임 그림으로."""
+    ref = _reference(tmp_path / "ref.png")
+    im = Image.open(ref).convert("RGB")
+    ImageDraw.Draw(im).rounded_rectangle((60, 40, 220, 150), 30, fill="#FF0000")
+    im.save(ref)
+    rough = json.loads(json.dumps(ROUGH))
+    rough["texts"][0]["outline"] = "#000000"
+    rough["stickers"] = [{"box": [.04, .045, .18, .22], "role": "유튜브 로고"}]
+    TT.save(tmp_path, "로고", ref, TT.refine(ref, rough))
+    t = TT.load(tmp_path, "로고")
+    assert t["texts"][0]["stroke"] == .06 and t["texts"][0]["stroke_color"] == "#000000"
+    assert (tmp_path / "썸네일템플릿" / "로고" / "붙임1.png").exists()
+    folder = tmp_path / "썸네일템플릿" / "로고"
+    r = TT.render(t, ["A", "", ""], tmp_path / "s.jpg", folder=folder)
+    assert Image.open(r["file"]).convert("RGB").getpixel((140, 95))[0] > 200   # 붙임 그림(빨강)이 들어감
+    r2 = TT.render(t, ["A", "", ""], tmp_path / "s2.jpg", folder=folder, stickers=[None])
+    assert Image.open(r2["file"]).convert("RGB").getpixel((140, 95))[0] < 200  # 회원이 뺌
