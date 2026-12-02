@@ -103,21 +103,44 @@ def _resize(a, w, h):
     return np.asarray(Image.fromarray(a.astype(np.uint8)).resize((w, h), Image.BILINEAR), np.float32)
 
 
+def _a_roll_by_prototype(sig: np.ndarray, r: float = 12.0):
+    """말하는 장면 = 영상에서 가장 흔한(비슷한 장면이 가장 많은) 장면. 그 장면과 비슷한 프레임만 A롤.
+    (예전엔 전체 중앙값·분위수로 기준을 잡아, 자료 화면·그래픽이 절반 넘는 영상에서 기준이 끌려가
+    대표 레퍼런스(그래픽 70%)를 'A롤 99%'로 잘못 쟀다.)"""
+    n = len(sig)
+    if n < 20:
+        return None, None
+    flat = sig.reshape(n, -1).astype(np.float32)
+    idx = np.linspace(0, n - 1, min(n, 300)).astype(int)
+    sub = flat[idx]
+    nb = np.array([(np.abs(sub - sub[i]).mean(axis=1) < r).sum() for i in range(len(sub))])
+    proto = flat[idx[int(np.argmax(nb))]]
+    d = np.abs(flat - proto).mean(axis=1)
+    a = d < r * 1.6
+    if a.sum() < max(10, n * 0.12):
+        return None, None
+    med = np.median(flat[a], axis=0)
+    d = np.abs(flat - med).mean(axis=1)
+    thr = max(r * 1.6, float(np.percentile(d[a], 95)) * 1.15)
+    return d < thr, d
+
+
 def scenes(fs: list[np.ndarray]) -> dict:
     """말하는 장면(A롤) 기준 그림을 찾고, 프레임마다 A롤인지·B롤(화면 가득/작은 창)인지 가른다."""
-    sig = np.stack([_resize(_gray(f[: int(SH * 0.75)]), 32, 14) for f in fs])
-    med = np.median(sig, axis=0)
-    d = np.abs(sig - med).mean(axis=(1, 2))
-    thr = max(14.0, float(np.percentile(d, 40)) * 2.2)
-    a_roll = d < thr
-    # 다시 기준: A롤로 본 프레임들의 중앙값(처음 기준이 B롤에 끌려가지 않게)
-    if a_roll.sum() > 10:
-        med = np.median(sig[a_roll], axis=0)
+    sig = np.stack([_resize(_gray(f[: int(SH * 0.70)]), 32, 14) for f in fs])  # 아래쪽 큰 강조 자막은 빼고 본다
+    a_roll, d = _a_roll_by_prototype(sig)
+    if a_roll is None:  # 예전 방식(말하는 장면이 여러 각도로 바뀌는 영상 등)
+        med = np.median(sig, axis=0)
         d = np.abs(sig - med).mean(axis=(1, 2))
-        thr = max(14.0, float(np.percentile(d[a_roll], 90)) * 1.8)
+        thr = max(14.0, float(np.percentile(d, 40)) * 2.2)
         a_roll = d < thr
+        if a_roll.sum() > 10:
+            med = np.median(sig[a_roll], axis=0)
+            d = np.abs(sig - med).mean(axis=(1, 2))
+            thr = max(14.0, float(np.percentile(d[a_roll], 90)) * 1.8)
+            a_roll = d < thr
     # 작은 창(팝업): A롤 기준과 다른 곳이 화면의 일부(5~55%)에만 있는 프레임
-    big = np.stack([_gray(f[: int(SH * 0.75)]) for f in fs])
+    big = np.stack([_gray(f[: int(SH * 0.70)]) for f in fs])
     base = np.median(big[a_roll], axis=0) if a_roll.sum() > 10 else np.median(big, axis=0)
     diff = np.abs(big - base) > 40
     frac = diff.mean(axis=(1, 2))
@@ -186,8 +209,8 @@ def logo_full(ims: list[np.ndarray]) -> dict | None:
         hits = []
         for im in ims:
             c = im[ys, xs]
-            white = c.min(axis=2) > 205
-            dark = c.max(axis=2) < 90
+            white = c.min(axis=2) > 175  # 반투명 흰 글씨(대표 '유튜브잡스'처럼)도
+            dark = c.max(axis=2) < 110
             near = np.zeros_like(white)
             for dy in (-2, 0, 2):
                 for dx in (-2, 0, 2):
@@ -210,7 +233,7 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
     if not idx:
         idx = list(range(len(kind)))
     pick = [idx[int(j)] for j in np.linspace(0, len(idx) - 1, min(24, len(idx)))]
-    rows, heights, strokes, ys, colors = [], [], [], [], []
+    rows, heights, strokes, ys, colors, boxes, fills = [], [], [], [], [], [], []
     from PIL import Image
     for i in pick:
         p = grab(src, starts[i], work / "_sub.png")
@@ -250,6 +273,16 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
             strokes.append(k)
         wm = white[g[0]:g[-1] + 1]
         colors.append(band[g[0]:g[-1] + 1][wm].mean(axis=0) if wm.any() else [255, 255, 255])
+        # 글씨 뒤 어두운 상자: 글줄 둘레(글씨 아닌 곳)가 바로 위 배경보다 확 어두우면 상자
+        if len(cols):
+            x0, x1 = int(cols.min()), int(cols.max())
+            lum = band.mean(axis=2)
+            ya, yb = max(0, g[0] - 12), g[-1] + 12
+            ring = lum[ya:yb, x0:x1 + 1][~white[ya:yb, x0:x1 + 1]]
+            above = lum[max(0, g[0] - 60):max(1, g[0] - 30), x0:x1 + 1]
+            if ring.size and above.size and above.mean() > 8:
+                boxes.append(float(ring.mean() / above.mean()))
+            fills.append(float(white[g[0]:g[-1] + 1, x0:x1 + 1].mean()))
     if not heights:
         return {"found": False}
     h = float(np.median(heights))
@@ -258,7 +291,24 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
             "outline": int(np.median(strokes)) if strokes else 0,
             "color": "#%02X%02X%02X" % tuple(int(c) for c in np.median(np.array(colors), axis=0)),
             "width_ratio": round(float(np.median([b - a for a, b in rows])) / 1920, 2) if rows else None,
-            "big_share": round(len(big) / len(heights), 2), "samples": len(heights)}
+            "big_share": round(len(big) / len(heights), 2), "samples": len(heights),
+            **_box_and_font(boxes, fills)}
+
+
+def _box_and_font(boxes: list[float], fills: list[float]) -> dict:
+    """글줄 둘레가 위 배경보다 0.6배 아래로 어두우면 상자 자막(불투명도 ≈ 1 - 비율).
+    글씨 굵기: 글줄 상자 안 흰 비율(대표 레퍼런스 보통 굵기 0.25~0.29, 블랙한산스 같은 두꺼운 제목체는 0.4 넘음)."""
+    out: dict = {}
+    if boxes:
+        rb = float(np.median(boxes))
+        out["box"] = rb < 0.6
+        if out["box"]:
+            out["box_opacity"] = round(min(0.9, max(0.3, 1 - rb)), 2)
+    if fills:
+        f = float(np.median(fills))
+        out["fill"] = round(f, 2)
+        out["font"] = "Pretendard Medium" if f < 0.31 else ("Pretendard Bold" if f < 0.4 else "Black Han Sans")
+    return out
 
 
 def grade(fs: list[np.ndarray], kind: list[str]) -> dict:
@@ -441,6 +491,10 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
     sub = rep.get("subtitle") or {}
     if sub.get("found"):
         st["subtitle"].update({"size": sub["size"], "y": sub["y"], "outline": max(2, sub["outline"]), "color": sub["color"]})
+        if sub.get("font"):
+            st["subtitle"]["font"] = sub["font"]
+        if sub.get("box"):  # 상자 자막이면 테두리 대신 반투명 검은 상자
+            st["subtitle"].update({"box": True, "box_opacity": sub.get("box_opacity", 0.65), "box_pad": 14, "outline": 0})
         st["emphasis"]["size"] = int(sub["size"] * 1.5)
         st["emphasis"]["y"] = sub["y"]
     if rep.get("logo"):
@@ -453,6 +507,8 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
                         "avg_sec": b.get("full_avg_sec") or 4.0})
     z = rep.get("zoom") or {}
     st["zoom"] = {"per_min": z.get("per_min", 0), "scale": z.get("scale", 1.0)}
+    # 챕터 표시는 숫자로 재지 못한다. 기본으로 켜 두면 레퍼런스에 없는 챕터 카드가 들어가니 꺼 두고, Claude가 전체 흐름을 보고 켠다
+    st["chapter"] = {"enabled": False, "mode": "card"}
     if my_grade and rep.get("grade"):
         st["grade"] = match_grade(my_grade, rep["grade"])
     return st  # 효과음은 레퍼런스에서 잘 안 들려도 기본으로 켠다(회원이 기대하는 '편집된 느낌')

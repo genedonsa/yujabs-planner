@@ -166,6 +166,8 @@ def grid_frame(src: Path, t: float, out: Path, ffmpeg: str = "ffmpeg", zoom=None
         tmp = Path(tempfile.mkdtemp(prefix="cornbot-grid-")) / "f.png"
         subprocess.run([ffmpeg, "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1",
                         "-vf", "scale=1920:1080", str(tmp)], check=True)
+        if not tmp.exists():  # 영상 길이보다 뒤 시간을 주면 장면이 없다
+            raise RuntimeError(f"{t:.1f}초에는 장면이 없어요(영상보다 뒤예요). 영상 길이 안의 시간을 주세요.")
         im = Image.open(tmp).convert("RGB")
     x0, y0, w, h = 0, 0, 1920, 1080
     if isinstance(zoom, (list, tuple)) and len(zoom) == 4:
