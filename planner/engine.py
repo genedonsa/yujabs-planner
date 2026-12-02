@@ -45,6 +45,11 @@ def _friendly(e: Exception) -> str:
     return "알 수 없는 오류가 났어요 (" + m[:80] + ")"
 
 
+def _no_videos(e: Exception) -> bool:
+    m = str(e).lower()
+    return "does not have a videos tab" in m or "no videos" in m or "has no videos" in m
+
+
 def _today() -> date:
     return date.today()
 
@@ -86,7 +91,14 @@ def _yt_id(url: str) -> str:
 def learn_me(s: dict, log: Callable[[str], None], max_videos: int = 12) -> dict:
     """내 영상 대본·내가 넣은 링크에서 '내 경험' 문장을 익힌다.
     한 번 읽은 영상·링크는 me.json에 기억해 두고 다시 읽지 않는다(분석할 때마다 수십 번씩 유튜브를 읽어 막히는 것 방지)."""
-    me_ch, vids = collect.channel_videos(s["my_channel"], 60)
+    try:
+        me_ch, vids = collect.channel_videos(s["my_channel"], 60)
+    except Exception as e:  # noqa: BLE001
+        # 롱폼이 하나도 없는 채널(처음 시작·쇼츠만)은 유튜브가 '동영상 탭이 없다'는 오류를 준다.
+        # 여기서 멈추면 분석 전체가 끝나 버리므로(30명 점검에서 18명), 내 채널 없이 롤모델로 계속한다.
+        log("내 채널에는 아직 롱폼이 없어서, 롤모델 채널로 내 분야를 찾을게요" if _no_videos(e)
+            else "내 채널을 읽지 못해 건너뛰어요 (" + _friendly(e) + ")")
+        me_ch, vids = {}, []
     longs = [v for v in vids if not v.is_short]
     top = sorted(longs, key=lambda v: v.views, reverse=True)[:6]
     try:

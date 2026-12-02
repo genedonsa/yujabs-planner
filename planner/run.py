@@ -164,7 +164,11 @@ def run(s: dict, log: Callable[[str], None] = print, max_search_channels: int = 
     out_dir = HOME / today.isoformat()
 
     step("me"); log("내 채널을 읽는 중…")
-    me_ch, me_vids = collect.channel_videos(s["my_channel"], 60)
+    try:
+        me_ch, me_vids = collect.channel_videos(s["my_channel"], 60)
+    except Exception as e:  # noqa: BLE001  롱폼이 없는 채널: 내 채널 없이 계속
+        log(f"  내 채널은 건너뜀 ({e!s:.80})")
+        me_ch, me_vids = {}, []
     my_top = sorted([v for v in me_vids if not v.is_short], key=lambda v: v.views, reverse=True)[:6]
 
     candidates: list[tuple[Video, float]] = []

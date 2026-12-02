@@ -723,8 +723,16 @@ class Server:
         from .engine import HOME, _today
         v = self._video(a["video"])
         folder = self._flow_dir(a["video"])
-        (folder / "기획안.md").write_text(a["plan_markdown"], encoding="utf-8")
+        from . import planflow as PF
+        md, L = PF.stamp_length(a["plan_markdown"])
+        (folder / "기획안.md").write_text(md, encoding="utf-8")
         out = {"saved": str(folder / "기획안.md"), "note": "콘봇 창의 '내 기획안'에서도 볼 수 있어요."}
+        if L:
+            out["script_length"] = L
+            if not L["midroll"]:
+                out["length_next"] = (f"대본이 약 {L['label']}({L['syllables']}음절)이라 8분 중간 광고를 못 붙여요. "
+                                      "지어내서 늘리지 말고, 회원에게 '촬영 전 답할 것' 3개(답하면 늘어날 구간 표시)를 기획안 맨 위에 넣어 다시 save_plan 하세요. "
+                                      "회원에게도 길이를 그대로 알려 주세요.")
         top, bot = str(a.get("thumb_top") or "").strip(), str(a.get("thumb_bottom") or "").strip()
         from . import thumbnail as TH
         if not (top or bot):

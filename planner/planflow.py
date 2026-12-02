@@ -188,3 +188,48 @@ def wait(folder: Path, after: int, timeout: float = 40, step: float = 1.0) -> di
         if time.time() >= end:
             return {}
         time.sleep(step)
+
+
+# ---------- 대본 길이: Claude가 짐작해 적은 '예상 길이'가 아니라 글자 수로 계산 ----------
+# 30명 점검: 6건 모두 '약 8~9분'이라 적었지만 실제 대본은 900~1,250음절(2분 30초~3분 30초)이었다.
+# 말 속도는 대표 완성본 실측(1분 369음절)과 천천히 말하는 회원(280음절) 사이로 잡는다.
+SYL_PER_MIN = 350
+MIDROLL_MIN = 8.0
+
+
+def script_part(md: str) -> str:
+    """기획안에서 '## 대본' 부분만."""
+    m = re.search(r"^##\s*대본[^\n]*\n(.*?)(?=^##\s|\Z)", md or "", re.S | re.M)
+    return m.group(1) if m else ""
+
+
+def script_length(md: str, per_min: int = SYL_PER_MIN) -> dict | None:
+    body = script_part(md)
+    if not body.strip():
+        return None
+    body = re.sub(r"^#{3,}.*$", "", body, flags=re.M)               # 구간 제목
+    body = re.sub(r"\[[^\]]*\]\([^)]*\)", "", body)                  # [원본 1:23](링크)
+    body = re.sub(r"\[(?:자료|△|회원 확인|화면)[^\]]*\]", "", body)      # 채울 자리 표시
+    syl = len(re.findall(r"[가-힣]", body)) + len(re.findall(r"\d", body))
+    sec = int(round(syl / per_min * 60))
+    return {"syllables": syl, "seconds": sec, "label": f"{sec // 60}분 {sec % 60:02d}초",
+            "midroll": sec >= MIDROLL_MIN * 60, "short_by": max(0, int(MIDROLL_MIN * 60) - sec)}
+
+
+def stamp_length(md: str) -> tuple[str, dict | None]:
+    """기획안의 '예상 길이 약 N분'을 계산한 길이로 바꾸고, 8분이 안 되면 맨 위에 한 줄 알린다."""
+    L = script_length(md)
+    if not L:
+        return md, None
+    calc = f"대본 길이 약 {L['label']}(콘봇 계산: {L['syllables']:,}음절 ÷ 1분 {SYL_PER_MIN}음절)"
+    out, n = re.subn(r"예상 길이\s*약?\s*[^·\n]*?(\s*(?=·)|$)", calc + r"\1", md, count=1, flags=re.M)
+    if not L["midroll"]:
+        warn = (f"> ⚠ 이 대본은 약 {L['label']} 분량이에요. 중간 광고는 8분부터 붙일 수 있어요. "
+                f"'촬영 전 답할 것'에 답하면 그 구간을 늘릴 수 있어요.\n\n")
+        if "중간 광고는 8분부터" not in out:
+            lines = out.split("\n", 1)
+            out = lines[0] + "\n\n" + warn + (lines[1] if len(lines) > 1 else "")
+    elif n == 0:
+        lines = out.split("\n", 1)
+        out = lines[0] + "\n\n" + f"> {calc}\n\n" + (lines[1] if len(lines) > 1 else "")
+    return out, L

@@ -171,11 +171,9 @@ def choose(words: list[W], st: dict) -> list[W]:
                 nxt = _bare(words[i + 1].t) if i + 1 < n else ""
                 if nxt in {"한번", "한", "처음", "말해", "말씀"}:
                     continue
-                # '다시' 뒤 첫 말이 바로 앞(15낱말 안)에 나온 적 있으면 다시 찍은 것: 그 자리부터 지운다
-                restart = next((_bare(words[k].t) for k in range(i + 1, min(i + 4, n))
-                                if _bare(words[k].t) not in FILLERS_ALWAYS), "")
-                m_hit = next((m for m in range(i - 1, max(i - 16, -1), -1)
-                              if restart and _bare(words[m].t) == restart), None)
+                # '다시' 뒤에 다시 말한 몇 낱말이 바로 앞(25낱말 안)의 어느 자리와 비슷하면 거기서부터 다시 찍은 것.
+                # 첫 낱말만 바뀌는 경우('그러니까 그 수요를…' → '그래서 그 수요를…')도 잡도록 몇 낱말을 묶어서 비교
+                m_hit = _restart_at(words, i)
                 # 받아쓰기는 쉼을 앞 낱말 길이에 붙이므로 '다시'가 길게(0.7초+) 잡히면 쉼이 있었던 것
                 paused = gap_before[i] >= 0.6 or gap_after[i] >= 0.3 or (w.e - w.s) >= 0.7 \
                     or (i and words[i - 1].e - words[i - 1].s >= 1.0)
@@ -184,8 +182,10 @@ def choose(words: list[W], st: dict) -> list[W]:
                 if m_hit is not None:
                     j = m_hit
                 else:
-                    j = i - 1  # 끊긴 문장의 시작(긴 쉼)까지 거슬러 올라감
-                    while j > 0 and gap_before[j] < 0.7 and i - j < 40:
+                    # 끊긴 문장의 시작까지만 거슬러 올라감: 긴 쉼(0.7초)이나 앞 문장 끝('~다.', '~요?')에서 멈추고 최대 15낱말
+                    # (예전엔 40낱말까지 가서, 대표 촬영본에서 멀쩡한 앞 문장 13초를 같이 지웠다)
+                    j = i - 1
+                    while j > 0 and gap_before[j] < 0.7 and i - j < 15 and not re.search(r"[.?!]$", words[j - 1].t):
                         j -= 1
                 for k in range(max(j, 0), i + 1):
                     drop[k] = True
@@ -206,6 +206,26 @@ def choose(words: list[W], st: dict) -> list[W]:
                 for k in a:
                     drop[k] = True
     return [w for i, w in enumerate(words) if not drop[i]]
+
+
+def _restart_at(words: list[W], i: int) -> int | None:
+    """'다시'(i번째) 뒤에 다시 말한 낱말들과 가장 비슷하게 시작하는 앞 자리. 없으면 None."""
+    n = len(words)
+    after = [_bare(words[k].t) for k in range(i + 1, min(i + 8, n)) if _bare(words[k].t) not in FILLERS_ALWAYS][:4]
+    if len("".join(after)) < 3:
+        return None
+    best, at = 0.0, None
+    for m in range(i - 1, max(i - 26, -1), -1):
+        for shift in (0, 1):  # shift=1: 첫 낱말이 바뀐 경우, 두 번째 낱말부터 맞춰 보기
+            r = after[shift:]
+            if len(r) < 2:
+                continue
+            cand = "".join(_bare(words[k].t) for k in range(m, min(m + len(r), i)))
+            ratio = SequenceMatcher(None, "".join(r), cand).ratio()
+            start = m - shift if shift and m > 0 else m
+            if ratio > best + 1e-6:
+                best, at = ratio, start
+    return at if best >= 0.75 else None
 
 
 def silences(wav: Path, min_len: float = 0.35) -> list[tuple[float, float]]:
@@ -276,6 +296,109 @@ def intervals(kept: list[W], st: dict, total: float, pad: float = 0.08,
                 nxt.append([cb, e])
         out = nxt
     return [(round(a, 3), round(b, 3)) for a, b in out if b - a > 0.12]
+
+
+def _db10(wav: Path):
+    """10ms마다 소리 크기(dB). 읽지 못하면 None."""
+    import wave
+    import numpy as np
+    try:
+        with wave.open(str(wav), "rb") as wf:
+            sr = wf.getframerate()
+            x = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    except (OSError, wave.Error):
+        return None
+    h = max(1, int(sr * 0.01))
+    n = len(x) // h
+    if n < 50:
+        return None
+    return 20 * np.log10(np.sqrt((x[:n * h].reshape(n, h) ** 2).mean(1)) + 1e-9)
+
+
+def _quiet_at(db, t: float, lo: float, hi: float) -> float:
+    """t 근처(t+lo ~ t+hi)에서 소리가 가장 작은 10ms 지점. 자르는 자리를 말소리가 아니라 골짜기에 맞춘다."""
+    import numpy as np
+    n = len(db)
+    a, b = max(0, int((t + lo) * 100)), min(n - 1, int((t + hi) * 100))
+    if b <= a:
+        return t
+    return (a + int(np.argmin(db[a:b + 1]))) / 100.0
+
+
+def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav: Path) -> list[tuple[float, float]] | None:
+    """남길 구간을 '소리'로 정한다 (대표 촬영본 실측: 낱말 시간으로 자르면 컷 9%가 문장 끝 '다·요'를 먹었다).
+    - 지울 것: choose()가 고른 추임새·NG·반복. 단 추임새는 앞뒤가 조용할 때만(붙어 있으면 자르면 앞뒤 말도 잘림)
+    - 쉼: 말소리가 없는 곳만, 원래 길이에 비례해 줄인다(일률 0.3초가 아니라)
+    - 받아쓰기에 낱말이 없어도 말소리가 있으면 남긴다
+    소리를 읽지 못하면 None (예전 방식으로)."""
+    import numpy as np
+    db = _db10(wav)
+    if db is None:
+        return None
+    n = len(db)
+    floor, loud = np.percentile(db, 10), np.percentile(db, 95)
+    rng = max(loud - floor, 12.0)
+    voice = db > floor + 0.30 * rng
+    tail = db > floor + 0.12 * rng  # 말끝·숨처럼 약한 소리까지
+    kid = {id(w) for w in kept}
+    drop = []
+    for w in words:
+        if id(w) in kid:
+            continue
+        b = _bare(w.t)
+        if b in FILLERS_ALWAYS or b in FILLERS_HESITATE:
+            a0, a1 = int(w.s * 100), int(w.e * 100)
+            pre = tail[max(0, a0 - 8):a0].mean() if a0 > 0 else 0.0
+            post = tail[a1:a1 + 8].mean() if a1 < n else 0.0
+            if pre > 0.5 and post > 0.5:
+                continue  # 앞뒤 말에 붙은 추임새: 남긴다
+        drop.append(w)
+    cuts = []
+    for w in drop:
+        a, b = _quiet_at(db, w.s, -0.12, 0.05), _quiet_at(db, w.e, -0.05, 0.15)
+        if b > a:
+            cuts.append([a, b])
+    cuts.sort()
+    merged: list[list[float]] = []
+    for a, b in cuts:
+        if merged and a - merged[-1][1] < 0.25:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    keep = np.ones(n, bool)
+    base = max(0.2, st["max_gap"] * 0.8)  # 기본 스타일 0.2초, 여유 있는 스타일은 더 길게
+    i = 0
+    while i < n:
+        if tail[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and not tail[j]:
+            j += 1
+        L = (j - i) / 100.0
+        if L > 0.35:
+            kl = min(base + 0.25, base + (L - base) * 0.15)
+            ka, kb = i + int(kl * 0.6 * 100), j - int(kl * 0.4 * 100)  # 말끝 쪽 여유 60%, 말머리 쪽 40%
+            if kb > ka:
+                keep[ka:kb] = False
+        i = j
+    for a, b in merged:
+        keep[int(a * 100):int(b * 100)] = False
+    if voice.any():
+        keep[:max(0, int(np.argmax(voice)) - 15)] = False
+        keep[min(n, n - int(np.argmax(voice[::-1])) + 20):] = False
+    out, i = [], 0
+    while i < n:
+        if keep[i]:
+            j = i
+            while j < n and keep[j]:
+                j += 1
+            if j - i >= 8:
+                out.append((round(i / 100.0, 3), round(min(j / 100.0, total), 3)))
+            i = j
+        else:
+            i += 1
+    return out or None
 
 
 def quant(ivs: list[tuple[float, float]], fr: int) -> list[tuple[float, float]]:
@@ -749,7 +872,9 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     kept = choose(words, st)
     kid = {id(w) for w in kept}
     sil = silences(wav)
-    ivs = quant(intervals(kept, st, total, sil=sil, dropped=[w for w in words if id(w) not in kid]), out_fps(joined))
+    ivs = speech_intervals(words, kept, st, total, wav) \
+        or intervals(kept, st, total, sil=sil, dropped=[w for w in words if id(w) not in kid])
+    ivs = quant(ivs, out_fps(joined))
     its = items(kept)
     (work / "edit.json").write_text(json.dumps({"source": str(joined), "style": style_name, "total": total,
                                                  "intervals": ivs, "items": its, "words": len(words),
@@ -790,6 +915,9 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
                 keep.append(k)
         else:
             cuts.append((float(it["s"]) - 0.04, float(it["e"]) + 0.04))
+    db = _db10(work / "voice.wav") if cuts and (work / "voice.wav").exists() else None
+    if db is not None:  # 뺀 줄의 경계도 말소리가 아니라 조용한 자리에서
+        cuts = [(_quiet_at(db, a + 0.04, -0.12, 0.05), _quiet_at(db, b - 0.04, -0.05, 0.15)) for a, b in cuts]
     ivs = quant(drop_ranges([tuple(x) for x in d["intervals"]], cuts), out_fps(Path(d["source"])))
     if not ivs:
         raise RuntimeError("남은 장면이 없어요. 한 줄 이상은 남겨 주세요.")
@@ -1059,6 +1187,23 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
 CHUNK = 40  # 한 번에 자르는 구간 수. 긴 영상(구간 수백 개)을 한 번에 자르면 ffmpeg가 메모리 부족으로 멈춘다.
 
 
+FADE = 0.008  # 컷 이음새 소리 페이드(초). 없으면 이음새마다 배경 소리가 뚝 끊기고 '틱' 소리가 난다(소음 섞은 실측)
+
+
+def _audio_cut(ch: list[tuple[float, float]], a0: float) -> str:
+    """남길 구간마다 소리를 샘플 단위로 잘라(구간 경계가 프레임 칸이라 화면 길이와 정확히 같다) 앞뒤에 짧은 페이드를 넣고 잇는다."""
+    k = len(ch)
+    sr = 48000
+    parts = [f"[0:a]aresample={sr},asplit={k}" + "".join(f"[x{i}]" for i in range(k))]
+    for i, (a, b) in enumerate(ch):
+        s0, s1 = int(round((a - a0) * sr)), int(round((b - a0) * sr))
+        d = (s1 - s0) / sr
+        f = f",afade=t=in:d={FADE},afade=t=out:st={max(0.0, d - FADE):.5f}:d={FADE}" if d > FADE * 3 else ""
+        parts.append(f"[x{i}]atrim=start_sample={max(0, s0)}:end_sample={s1},asetpts=PTS-STARTPTS{f}[y{i}]")
+    parts.append("".join(f"[y{i}]" for i in range(k)) + f"concat=n={k}:v=0:a=1[a]")
+    return ";".join(parts)
+
+
 def _fc(ff: str, args_before: list[str], script: Path, args_after: list[str]) -> None:
     """필터 스크립트 파일로 ffmpeg 실행 (ffmpeg 7.1+ 방식, 안 되면 옛 방식)."""
     try:
@@ -1200,7 +1345,7 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
         script.write_text(
             f"[0:v]fps={fr},select='{sel}',setpts=N/FRAME_RATE/TB,{tn}scale=1920:1080:force_original_aspect_ratio=decrease,"
             f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p[v];"
-            f"[0:a]aresample=48000,asetnsamples=n={48000 // fr // 2}:p=1,aselect='{sel}',asetpts=N/SR/TB[a]", encoding="utf-8")
+            + _audio_cut(ch, a0), encoding="utf-8")
         part = parts_dir / f"{n:04d}.mp4"
         _fc(ff, ["-y", "-ss", f"{a0:.3f}", "-t", f"{dur:.3f}", "-i", str(joined)], script,
             ["-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
