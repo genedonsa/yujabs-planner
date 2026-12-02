@@ -17,7 +17,8 @@ FF = shutil.which("ffmpeg")
 def test_stills_all_kinds():
     data = {"bars": {"items": [{"label": "조회수", "value": 0.8}, {"label": "신뢰", "value": 0.9, "highlight": True}]},
             "lines": {"up": "조회수", "down": "매출"}, "counter": {"to": 3340, "unit": "만 명"},
-            "title": {"text": "풀 자동화"}, "list": {"items": [{"text": "유튜브", "color": "#FF0000"}]}, "dots": {"fill": 0.8}}
+            "title": {"text": "풀 자동화"}, "list": {"items": [{"text": "유튜브", "color": "#FF0000"}]}, "dots": {"fill": 0.8},
+            "board": {"layout": "flow", "title": "제목", "nodes": [{"head": "기획", "pill": "나"}]}, "subscribe": {"name": "내 채널"}}
     for k in motion.KINDS:
         im = motion.still(k, data[k], 5)
         assert im.size[0] > 100

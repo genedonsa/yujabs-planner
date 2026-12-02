@@ -121,3 +121,25 @@ def test_my_own_intro_music(tmp_path, monkeypatch):
     assert wav.exists() and wav.stat().st_size > 10000
     from planner import compose as C
     assert C.bgm_parts({"intro": name, "outro": name}, 60.0)[0][0] == name
+
+
+def test_board_layouts_draw_and_cache(tmp_path):
+    from planner import board as B, motion as M
+    data = {"layout": "flow", "title": "① 시험 · 흐름", "nodes": [{"head": "① 수요", "icon": "person", "text": "가", "red": "나", "at": 0.5},
+                                                              {"text": "글자만 카드", "at": 1.0}],
+            "loop": {"text": "편집 시간↓", "red": "기획 · 가치", "at": 1.2}}
+    for lay in ("flow", "panel", "photo", "count", "supply"):
+        im = B.frame_board(1.5, 3.0, {**data, "layout": lay, "stages": [{"at": 0, "n": 2}], "to": 10})
+        assert im.size == (1920, 1080) and im.getchannel("A").getextrema()[1] > 0
+    assert B.board_key(2.5, 4.0, data) == B.board_key(2.6, 4.0, data) is not None  # 움직임 없는 순간은 같은 그림
+    assert M.pos("board") == (0, 0)
+    f, typ = M.render("subscribe", {"name": "내 채널"}, 0.5, tmp_path / "s", ffmpeg=V.ffmpeg())
+    assert typ == "overlay" and f.exists()
+
+
+def test_mg_at_line_and_image_names(tmp_path):
+    (tmp_path / "자료").mkdir()
+    (tmp_path / "자료" / "금.jpg").write_bytes(b"x")
+    its = [{"s": 0.0, "e": 1.0}, {"s": 5.0, "e": 6.0}]
+    out = V._mg_data({"nodes": [{"image": "금.jpg", "at_line": 2}]}, its, [(0.0, 10.0)], 1.0, [tmp_path / "자료"])
+    assert out["nodes"][0]["at"] == 4.0 and out["nodes"][0]["image"].endswith("자료/금.jpg")
