@@ -166,6 +166,7 @@ def choose(words: list[W], st: dict) -> list[W]:
             elif b in FILLERS_HESITATE and (gap_after[i] > 0.3 or gap_before[i] > 0.5):
                 drop[i] = True
     if st["cut_ng"]:
+        last_ng = -1  # 바로 앞 '다시'(연달아 여러 번 다시 말할 때, 앞에서 이미 고쳐 말한 부분까지 거슬러 지우지 않게)
         for i, w in enumerate(words):
             if _bare(w.t) == "다시":
                 nxt = _bare(words[i + 1].t) if i + 1 < n else ""
@@ -187,8 +188,10 @@ def choose(words: list[W], st: dict) -> list[W]:
                     j = i - 1
                     while j > 0 and gap_before[j] < 0.7 and i - j < 15 and not re.search(r"[.?!]$", words[j - 1].t):
                         j -= 1
+                j = max(j, last_ng + 1)
                 for k in range(max(j, 0), i + 1):
                     drop[k] = True
+                last_ng = i
     if st["cut_repeats"]:
         # 쉼(0.7초 이상)으로 나눈 문장 단위로, 바로 다음 문장이 같은 말로 시작하면 앞 테이크 삭제
         sents, cur = [], []
@@ -205,27 +208,83 @@ def choose(words: list[W], st: dict) -> list[W]:
             if len(ta) >= 4 and len(tb) >= len(ta) * 0.6 and SequenceMatcher(None, ta, tb[:len(ta) + 4]).ratio() > 0.75:
                 for k in a:
                     drop[k] = True
+            elif len(ta) >= 2 and tb.startswith(ta) and len(tb) > len(ta):
+                for k in a:  # 한두 낱말만 말하고 멈췄다가 같은 말로 다시 시작('어떻게 … 어떻게 하면')
+                    drop[k] = True
+            else:
+                # 앞 문장을 끝맺은 뒤 새 문장을 몇 낱말 꺼냈다가 멈추고, 같은 첫 낱말로 다시 시작한 경우
+                # ('…많으실 텐데요 오늘은 전 세계 1위 [쉼] 오늘은 미스터비스트가…' → '오늘은 전 세계 1위'만 지움)
+                cut = None
+                for q in range(len(a) - 1, 0, -1):
+                    if _SENT_END.search(words[a[q - 1]].t):
+                        cut = q
+                        break
+                if cut is None:
+                    continue
+                tail = [k for k in a[cut:] if not drop[k]]
+                first_b = next((_bare(words[k].t) for k in b if not drop[k]), "")
+                if tail and len(tail) <= 6 and len(_bare(words[tail[0]].t)) >= 2 and _bare(words[tail[0]].t) == first_b \
+                        and not _SENT_END.search(words[tail[-1]].t):
+                    for k in tail:
+                        drop[k] = True
     return [w for i, w in enumerate(words) if not drop[i]]
+
+
+_SENT_END = re.compile(r"([.?!]|(요|다|죠|까|네요|군요|니다))[.?!,]?$")
 
 
 def _restart_at(words: list[W], i: int) -> int | None:
     """'다시'(i번째) 뒤에 다시 말한 낱말들과 가장 비슷하게 시작하는 앞 자리. 없으면 None."""
     n = len(words)
-    after = [_bare(words[k].t) for k in range(i + 1, min(i + 8, n)) if _bare(words[k].t) not in FILLERS_ALWAYS][:4]
+    after = []
+    for k in range(i + 1, min(i + 8, n)):
+        b = _bare(words[k].t)
+        if b == "다시":  # 다음 '다시' 앞까지만(연달아 다시 말한 경우)
+            break
+        if b not in FILLERS_ALWAYS:
+            after.append(b)
+    after = after[:4]
     if len("".join(after)) < 3:
         return None
     best, at = 0.0, None
-    for m in range(i - 1, max(i - 26, -1), -1):
+    # 앞쪽 낱말(추임새 '아·어'는 빼고 — '이렇게 아 다시 이렇게'에서 '이렇게아'로 비교하면 못 찾았다)
+    prev = [k for k in range(max(i - 26, 0), i) if _bare(words[k].t) not in FILLERS_ALWAYS and _bare(words[k].t) != "다시"]
+    for pi in range(len(prev) - 1, -1, -1):
+        m = prev[pi]
         for shift in (0, 1):  # shift=1: 첫 낱말이 바뀐 경우, 두 번째 낱말부터 맞춰 보기
-            r = after[shift:]
-            if len(r) < 2:
-                continue
-            cand = "".join(_bare(words[k].t) for k in range(m, min(m + len(r), i)))
-            ratio = SequenceMatcher(None, "".join(r), cand).ratio()
-            start = m - shift if shift and m > 0 else m
-            if ratio > best + 1e-6:
-                best, at = ratio, start
-    return at if best >= 0.75 else None
+            for L in (4, 3, 2):  # 다시 말한 앞 몇 낱말만 비교(뒤는 새로 이어지는 말이라 다를 수 있다)
+                r = after[shift:shift + L]
+                if len(r) < 2 or len(r) < L or (len(r) == 2 and len("".join(r)) < 5):
+                    continue
+                for extra in (0, 1):  # 처음 말할 때 낱말 하나가 더 있었던 경우('여기서 이제 핵심은' → '여기서 핵심은')
+                    seg = prev[pi:pi + len(r) + extra]
+                    cand = "".join(_bare(words[k].t) for k in seg)
+                    rj = "".join(r)
+                    if pi + len(r) > len(prev) and len(cand) >= 2:
+                        # '다시' 바로 앞에서 말이 끊긴 경우: 처음 말한 조각이 다시 말한 것의 앞부분('이렇게 아 다시 이렇게 최종')
+                        rj = rj[:len(cand) + 1]
+                    ratio = SequenceMatcher(None, rj, cand).ratio()
+                    start = prev[pi - 1] if shift and pi > 0 else m
+                    if ratio > best + 1e-6:
+                        best, at = ratio, start
+    if best < 0.8 and len(after) == 1 and len(after[0]) >= 2:  # 다시 말한 낱말이 하나뿐(바로 뒤가 또 '다시'): 같은 낱말이 바로 앞에 있으면
+        for pi in range(len(prev) - 1, max(len(prev) - 4, -1), -1):
+            if _bare(words[prev[pi]].t) == after[0]:
+                return prev[pi]
+    return at if best >= 0.8 else None
+
+
+def _levels(db):
+    """바닥 소음(하위 10%)과 말소리(상위 5%) 크기. 완전한 무음(디지털 0, -90dB 아래)은 빼고 잰다:
+    음소거·편집으로 생긴 0이 많으면 바닥이 -180dB로 잡혀 숨·방 소음까지 전부 '말소리'로 보던 문제(가상 원본 점검에서 발견)."""
+    import numpy as np
+    live = db[db > -90]
+    if len(live) < max(10, len(db) // 20):
+        return float(np.percentile(db, 10)), float(np.percentile(db, 95))
+    floor, loud = float(np.percentile(live, 10)), float(np.percentile(live, 95))
+    if loud - floor < 15 and len(live) < len(db) * 0.95:  # 0 아닌 곳이 거의 다 말소리뿐이면(조용한 곳이 전부 0) 바닥을 낮춰 잡는다
+        floor = max(-90.0, loud - 40.0)
+    return floor, loud
 
 
 def silences(wav: Path, min_len: float = 0.35) -> list[tuple[float, float]]:
@@ -245,7 +304,7 @@ def silences(wav: Path, min_len: float = 0.35) -> list[tuple[float, float]]:
     if n < 10:
         return []
     db = 20 * np.log10(np.sqrt((x[:n * hop].reshape(n, hop) ** 2).mean(1)) + 1e-9)
-    floor, loud = np.percentile(db, 10), np.percentile(db, 95)
+    floor, loud = _levels(db)
     th = floor + 0.3 * max(loud - floor, 12.0)
     quiet = db < th
     out, i = [], 0
@@ -336,7 +395,7 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
     if db is None:
         return None
     n = len(db)
-    floor, loud = np.percentile(db, 10), np.percentile(db, 95)
+    floor, loud = _levels(db)
     rng = max(loud - floor, 12.0)
     voice = db > floor + 0.30 * rng
     tail = db > floor + 0.12 * rng  # 말끝·숨처럼 약한 소리까지
@@ -391,6 +450,11 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
         i = j
     for a, b in merged:
         keep[int(a * 100):int(b * 100)] = False
+    for a, b in _orphan_islands(voice, words, wav):  # 받아쓰기가 빠뜨린 '어·음'·혀 차는 소리
+        keep[max(0, a - 3):min(n, b + 3)] = False
+    if st.get("cut_ng", True):
+        for a, b in _audio_repeats(wav, voice):  # 받아쓰기가 한 번만 적은 '같은 말 두 번'(앞 테이크를 지움)
+            keep[max(0, a - 2):min(n, b + 2)] = False
     if voice.any():
         keep[:max(0, int(np.argmax(voice)) - 15)] = False
         keep[min(n, n - int(np.argmax(voice[::-1])) + 20):] = False
@@ -406,6 +470,169 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
         else:
             i += 1
     return out or None
+
+
+ORPHAN_MAX, ORPHAN_QUIET = 0.7, 0.35
+REPEAT_COST = 17.0  # 대표 촬영본 실측(전체 평균 뺀 MFCC): 진짜 다시 말한 곳 11.7~14.4, 다른 말끼리는 20.9 이상
+
+
+def _mfcc30(x, sr: int = 16000):
+    """30ms 칸 MFCC(13개, 평균 뺀 것). 소리끼리 '같은 말인지' 비교용."""
+    import numpy as np
+    n_fft, hop = 512, sr // 100
+    if len(x) < n_fft + hop * 3:
+        return np.zeros((0, 13), np.float32)
+    nfr = 1 + (len(x) - n_fft) // hop
+    idx = np.arange(n_fft)[None, :] + hop * np.arange(nfr)[:, None]
+    P = np.abs(np.fft.rfft(x[idx] * np.hanning(n_fft), axis=1)) ** 2
+    m = lambda h: 2595 * np.log10(1 + h / 700)
+    hz = 700 * (10 ** (np.linspace(m(80), m(7600), 42) / 2595) - 1)
+    bins = np.floor((n_fft + 1) * hz / sr).astype(int)
+    fb = np.zeros((40, n_fft // 2 + 1))
+    for i in range(40):
+        a, b, c = bins[i], bins[i + 1], bins[i + 2]
+        fb[i, a:b] = (np.arange(a, b) - a) / max(1, b - a)
+        fb[i, b:c] = (c - np.arange(b, c)) / max(1, c - b)
+    L = np.log(P @ fb.T + 1e-8)
+    k = np.arange(40)
+    F = L @ np.cos(np.pi / 40 * (k[:, None] + 0.5) * np.arange(1, 14)[None, :])
+    q = len(F) // 3
+    F = F[:q * 3].reshape(q, 3, -1).mean(1)
+    return F.astype(np.float32)
+
+
+def _dtw_prefix(A, B) -> float:
+    """A 전체가 B의 앞부분과 얼마나 같은지(작을수록 같음, 칸당 평균 거리)."""
+    import numpy as np
+    na, nb = len(A), len(B)
+    d = np.sqrt(((A[:, None, :] - B[None, :, :]) ** 2).sum(-1))
+    C = np.full((na + 1, nb + 1), np.inf)
+    C[0, 0] = 0.0
+    for i in range(1, na + 1):
+        prev = C[i - 1]
+        diag = np.minimum(prev[:-1], prev[1:])
+        row = C[i]
+        di = d[i - 1]
+        for j in range(1, nb + 1):
+            row[j] = di[j - 1] + (diag[j - 1] if diag[j - 1] < row[j - 1] else row[j - 1])
+    return float((C[na, 1:] / (na + np.arange(1, nb + 1))).min())
+
+
+def _audio_repeats(wav: Path, voice) -> list[tuple[int, int]]:
+    """말을 하다 멈추고 같은 말로 다시 시작한 앞 테이크(10ms 칸). 받아쓰기는 같은 말이 두 번 나오면 한 번만 적거나
+    '다시'를 빼먹는 일이 많아서(가상 원본 점검) 소리 모양을 직접 비교한다. 사이에 짧은 말('아 다시')이 끼어도 본다."""
+    import wave
+    import numpy as np
+    try:
+        with wave.open(str(wav), "rb") as wf:
+            sr = wf.getframerate()
+            x = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    except (OSError, wave.Error):
+        return []
+    n = len(voice)
+    runs, i = [], 0
+    while i < n:
+        if voice[i]:
+            j = i
+            while j < n and (voice[j] or voice[j:j + 30].any()):  # 0.3초 안 끊김은 한 덩어리
+                j += 1
+            runs.append((i, j))
+            i = j
+        else:
+            i += 1
+    # 파일 전체를 한 번에 재고(30ms 칸), 말소리 칸 평균을 빼서 녹음 환경 차이를 지운다
+    FF = _mfcc30(x, sr)
+    if len(FF) < 10:
+        return []
+    vm = voice[:len(FF) * 3].reshape(-1, 3).any(1) if len(voice) >= len(FF) * 3 else np.ones(len(FF), bool)
+    FF = FF - FF[vm].mean(0) if vm.any() else FF
+    feat = lambda a, b: FF[a // 3:b // 3]
+    out = []
+    for k in range(len(runs) - 1):
+        r0, a1 = runs[k]
+        # 앞 덩어리의 '끝부분'만 다시 말한 경우가 많다(앞 문장 바로 뒤에 새 문장을 꺼냈다가 멈춤) →
+        # 덩어리 안의 짧은 쉼(0.12초+)마다 그 뒤부터 끝까지를 후보로(마지막 4초 안)
+        starts = [r0] + [q for q in range(max(r0 + 1, a1 - 400), a1 - 40) if not voice[q - 1] and voice[q]
+                         and not voice[max(r0, q - 12):q].any()]
+        hit = None
+        for a0 in sorted(set(s_ for s_ in starts if 40 <= a1 - s_ <= 400)):
+            for skip in (0, 1):
+                if k + 1 + skip >= len(runs):
+                    break
+                if skip and runs[k + 1][1] - runs[k + 1][0] > 100:
+                    break
+                b0, b1 = runs[k + 1 + skip]
+                if b1 - b0 < 0.7 * (a1 - a0):
+                    continue
+                A, B = feat(a0, a1), feat(b0, min(b1, b0 + int((a1 - a0) * 1.4)))
+                if len(A) < 5 or len(B) < 5 or float(A.std(0).mean()) < 4.0:  # 소리 모양이 거의 안 변하면(삐-, 웅-) 말이 아님
+                    continue
+                if _dtw_prefix(A, B) < REPEAT_COST:
+                    hit = (a0, runs[k + skip][1])
+                    break
+            if hit:
+                break
+        if hit:
+            out.append(hit)
+    return out
+
+
+def _orphan_islands(voice, words: list[W], wav: Path | None = None) -> list[tuple[int, int]]:
+    """앞뒤가 조용한(0.35초+) 짧은(0.7초 이하) 말소리 덩어리 중 받아쓰기 낱말이 아닌 것(10ms 칸 번호) — 지울 '어~·음~'.
+    받아쓰기(Whisper)는 추임새를 아예 안 적거나, 옆 낱말 시간을 늘려 덮어 버린다(가상 원본 점검: 끼운 추임새 23개 중 적힌 것 0개).
+    - 낱말 '가운데'가 덩어리 안에 있으면 진짜 말 → 남김
+    - 소리 모양이 거의 안 변하면(늘어지는 '어~') → 옆 낱말 시간이 걸쳐 있어도 지움
+    - 모양이 변하는데 낱말이 하나도 안 걸치면 → 지움(받아쓰기가 놓친 짧은 소리), 걸치면 남김"""
+    import numpy as np
+    n = len(voice)
+    runs, i = [], 0
+    while i < n:
+        if voice[i]:
+            j = i
+            while j < n and (voice[j] or (j + 15 < n and voice[j:j + 15].any())):  # 0.15초 안 끊김은 한 덩어리
+                j += 1
+            runs.append((i, j))
+            i = j
+        else:
+            i += 1
+    x = _pcm16(wav) if wav is not None else None
+    if x is None:
+        return []
+    spans = np.array([(w.s * 100, w.e * 100) for w in words]) if words else np.zeros((0, 2))
+    mids = spans.mean(1) if len(spans) else np.zeros(0)
+    q = int(ORPHAN_QUIET * 100)
+    out = []
+    for k, (a, b) in enumerate(runs):
+        if (b - a) > ORPHAN_MAX * 100 or (b - a) < 5:
+            continue
+        before = a - (runs[k - 1][1] if k else -10**6)
+        after = (runs[k + 1][0] if k + 1 < len(runs) else 10**6) - b
+        if before < q or after < q:
+            continue
+        if len(mids) and ((mids >= a - 15) & (mids <= b + 15)).any():
+            continue
+        F = _mfcc30(x[a * 160:b * 160])
+        flat = len(F) < 3 or float(np.abs(np.diff(F, axis=0)).mean()) <= ORPHAN_FLAT
+        touched = len(spans) and ((spans[:, 0] < b + 10) & (spans[:, 1] > a - 10)).any()
+        if flat or (not touched and ORPHAN_UNTOUCHED):
+            out.append((a, b))
+    return out
+
+
+ORPHAN_UNTOUCHED = False  # 받아쓰기가 통째로 놓친 진짜 낱말('근데·그래서')을 지우는 일이 있어 끔(가상 원본 점검)
+ORPHAN_FLAT = 4.5  # 가상 원본 점검: 추임새 3.3~4.2, 받아쓰기가 놓친 진짜 말 3.2~7.3(짧은 것만 겹침)
+
+
+def _pcm16(wav: Path):
+    import wave
+    import numpy as np
+    try:
+        with wave.open(str(wav), "rb") as wf:
+            if wf.getframerate() != 16000:
+                return None
+            return np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    except (OSError, wave.Error):
+        return None
 
 
 def quant(ivs: list[tuple[float, float]], fr: int) -> list[tuple[float, float]]:
