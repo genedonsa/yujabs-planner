@@ -843,7 +843,19 @@ def clip_list(src: Path) -> tuple[list[Path], list[str]]:
 def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str = "small",
          log: Callable[[str], None] = print, step: Callable[[str], None] = lambda k: None) -> dict:
     src = Path(src_folder)
-    clips, skipped = clip_list(src)
+    log("촬영 폴더 여는 중…")
+    import threading
+    opened = threading.Event()
+
+    def _hint():  # 맥은 바탕화면·문서·다운로드 폴더를 처음 열 때 허락 창을 띄우고, 누를 때까지 멈춘다(실측: 20분 넘게 멈춤)
+        if not opened.wait(8):
+            log("맥이 이 폴더를 열어도 되는지 묻고 있을 수 있어요. 화면에 뜬 창에서 '허용'을 눌러 주세요"
+                "(창이 안 보이면 Dock의 콘봇을 눌러 보세요).")
+    threading.Thread(target=_hint, daemon=True).start()
+    try:
+        clips, skipped = clip_list(src)
+    finally:
+        opened.set()
     if not clips:
         raise RuntimeError("폴더에 촬영 원본 영상(mp4, mov)이 없어요." + (f" ('{skipped[0]}'처럼 이미 편집한 영상만 있어요)" if skipped else ""))
     if skipped:
