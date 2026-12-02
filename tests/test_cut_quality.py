@@ -142,7 +142,7 @@ def test_mg_at_line_and_image_names(tmp_path):
     (tmp_path / "자료" / "금.jpg").write_bytes(b"x")
     its = [{"s": 0.0, "e": 1.0}, {"s": 5.0, "e": 6.0}]
     out = V._mg_data({"nodes": [{"image": "금.jpg", "at_line": 2}]}, its, [(0.0, 10.0)], 1.0, [tmp_path / "자료"])
-    assert out["nodes"][0]["at"] == 4.0 and out["nodes"][0]["image"].endswith("자료/금.jpg")
+    assert out["nodes"][0]["at"] == 4.0 and Path(out["nodes"][0]["image"]) == tmp_path / "자료" / "금.jpg"
 
 
 def test_restart_with_extra_word_first_time():
