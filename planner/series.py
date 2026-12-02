@@ -122,7 +122,7 @@ def normalize(items, mode_keys=None) -> list[dict]:
         out.append({"name": name, "desc": desc, "who": who, "source": src, "action": act, "days": snap_days(it),
                     "examples": [u for u in _clean_list(it.get("examples"), 10) if re.search(r"youtu\.?be", u)],
                     "channels": _clean_list(it.get("channels"), 8),
-                    "keywords": _clean_list(it.get("keywords"), 12),
+                    "keywords": _clean_list(it.get("keywords"), 24),
                     # 대본 틀: 이 시리즈를 '어떻게 말할지' 배울 영상(레퍼런스와 별개)과, Claude가 그 영상에서 뽑아 둔 틀 카드
                     "frames": [u for u in _clean_list(it.get("frames"), 10) if re.search(r"youtu\.?be", u)][:FRAME_MAX],
                     "frame_card": str(it.get("frame_card") or "").strip()[:6000],

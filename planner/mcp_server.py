@@ -475,7 +475,7 @@ class Server:
         auto = KW.series_terms(metas, [], x.get("source") or "")
         return {"series": {k: x.get(k) for k in ("name", "desc", "who", "source", "action", "keywords")},
                 "examples": exs, "auto_terms": auto,
-                "next": "썸네일 사진의 글자·인물과 위 정보를 보고 검색어 6~10개를 만들어 edit_series(action 'update', name, series {keywords:[...]})로 저장하세요. "
+                "next": "썸네일 사진의 글자·인물과 위 정보를 보고 새 검색어를 10개 이상 만들어 edit_series(action 'update', name, series {keywords:[...]})로 저장하세요. "
                         "회원에게 어떤 검색어를 어디서 뽑았는지(썸네일 글자·인물·제목·자막) 짧게 알려 주고, start_analysis로 다시 찾을지 물어보세요.",
                 "_images": imgs}
 
@@ -1656,17 +1656,45 @@ def _exe_sig():
 REPLAY = "CORNBOT_MCP_REPLAY"
 
 
+_moved_at = [0.0]
+
+
+def _moved_exe() -> str | None:
+    """콘봇을 다른 곳(다운로드 → 응용 프로그램)으로 옮기면 새 콘봇이 Claude 앱 설정의 실행 파일 경로를 새 곳으로 바꿔 둔다.
+    그래도 이미 떠 있는 이 통로는 옛 곳(맥이 다운로드에서 연 임시 사본 등) 그대로라 옛 도구만 보였다(실사용 점검:
+    0.2.379로 옮겼는데 Claude에 series_keywords가 안 보임). 설정의 경로가 지금 나와 다르고 그 파일이 있으면 그쪽을 돌려준다."""
+    if not getattr(sys, "frozen", False) or os.name == "nt":  # 윈도우는 exec가 새 프로세스라 통로가 끊길 수 있어 안 한다
+        return None
+    now = time.time()
+    if now - _moved_at[0] < 20:
+        return None
+    _moved_at[0] = now
+    try:
+        from . import claude_link
+        for f in claude_link.config_paths():
+            cur = ((claude_link._read(f).get("mcpServers") or {}).get(claude_link.KEY) or {}).get("command")
+            if cur and os.path.realpath(cur) != os.path.realpath(sys.executable) and os.path.isfile(cur) and os.access(cur, os.X_OK):
+                return cur
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def _maybe_reload(sig0, raw: bytes) -> None:
     """Claude 앱이 켜 둔 콘봇 도구 통로는 콘봇을 업데이트해도 옛 버전 그대로 남는다(Claude 앱을 껐다 켜기 전까지).
-    앱이 바뀐 걸 알아채면 받은 요청을 들고 새 버전으로 갈아탄다. 표준입출력은 그대로 이어지므로 Claude 앱은 끊김을 모른다."""
-    if sig0 is None:
-        return
-    now = _exe_sig()
-    if now is None or now == sig0:  # 바꿔 끼우는 도중(파일 없음)이면 이번엔 그대로
+    앱이 바뀐 걸 알아채면 받은 요청을 들고 새 버전으로 갈아탄다. 표준입출력은 그대로 이어지므로 Claude 앱은 끊김을 모른다.
+    콘봇을 다른 폴더로 옮긴 경우도 같다(Claude 앱 설정에 적힌 새 경로의 콘봇으로 갈아탄다)."""
+    target = None
+    if sig0 is not None:
+        now = _exe_sig()
+        if now is not None and now != sig0:  # 바꿔 끼우는 도중(파일 없음)이면 이번엔 그대로
+            target = sys.executable
+    target = target or _moved_exe()
+    if not target:
         return
     try:
         os.environ[REPLAY] = raw.decode("utf-8")
-        os.execv(sys.executable, [sys.executable, "--mcp"])
+        os.execv(target, [target, "--mcp"])
     except Exception:
         os.environ.pop(REPLAY, None)
 
