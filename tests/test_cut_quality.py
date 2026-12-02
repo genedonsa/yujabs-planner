@@ -143,3 +143,66 @@ def test_mg_at_line_and_image_names(tmp_path):
     its = [{"s": 0.0, "e": 1.0}, {"s": 5.0, "e": 6.0}]
     out = V._mg_data({"nodes": [{"image": "금.jpg", "at_line": 2}]}, its, [(0.0, 10.0)], 1.0, [tmp_path / "자료"])
     assert out["nodes"][0]["at"] == 4.0 and out["nodes"][0]["image"].endswith("자료/금.jpg")
+
+
+def test_restart_with_extra_word_first_time():
+    ws = _words("이렇게 해서 편집 시간을 줄였다고 합니다. 여기서 이제 핵심은 이겁니다 AI가 다시 여기서 핵심은 이겁니다 미스터비스트는 AI로")
+    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
+    assert kept.count("핵심은") == 1 and "다시" not in kept and "이제" not in kept and "합니다." in kept
+
+
+def _words_gap(spec):
+    out, t = [], 0.0
+    for chunk, pause in spec:
+        for w in chunk.split():
+            out.append(V.W(t, t + 0.3, w, 0))
+            t += 0.35
+        t += pause
+    return out
+
+
+def test_abandoned_sentence_start_restarted():
+    ws = _words_gap([("고민도 많으실 텐데요 오늘은 전 세계 1위", 3.0), ("오늘은 미스터비스트가 AI를 어떻게 바라보는지", 1.0),
+                     ("본질을 강화하거나", 2.0), ("어떻게", 5.0), ("어떻게 하면 좋을지", 0.5)])
+    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
+    assert "1위" not in kept and kept.count("오늘은") == 1 and "텐데요" in kept
+    assert kept.count("어떻게") == 2  # '바라보는지' 앞 하나 + 다시 시작한 하나
+
+
+def test_normal_sentence_same_first_word_kept():
+    ws = _words_gap([("오늘은 날씨가 좋네요.", 1.0), ("오늘은 산책을 갑니다.", 1.0)])
+    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
+    assert kept.count("오늘은") == 2
+
+
+def test_audio_repeat_found_even_without_transcript(tmp_path):
+    # 같은 말(소리)을 두 번: 받아쓰기가 한 번만 적어도 앞 테이크를 소리로 찾아 지운다
+    sr = 16000
+    rng = np.random.default_rng(3)
+    def syl(seed, n=6):  # 말소리 비슷한 것: 0.2초마다 다른 높이·울림의 소리
+        r = np.random.default_rng(seed)
+        out = []
+        for _ in range(n):
+            tt = np.arange(int(0.2 * sr)) / sr
+            f0, f1 = r.uniform(110, 220), r.uniform(400, 2500)
+            v = 0.2 * np.sin(2 * np.pi * f0 * tt) + 0.1 * np.sin(2 * np.pi * f1 * tt) + 0.03 * r.standard_normal(len(tt))
+            out.append(v * np.hanning(len(tt)) ** 0.3)
+        return np.concatenate(out).astype(np.float32)
+    phrase, other = syl(1), syl(2)
+    sil = lambda s: (rng.standard_normal(int(s * sr)) * 0.002).astype(np.float32)
+    x = np.concatenate([sil(1.0), other, sil(0.8), phrase, sil(1.0), phrase, other, sil(1.0)])
+    p = tmp_path / "r.wav"
+    with wave.open(str(p), "wb") as wf:
+        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(sr)
+        wf.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+    db = V._db10(p)
+    fl, ld = V._levels(db)
+    rep = V._audio_repeats(p, db > fl + 0.3 * max(ld - fl, 12))
+    assert len(rep) == 1 and abs(rep[0][0] / 100 - 3.0) < 0.15  # 첫 번째 phrase(3.0초~)
+    assert V._audio_repeats(p, np.zeros(10, bool)) == []
+
+
+def test_several_restarts_in_a_row_keep_the_fixed_part():
+    ws = _words("계속 잡아나가긴 해야겠지만 영상을 시청하는데 그렇게 아 다시 시청하는데 그렇게 크게 문제가 될 정도는 아니기 때문에 이렇게 아 다시 이렇게 최종 아 다시 최종 AI가 편집한")
+    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
+    assert "문제가" in kept and "아니기" in kept and kept.count("시청하는데") == 1 and kept[-3:] == ["최종", "AI가", "편집한"]
