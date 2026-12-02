@@ -102,7 +102,7 @@ def test_password_gate(srv, monkeypatch):
     err, t = _call(srv, "list_references")
     assert err and "회원 코드" in t
     err, t = _call(srv, "cornbot_status")
-    assert not err and '"member_ok": false' in t and "open_cornbot_window" in t
+    assert not err and '"member_ok":false' in t and "open_cornbot_window" in t
 
 
 def test_profile_keywords_and_unknown(srv):
