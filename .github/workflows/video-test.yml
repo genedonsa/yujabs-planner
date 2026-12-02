@@ -6,6 +6,9 @@ name: video-test
 # 결과는 video-results 브랜치에 올린다.
 on:
   workflow_dispatch:
+    inputs:
+      run_number: { description: '검문할 build 번호(봇이 다시 만든 빌드용)', type: string, default: '' }
+      build_run_id: { description: '그 build 실행 ID', type: string, default: '' }
   workflow_run:
     workflows: [build]
     types: [completed]
@@ -20,10 +23,10 @@ jobs:
     runs-on: macos-15-intel   # 음성 만들기는 아무 맥이나 됨. Apple 칩 맥은 깃허브 대기열이 자주 막혀서 Intel 맥에서
     steps:
       - name: 이번 시험판이 올라왔는지
-        if: ${{ github.event_name == 'workflow_run' }}
+        if: ${{ github.event_name == 'workflow_run' || inputs.run_number }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release view "v0.2.${{ github.event.workflow_run.run_number }}" --repo "${{ github.repository }}" >/dev/null
+        run: gh release view "v0.2.${{ github.event.workflow_run.run_number || inputs.run_number }}" --repo "${{ github.repository }}" >/dev/null
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
@@ -45,6 +48,7 @@ jobs:
       runner: ${{ toJSON(matrix.os) }}
       zip: ${{ matrix.zip }}
       tag: ${{ matrix.tag }}
+      rel: ${{ github.event.workflow_run.run_number || inputs.run_number }}
 
   # 이번 앱의 Apple 칩판을 맥미니가 만들었으면(=GitHub Apple 칩 서버가 막힌 날) 검문도 바로 맥미니로.
   arm-where:
@@ -60,8 +64,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           M=false
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}/jobs?per_page=50" --jq '[.jobs[] | select((.name|test("build-arm-mini")) and .conclusion=="success")] | length' || echo 0)
+          RID="${{ github.event.workflow_run.id || inputs.build_run_id }}"
+          if [ -n "$RID" ]; then
+            n=$(gh api "repos/${{ github.repository }}/actions/runs/$RID/jobs?per_page=50" --jq '[.jobs[] | select((.name|test("build-arm-mini")) and .conclusion=="success")] | length' || echo 0)
             [ "${n:-0}" -gt 0 ] && M=true
           fi
           echo "mini=$M" | tee -a "$GITHUB_OUTPUT"
@@ -75,6 +80,7 @@ jobs:
       runner: '"macos-15"'
       zip: CornBot-macOS.zip
       tag: mac
+      rel: ${{ github.event.workflow_run.run_number || inputs.run_number }}
 
   # GitHub Apple 칩 서버가 '자리를 못 잡아' 실패했는지 본다: 실제로 돌았다면 결과(res-mac)가 남는다.
   # 돌았는데 점검에서 떨어진 것(진짜 문제)이면 맥미니로 넘기지 않는다.
@@ -99,6 +105,7 @@ jobs:
       zip: CornBot-macOS.zip
       tag: mac
       mini: true
+      rel: ${{ github.event.workflow_run.run_number || inputs.run_number }}
 
   publish:
     needs: [edit, edit-arm, edit-arm-mini]
@@ -120,19 +127,19 @@ jobs:
   # 검문 통과 → 시험판을 '최신 버전'으로. 이때부터 한 줄 설치·자동 업데이트가 이 버전을 받는다.
   promote:
     needs: [edit, edit-arm, edit-arm-mini]
-    if: ${{ always() && github.event_name == 'workflow_run' && needs.edit.result == 'success' && (needs.edit-arm.result == 'success' || needs.edit-arm-mini.result == 'success') }}
+    if: ${{ always() && (github.event_name == 'workflow_run' || inputs.run_number) && needs.edit.result == 'success' && (needs.edit-arm.result == 'success' || needs.edit-arm-mini.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v0.2.${{ github.event.workflow_run.run_number }}
+          TAG: v0.2.${{ github.event.workflow_run.run_number || inputs.run_number }}
         run: gh release edit "$TAG" --repo "${{ github.repository }}" --prerelease=false --latest
       # 회원이 받는 곳: 설치 파일만 있는 공개 저장소(genedonsa/cornbot-releases). 코드 저장소는 비공개로 둔다.
       - name: Publish to cornbot-releases
         env:
           SRC_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          TAG: v0.2.${{ github.event.workflow_run.run_number }}
+          TAG: v0.2.${{ github.event.workflow_run.run_number || inputs.run_number }}
         run: |
           mkdir rel
           GH_TOKEN="$SRC_TOKEN" gh release download "$TAG" --repo "${{ github.repository }}" -D rel

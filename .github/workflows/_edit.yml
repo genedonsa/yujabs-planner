@@ -10,6 +10,7 @@ on:
       zip: { type: string, required: true }
       tag: { type: string, required: true }
       mini: { type: boolean, default: false }
+      rel: { type: string, default: '' }   # 검문할 build 번호(있으면 그 시험판 앱도 점검)
 
 jobs:
   edit:
@@ -17,7 +18,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONUTF8: "1"
-      TAG: v0.2.${{ github.event.workflow_run.run_number }}
+      TAG: v0.2.${{ inputs.rel }}
     steps:
       - uses: actions/checkout@v4
       - name: Tool folder (Mac mini)
@@ -51,7 +52,7 @@ jobs:
           cat res/log_${{ inputs.tag }}.txt
           for f in res/report_*.json; do [ -f "$f" ] && mv "$f" "res/report_${{ inputs.tag }}.json"; done; true
       - name: App selftest (this build's test release)
-        if: ${{ github.event_name == 'workflow_run' && !inputs.mini }}
+        if: ${{ inputs.rel != '' && !inputs.mini }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}   # 코드 저장소가 비공개여도 받을 수 있게
@@ -64,7 +65,7 @@ jobs:
           fi
           cat res/selftest_${{ inputs.tag }}.json || true
       - name: Open by icon while Claude's helper runs (mac)
-        if: ${{ github.event_name == 'workflow_run' && runner.os == 'macOS' && !inputs.mini }}
+        if: ${{ inputs.rel != '' && runner.os == 'macOS' && !inputs.mini }}
         shell: bash
         run: |
           # Claude 앱은 콘봇을 '--mcp'로 늘 띄워 둔다. 그 상태에서 회원이 콘봇 아이콘을 눌렀을 때 창이 정말 뜨는지.
@@ -96,5 +97,5 @@ jobs:
           path: res
       - name: Gate
         shell: bash
-        run: python tests/video/gate.py res ${{ github.event_name == 'workflow_run' && !inputs.mini && 'app' || '' }}
+        run: python tests/video/gate.py res ${{ inputs.rel != '' && !inputs.mini && 'app' || '' }}
 
