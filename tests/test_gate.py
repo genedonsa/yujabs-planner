@@ -48,7 +48,9 @@ def test_saved_login_cached_and_offline_grace(fake, tmp_path):
     s = {"member_code": "YJ-AAAA-BBBB"}
     assert access.check_saved(s)
     n = len(fake.calls)
-    assert access.check_saved(s) and len(fake.calls) == n  # 10분 캐시
+    assert access.check_saved(s) and len(fake.calls) == n  # 한 시간 캐시
+    gate._mem.update(at=0.0)
+    assert access.check_saved(s) and len(fake.calls) == n  # 다른 프로세스가 확인한 결과(상태 파일)도 한 시간 같이 쓴다
     gate._mem.update(at=0.0)
     fake.down = True
     assert access.check_saved(s)  # 3일 유예
@@ -58,6 +60,7 @@ def test_saved_login_cached_and_offline_grace(fake, tmp_path):
     d = json.loads(st)
     d["at"] = time.time() - 4 * 24 * 3600
     (tmp_path / "gate.json").write_text(json.dumps(d), encoding="utf-8")
+    gate._mem.update(at=0.0)
     with pytest.raises(access.AccessError):
         access.check_saved(s)
 
@@ -85,3 +88,11 @@ def test_no_sheet_ids_in_code():
     for f in list((root / "planner").glob("*.py")) + [root / "desktop.py"]:
         t = f.read_text(encoding="utf-8")
         assert "docs.google.com/spreadsheets" not in t, f
+
+
+def test_texts_cached_two_hours(fake, tmp_path):
+    s = {"member_code": "YJ-AAAA-BBBB"}
+    access.check_saved(s)
+    gate.text("plan_prompt", s)
+    n = len(fake.calls)
+    assert gate.text("plan_prompt", s).startswith("지시문") and len(fake.calls) == n  # 다시 묻지 않음
