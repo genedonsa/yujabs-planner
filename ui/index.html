@@ -570,6 +570,7 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
       <span style="font-weight:800">배경음악 <span class="hint" style="font-weight:400">(콘봇이 직접 연주해 만든 음악이라 저작권 걱정 없이 써도 돼요)</span></span>
       <div class="bgrow"><label for="vIntro">인트로</label><select id="vIntro"></select><button class="btn sm" data-play="vIntro" aria-label="인트로 음악 들어보기">▶ 들어보기</button></div>
       <div class="bgrow"><label for="vOutro">아웃트로</label><select id="vOutro"></select><button class="btn sm" data-play="vOutro" aria-label="아웃트로 음악 들어보기">▶ 들어보기</button></div>
+      <div class="row" style="gap:8px;align-items:center"><button class="btn sm" id="vBgAdd">+ 내 음악 올리기</button><span class="hint" style="font-size:12.5px">내 채널 인트로·아웃트로 음악(mp3·m4a·wav). 저작권이 있는 음악은 유튜브에서 막힐 수 있어요.</span></div>
       <p class="hint" id="vBgHint" style="margin:0">인트로는 처음 8초, 아웃트로는 마지막 10초에 깔려요. 말이 나오면 음악이 저절로 작아져요.</p></div></div>
     <p class="err" id="vErr" hidden></p>
     <div class="vstep"><span class="num">4</span><button class="btn go" id="vGo">편집 시작</button></div>
@@ -726,6 +727,10 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-play
   b.textContent="만드는 중…";const r=await api.bgm_sample(name);if(!r.ok){b.textContent="▶ 들어보기";toast(r.error);return;}
   bgAudio=new Audio(r.src);bgBtn=b;b.textContent="■ 멈추기";bgAudio.onended=bgStop;bgAudio.play().catch(()=>bgStop());});
 ["vIntro","vOutro"].forEach(id=>$(id).addEventListener("change",()=>api.bgm_save($("vIntro").value,$("vOutro").value)));
+$("vBgAdd").onclick=async()=>{const r=await api.bgm_add();if(!r.ok){if(!r.cancel)toast(r.error);return;}
+  const b=await api.bgm_list();const opts=sel=>`<option value="">음악 없음</option>`+b.list.map(x=>`<option value="${esc(x.name)}"${x.name===sel?" selected":""}>${esc(x.name)} · ${esc(x.use)}</option>`).join("");
+  const iv=$("vIntro").value||r.name, ov=$("vOutro").value||r.name;$("vIntro").innerHTML=opts(iv);$("vOutro").innerHTML=opts(ov);
+  await api.bgm_save($("vIntro").value,$("vOutro").value);toast("넣었어요: "+r.name.replace("내 음악: ",""));};
 $("vPick").onclick=async()=>{const f=await api.pick_folder();if(!f)return;vFolder=f;$("vErr").hidden=true;
   let r=null;try{r=await api.folder_info(f);}catch(e){}
   if(!r||!r.ok){$("vFolder").textContent=f;return;}
