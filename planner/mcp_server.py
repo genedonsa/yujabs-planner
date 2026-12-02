@@ -148,7 +148,7 @@ TOOLS = [
      "inputSchema": _o({"source": S, "name": S, "folder": S, "events": {"type": "array", "items": {"type": "object"}}}, ["source", "events"])},
     {"name": "sfx_list", "description": "콘봇 효과음 모음(60가지 넘음, 모두 콘봇이 코드로 만든 저작권 없는 소리): 이름·분류(전환·나타남·임팩트·확대·좋음·나쁨·글자·숫자)·쓰는 자리. style.sfx 칸(popup·item·overlay·broll·emphasis·zoom·chapter)에 이 이름을 적는다. 레퍼런스 소리 그림과 가장 비슷한 것을 고르고, 같은 소리만 반복되지 않게 장면 성격(좋은 소식=coin·success, 나쁜 소식=wrong·downer, 숫자=count_blips·ding)에 맞춰 inserts의 sfx로 하나씩 바꿀 수도 있다.",
      "inputSchema": _o({})},
-    {"name": "background_music", "description": "콘봇 배경음악(콘봇이 코드로 직접 연주해 만든 저작권 없는 음악 8가지: 잔잔한 피아노·밝은 팝·로파이·시네마틱·희망 엔딩·테크·어쿠스틱·긴장감). action 'list'는 목록과 지금 설정, 'set'은 앞으로 만들 영상에 넣을 음악을 저장(intro·outro: 이름 또는 '' / under: 영상 전체 밑에 깔 이름, intro_sec·outro_sec 초), 'reel'은 전부 12초씩 이어 붙인 들어보기 파일을 회원 폴더(folder)에 만든다. 말이 나오면 음악이 저절로 작아진다(덕킹). 편집 스타일마다 다르게 하려면 save_edit_style의 style.bgm에 같은 모양으로 적는다.",
+    {"name": "background_music", "description": "콘봇 배경음악(콘봇이 코드로 직접 연주해 만든 저작권 없는 음악 8가지: 잔잔한 피아노·밝은 팝·로파이·시네마틱·희망 엔딩·테크·어쿠스틱·긴장감). action 'list'는 목록과 지금 설정, 'set'은 앞으로 만들 영상에 넣을 음악을 저장(intro·outro: 이름 또는 '' 또는 회원이 준 음악 파일 전체 경로 — 파일이면 '내 음악'으로 넣어요 / under: 영상 전체 밑에 깔 이름, intro_sec·outro_sec 초), 'reel'은 전부 12초씩 이어 붙인 들어보기 파일을 회원 폴더(folder)에 만든다. 말이 나오면 음악이 저절로 작아진다(덕킹). 편집 스타일마다 다르게 하려면 save_edit_style의 style.bgm에 같은 모양으로 적는다.",
      "inputSchema": _o({"action": {"type": "string", "enum": ["list", "set", "reel"]}, "intro": S, "outro": S, "under": S,
                         "intro_sec": {"type": "number"}, "outro_sec": {"type": "number"}, "folder": S}, ["action"])},
     {"name": "motion_kinds", "description": "콘봇이 직접 그리는 모션그래픽 틀 목록(이름·화면 가득/얹기·데이터 모양·쓰는 때). edit_video inserts의 kind 'mg'에 쓴다.", "inputSchema": _o({})},
@@ -1328,8 +1328,10 @@ class Server:
             for k in ("intro", "outro", "under"):
                 if k in a:
                     v = str(a.get(k) or "")
-                    if v and v not in B.CATALOG:
-                        raise Need(f"없는 음악이에요: {v}. 있는 것: {', '.join(B.CATALOG)}")
+                    if v and not B.known(v) and Path(v).expanduser().suffix.lower() in B.AUDIO_EXT:
+                        v = B.add_mine(v)  # 회원 컴퓨터의 음악 파일 경로를 주면 '내 음악'으로 넣는다
+                    if v and not B.known(v):
+                        raise Need(f"없는 음악이에요: {v}. 있는 것: {', '.join(x['name'] for x in B.names())}. 회원 음악 파일이면 전체 경로를 주세요.")
                     cur[k] = v
             for k in ("intro_sec", "outro_sec"):
                 if a.get(k) is not None:

@@ -455,8 +455,41 @@ CATALOG = {
 }
 
 
+# ---------- 내 음악: 회원이 올린 파일(인트로·아웃트로에 내 채널 음악을 쓰고 싶을 때) ----------
+MY = "내 음악: "
+AUDIO_EXT = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg"}
+
+
+def my_dir() -> Path:
+    return Path.home() / "유잡스 기획" / "음악"
+
+
+def my_tracks() -> list[Path]:
+    d = my_dir()
+    return sorted([p for p in d.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_EXT]) if d.exists() else []
+
+
+def add_mine(src: str | Path) -> str:
+    """회원 컴퓨터의 음악 파일을 '음악' 폴더에 복사하고 고를 때 쓰는 이름을 돌려준다."""
+    import shutil
+    src = Path(src).expanduser()
+    if not src.exists() or src.suffix.lower() not in AUDIO_EXT:
+        raise ValueError("mp3·m4a·wav 음악 파일을 골라 주세요.")
+    d = my_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    dst = d / src.name
+    if src.resolve() != dst.resolve():
+        shutil.copy2(src, dst)
+    return MY + dst.name
+
+
+def known(name: str) -> bool:
+    return name in CATALOG or (name.startswith(MY) and (my_dir() / name[len(MY):]).exists())
+
+
 def names() -> list[dict]:
-    return [{"name": k, "mood": v[0], "use": v[1]} for k, v in CATALOG.items()]
+    return [{"name": k, "mood": v[0], "use": v[1]} for k, v in CATALOG.items()] + \
+           [{"name": MY + p.name, "mood": "내가 올린 음악", "use": "내 파일"} for p in my_tracks()]
 
 
 def render(name: str, out: Path) -> Path:
@@ -476,9 +509,20 @@ def render(name: str, out: Path) -> Path:
 
 
 def cached(name: str, folder: Path) -> Path:
-    """작업 폴더에 한 번만 만든다(이름이 같으면 다시 쓰기)."""
+    """작업 폴더에 한 번만 만든다(이름이 같으면 다시 쓰기). 내 음악이면 파일을 wav로 바꿔 둔다."""
     safe = "".join(c for c in name if c.isalnum()) or "bgm"
     p = Path(folder) / f"bgm_{safe}.wav"
+    if name.startswith(MY):
+        src = my_dir() / name[len(MY):]
+        if not src.exists():
+            raise FileNotFoundError(f"내 음악 파일이 없어요: {src}")
+        if not p.exists() or p.stat().st_mtime < src.stat().st_mtime:
+            import subprocess
+            from .video import ffmpeg
+            p.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run([ffmpeg(), "-v", "error", "-y", "-i", str(src), "-vn", "-ac", "2", "-ar", str(SR), str(p)],
+                           check=True, capture_output=True, creationflags=0x08000000 if __import__("sys").platform == "win32" else 0)
+        return p
     if not p.exists() or p.stat().st_size < 1000:
         render(name, p)
     return p
