@@ -73,6 +73,10 @@ def apply() -> None:
     if sys.platform == "darwin":
         subprocess.run(["ditto", "-x", "-k", str(zpath), str(new)], check=True)
         app = Path(sys.executable).resolve().parents[2]  # …/CornBot.app/Contents/MacOS/CornBot
+        if "/AppTranslocation/" in str(app) or not os.access(app.parent, os.W_OK):
+            # 내려받은 자리에서 바로 연 앱은 맥이 읽기 전용 임시 위치(AppTranslocation)에서 돌린다 — 바꿔 끼울 수 없어 같은 버전이 다시 뜬다
+            raise RuntimeError("콘봇을 다운로드 폴더에서 바로 열어서 맥이 업데이트를 막고 있어요. 콘봇을 끄고, Finder에서 CornBot을 "
+                               "'응용 프로그램' 폴더로 끌어다 놓은 뒤 거기서 다시 열고 업데이트를 눌러 주세요(한 번만 하면 돼요).")
         script = tmp / "swap.sh"
         script.write_text(f"""#!/bin/bash
 while kill -0 {pid} 2>/dev/null; do sleep 0.5; done
