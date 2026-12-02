@@ -153,6 +153,13 @@ def _bare(t: str) -> str:
     return re.sub(r"[^\w가-힣]", "", t)
 
 
+# 강조로 일부러 두 번 말하는 낱말(지우지 않음)
+REDUP_OK = {"진짜", "정말", "너무", "아주", "계속", "점점", "많이", "빨리", "천천히", "하나", "자꾸", "얼른", "잘", "또", "네", "예", "응", "그래", "어서", "오래"}
+
+
+_SOFT_DROP: set[int] = set()  # choose()가 '바로 이은 같은 말'로만 지운 낱말(id) — 소리 경계가 확실할 때만 자른다
+
+
 def choose(words: list[W], st: dict) -> list[W]:
     n = len(words)
     drop = [False] * n
@@ -193,6 +200,31 @@ def choose(words: list[W], st: dict) -> list[W]:
                     drop[k] = True
                 last_ng = i
     if st["cut_repeats"]:
+        # 같은 말을 바로 이어서 두 번('미스터 비스트가 미스터 비스트가', '이 영상의 이 영상의', '본질 본질적인'): 앞의 것을 지움
+        # (글자로만 찾은 것이라, 소리에서 자를 자리가 말소리 한가운데면 speech_intervals가 지우지 않고 남긴다)
+        soft = _SOFT_DROP
+        soft.clear()
+        alive = [i for i in range(n) if not drop[i]]
+        for L in (6, 5, 4, 3, 2, 1):
+            q = 0
+            while q + 2 * L <= len(alive):
+                A = [alive[q + k] for k in range(L)]
+                B = [alive[q + L + k] for k in range(L)]
+                ta = "".join(_bare(words[k].t) for k in A)
+                tb = "".join(_bare(words[k].t) for k in B)
+                gap_ok = words[B[0]].s - words[A[-1]].e < 1.5
+                if L == 1:
+                    same = len(ta) >= 2 and ta not in REDUP_OK and (ta == tb or (len(tb) > len(ta) and tb.startswith(ta)))
+                    same = same and (len(ta) >= 3 or tb.startswith(ta) and ta != tb)
+                else:
+                    same = len(ta) >= 4 and ta == tb
+                if gap_ok and same and not any(drop[k] for k in A):
+                    for k in A:
+                        drop[k] = True
+                        soft.add(id(words[k]))
+                    alive = [i for i in alive if not drop[i]]
+                    continue
+                q += 1
         # 쉼(0.7초 이상)으로 나눈 문장 단위로, 바로 다음 문장이 같은 말로 시작하면 앞 테이크 삭제
         sents, cur = [], []
         for i in range(n):
@@ -419,8 +451,32 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
                 continue  # 앞뒤 말에 붙은 추임새: 남긴다
         drop.append(w)
     cuts = []
+    def _is_voice(t):
+        k = min(n - 1, max(0, int(t * 100)))
+        return bool(voice[k])
+    # 붙어 있는 지울 낱말은 한 덩어리로(덩어리 안쪽 경계를 따로 찾으면 사이에 말 조각이 남는다)
+    pos = {id(w): i for i, w in enumerate(words)}
+    runs: list[list[W]] = []
     for w in drop:
-        a, b = _quiet_at(db, w.s, -0.12, 0.05), _quiet_at(db, w.e, -0.05, 0.15)
+        if runs and pos[id(w)] == pos[id(runs[-1][-1])] + 1:
+            runs[-1].append(w)
+        else:
+            runs.append([w])
+    for run in runs:
+        w0, w1 = run[0], run[-1]
+        a, b = _quiet_at(db, w0.s, -0.12, 0.05), _quiet_at(db, w1.e, -0.05, 0.15)
+        # 받아쓰기 시간이 말소리 한가운데를 가리키면(앞뒤 낱말과 경계가 번진 경우) 지울 낱말 안쪽으로 골짜기를 더 찾아
+        # 이웃 낱말의 끝·첫소리를 먹지 않게 한다(가상 원본 점검: '왜 [ai 시대에] ai 시대에'에서 '왜' 끝이 잘림)
+        if _is_voice(a):
+            a2 = _quiet_at(db, w0.s, -0.12, 0.6 * max(0.0, w0.e - w0.s))
+            if not _is_voice(a2):
+                a = a2
+        if _is_voice(b):
+            b2 = _quiet_at(db, w1.e, -0.6 * max(0.0, w1.e - w1.s), 0.15)
+            if not _is_voice(b2):
+                b = b2
+        if all(id(w) in _SOFT_DROP for w in run) and (_is_voice(a) or _is_voice(b)):
+            continue  # 받아쓰기 시간이 번져 경계를 못 찾음: 앞뒤 말을 먹느니 남긴다(소리 비교 단계가 다시 본다)
         if b > a:
             cuts.append([a, b])
     cuts.sort()
