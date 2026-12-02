@@ -145,9 +145,17 @@ jobs:
           GH_TOKEN="$SRC_TOKEN" gh release download "$TAG" --repo "${{ github.repository }}" -D rel
           GH_TOKEN="$SRC_TOKEN" gh release view "$TAG" --repo "${{ github.repository }}" --json body -q .body > notes.md
           ls -la rel
+          # 코드 저장소에 .github/HOLD_MEMBERS 파일이 있으면 시험판(prerelease)으로만 올린다: 회원 콘봇은 안 받고,
+          # '.테스트판' 표시가 있는 대표 컴퓨터만 받는다. 확인 뒤 파일을 지우고 다시 빌드하거나 릴리스를 '최신'으로 바꾸면 회원에게 풀린다.
+          names=$(GH_TOKEN="$SRC_TOKEN" gh api "repos/${{ github.repository }}/contents/.github?ref=main" --jq '.[].name')  # 못 읽으면 여기서 멈춤(회원에게 안 나감)
+          if echo "$names" | grep -qx HOLD_MEMBERS; then
+            MODE="--prerelease"; echo "회원 배포 보류(시험판)"
+          else
+            MODE="--latest"
+          fi
           if gh release view "$TAG" --repo genedonsa/cornbot-releases >/dev/null 2>&1; then
             gh release upload "$TAG" rel/* --repo genedonsa/cornbot-releases --clobber
-            gh release edit "$TAG" --repo genedonsa/cornbot-releases --latest --prerelease=false
+            if [ "$MODE" = "--latest" ]; then gh release edit "$TAG" --repo genedonsa/cornbot-releases --latest --prerelease=false; fi
           else
-            gh release create "$TAG" rel/* --repo genedonsa/cornbot-releases --title "콘봇 $TAG" --notes-file notes.md --latest
+            gh release create "$TAG" rel/* --repo genedonsa/cornbot-releases --title "콘봇 $TAG" --notes-file notes.md $MODE
           fi
