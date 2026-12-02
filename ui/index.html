@@ -274,6 +274,7 @@ html{scroll-behavior:smooth}
 .empty{padding:40px;text-align:center;color:var(--muted)}
 /* 기획 */
 .plan{display:grid;grid-template-columns:240px minmax(0,1fr);gap:22px;align-items:start}
+.plan.noside{grid-template-columns:minmax(0,1fr)}.plan.noside .side{display:none}
 @media (max-width:860px){.plan{grid-template-columns:minmax(0,1fr)}}
 .side{display:flex;flex-direction:column;gap:6px;position:sticky;top:70px}
 .side button{display:flex;gap:10px;align-items:center;text-align:left;border:1px solid transparent;background:none;border-radius:6px;padding:8px;cursor:pointer}
@@ -317,7 +318,7 @@ html{scroll-behavior:smooth}
 .modal .panel{max-width:480px;width:100%;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 32px);overflow:auto}
 .notes{white-space:pre-wrap;font-size:14px;background:var(--soft);border-radius:6px;padding:10px 12px;max-height:240px;overflow:auto}
 .mascot{width:120px;display:block;margin:0 auto}
-.empty-box{max-width:520px;margin:30px auto 0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}
+.empty-box{max-width:520px;margin:10vh auto 0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}
 .empty-box img{width:130px}
 .prog .mw{width:140px;float:right;margin:-8px -6px 0 12px}
 .bgrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -1202,7 +1203,7 @@ function thumbOpts(md){const i=md.indexOf("썸네일 시안용 문구");if(i<0)r
     const m=raw.match(/^(?:([A-Za-z]|\d+)\s*[.)안:]\s*|[-*]\s*)?(.*)$/);let t=m[2].trim();if(t.split("—")[0].includes("/"))t=t.replace(/\s*[—(（].*$/,"");
     if(t.includes("/")){const k=t.indexOf("/");out.push({label:(m[1]||"").toUpperCase(),top:t.slice(0,k).trim().replace(/^["“”]|["“”]$/g,""),bottom:t.slice(k+1).trim().replace(/^["“”]|["“”]$/g,"")});}}
   return out;}
-function renderPlan(){renderSide();const P=curPlan;if(!P){$("planBody").innerHTML='<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">아직 기획안이 없어요</h2><p class="hint">영상 고르기에서 따라 만들고 싶은 영상의 \'이 영상으로 기획하기\'를 눌러 주세요.</p><button class="btn go" data-nav="refs">영상 고르러 가기</button></div>';return;}const v=P.video;
+function renderPlan(){renderSide();const P=curPlan;const pw=document.querySelector("#s-plan .plan");if(pw)pw.classList.toggle("noside",!plans.length);if(!P){$("planBody").innerHTML='<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">아직 기획안이 없어요</h2><p class="hint">영상 고르기에서 따라 만들고 싶은 영상의 \'이 영상으로 기획하기\'를 눌러 주세요.</p><button class="btn go" data-nav="refs">영상 고르러 가기</button></div>';return;}const v=P.video;
   const head=`<div class="row" style="align-items:start;flex-wrap:nowrap;gap:16px"><img src="${esc(v.thumb)}" alt="" style="width:168px;border-radius:6px;flex:none">
     <div class="stack" style="gap:4px"><b style="font-size:17px;line-height:1.4">${esc(v.title)}</b><span class="hint">${esc(v.channel)} · 조회 ${fmtN(v.views)} · ${v.ratio?`평소의 ${v.ratio}배 · `:""}${esc(v.format||"시리즈 미정")}</span>
     <div class="row"><button class="btn sm" data-u="${esc(v.url)}">유튜브에서 보기</button></div></div></div>`
