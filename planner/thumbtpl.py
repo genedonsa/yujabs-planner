@@ -476,7 +476,9 @@ def draw_text(cv: Image.Image, t: dict, L: dict | None = None) -> dict:
         d = ImageDraw.Draw(cv)
     x = ox
     hl = t.get("hl")
+    L["seg_x"] = []
     for seg, col in L["segs"]:
+        L["seg_x"].append(x)
         if isinstance(col, list):
             col, hlc = col
             sx0, _, sx1, _ = _ink(f, seg, tr, d)
@@ -721,11 +723,17 @@ def render(tpl: dict, texts: list, out: Path, photo: Path | None = None, person:
 
 
 # ---------- 파워포인트(글자를 고칠 수 있는 파일) ----------
-FONT_FAMILY = {  # 파워포인트에 적을 글꼴 이름(설치된 이름 그대로 — 미리캔버스·캔바가 같은 이름을 찾는다)
-    "gothic-300": "Pretendard Light", "gothic-400": "Pretendard", "gothic-500": "Pretendard Medium",
-    "gothic-600": "Pretendard SemiBold", "gothic-700": "Pretendard", "gothic-800": "Pretendard ExtraBold",
-    "gothic-900": "Pretendard Black", "display": "Black Han Sans", "round": "Jua", "serif": "NanumMyeongjoExtraBold",
-    "pen": "Nanum Pen"}
+# 파워포인트에 적을 글꼴 이름과 '굵게' 여부 — 미리캔버스 'PPTX 가져오기'에서 실제로 알아듣는 것만 (2026-12 시험).
+# 미리캔버스는 프리텐다드를 Thin·보통·굵게(Bold)·Black 네 가지로만 받는다: Light·Medium·SemiBold·ExtraBold라고 적으면 보통 굵기로 바뀐다.
+# 그래서 가까운 것으로 보낸다(획 굵기 비율로 보면 ExtraBold는 Black과 거의 같다).
+FONT_FAMILY = {
+    "gothic-300": ("Pretendard", False), "gothic-400": ("Pretendard", False), "gothic-500": ("Pretendard", False),
+    "gothic-600": ("Pretendard", True), "gothic-700": ("Pretendard", True), "gothic-800": ("Pretendard Black", False),
+    "gothic-900": ("Pretendard Black", False), "display": ("Black Han Sans", False), "round": ("BM JUA", False),
+    "serif": ("나눔명조", False), "pen": ("Nanum Pen Script", False)}
+# 시험 결과 메모: 'Jua'·'주아'·'Do Hyeon'·'Nanum Pen'·'NanumMyeongjoExtraBold'·'Noto Serif KR'은 미리캔버스가 못 알아듣고(기본 고딕으로 바뀜),
+# 나눔명조는 굵게·ExtraBold를 줘도 보통 굵기로만 들어온다. 테두리(a:ln)·그림자·자간(spc)·정렬·투명도·도형 회전은 그대로 들어온다.
+# 그림(picture) 회전은 무시되므로 기울인 사진은 그림 자체를 돌려서 넣는다. 일본어·태국어·중국어·베트남어는 미리캔버스가 Noto 글꼴로 대신 보여 준다.
 
 
 def _slide_layers(base: Image.Image, laid: list, placed: list, tags: list):
@@ -798,9 +806,8 @@ def _add_slide(prs, base: Image.Image, laid: list, placed: list, tags: list) -> 
             r = p.add_run()
             r.text = txt
             f = r.font
-            f.name = FONT_FAMILY.get(font, "Pretendard")
+            f.name, f.bold = FONT_FAMILY.get(font, ("Pretendard", False))
             f.size = Pt(size_px * .75)
-            f.bold = font == "gothic-700"
             f.color.rgb = rgb(col)
             rPr = r._r.get_or_add_rPr()
             for tag_ in ("a:latin", "a:ea", "a:cs"):  # 한글도 같은 글꼴로
@@ -835,10 +842,25 @@ def _add_slide(prs, base: Image.Image, laid: list, placed: list, tags: list) -> 
         for (x0, y0, x1, y1), c in L.get("hl_rects", []):
             box(x0, y0, x1, y1, c)
         runs = [(seg, col[0] if isinstance(col, list) else col) for seg, col in L["segs"]]
-        x0i, _, x1i, _ = L["ink"]
-        w = max((x1i - x0i) * W + L["size"] * 1.2, W - L["ox"] - 4)  # 넉넉히(글꼴이 조금 달라도 줄이 안 넘어가게)
         sw = int(round(L["size"] * t.get("stroke", 0)))
-        textbox(L["ox"], L["oy"] - _half_gap(t["font"]) * L["size"], w, L["size"] * 1.6, runs, t["font"], L["size"], L["tr"], sw, t.get("stroke_color", "#000000"), t.get("shadow"))
+        top = L["oy"] - _half_gap(t["font"]) * L["size"]
+        if len({c for _, c in runs}) == 1:  # 한 색이면 한 줄 = 글상자 하나
+            x0i, _, x1i, _ = L["ink"]
+            w = max((x1i - x0i) * W + L["size"] * 1.2, W - L["ox"] - 4)  # 넉넉히(글꼴이 조금 달라도 줄이 안 넘어가게)
+            textbox(L["ox"], top, w, L["size"] * 1.6, [("".join(r[0] for r in runs), runs[0][1])], t["font"], L["size"], L["tr"], sw,
+                    t.get("stroke_color", "#000000"), t.get("shadow"))
+        else:  # 색이 다른 조각은 조각마다 글상자(미리캔버스가 한 상자 안 여러 색을 옮기며 간격이 벌어짐) — 콘봇이 잰 자리에 하나씩
+            sx = L.get("seg_x") or [L["ox"]] * len(runs)
+            fnt = _font(t["font"], L["size"])
+            dd = ImageDraw.Draw(Image.new("L", (1, 1)))
+            for (seg, col), x in zip(runs, sx):
+                lead = len(seg) - len(seg.lstrip(" "))
+                x += sum(dd.textlength(ch, font=fnt) + L["tr"] for ch in seg[:lead])
+                seg = seg.strip(" ")
+                if not seg:
+                    continue
+                w = sum(dd.textlength(ch, font=fnt) + L["tr"] for ch in seg) + L["size"] * .8
+                textbox(x, top, w, L["size"] * 1.6, [(seg, col)], t["font"], L["size"], L["tr"], sw, t.get("stroke_color", "#000000"), t.get("shadow"))
     for im, x, y in placed:
         pic(im, x, y)
     for g in tags:
