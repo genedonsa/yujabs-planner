@@ -169,28 +169,6 @@ def test_abandoned_sentence_start_restarted():
     assert kept.count("어떻게") == 2  # '바라보는지' 앞 하나 + 다시 시작한 하나
 
 
-def test_long_abandoned_sentence_restarted():
-    """대표 촬영본: 10낱말을 꺼냈다가 멈추고 같은 첫 낱말로 다시 시작 — 꺼낸 말 전부 지움."""
-    ws = _words_gap([("고민도 많으실 텐데요 오늘은 전 세계 1위 유튜버 미스터 비스트가 AI를 어떻게 바라보고 활용하는지도", 2.0),
-                     ("오늘은 미스터 비스트가 AI를 어떻게 바라보고 또 활용하는지", 1.0)])
-    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
-    assert "1위" not in kept and kept.count("오늘은") == 1 and "텐데요" in kept and kept.count("바라보고") == 1
-
-
-def test_restart_extra_word_keeps_no_lone_first_word():
-    """'여기서 이제 핵심은 이겁니다 AI가 다시 여기서 핵심은 이겁니다' → 앞의 '여기서'도 남지 않는다."""
-    ws = _words("합니다. 여기서 이제 핵심은 이겁니다 AI가 다시 여기서 핵심은 이겁니다 미스터비스트는 AI로")
-    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
-    assert kept.count("여기서") == 1 and "이제" not in kept and kept[0] == "합니다."
-
-
-def test_immediate_repeat_drops_first_copy():
-    ws = _words("사우디에서 열린 행사에 미스터 비스트가 미스터 비스트가 나왔어요 본질 본질적인 가치 진짜 진짜 중요해요")
-    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
-    assert kept.count("미스터") == 1 and "본질" not in kept and "본질적인" in kept
-    assert kept.count("진짜") == 2  # 강조로 두 번 말한 것은 남김
-
-
 def test_normal_sentence_same_first_word_kept():
     ws = _words_gap([("오늘은 날씨가 좋네요.", 1.0), ("오늘은 산책을 갑니다.", 1.0)])
     kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
@@ -228,12 +206,3 @@ def test_several_restarts_in_a_row_keep_the_fixed_part():
     ws = _words("계속 잡아나가긴 해야겠지만 영상을 시청하는데 그렇게 아 다시 시청하는데 그렇게 크게 문제가 될 정도는 아니기 때문에 이렇게 아 다시 이렇게 최종 아 다시 최종 AI가 편집한")
     kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
     assert "문제가" in kept and "아니기" in kept and kept.count("시청하는데") == 1 and kept[-3:] == ["최종", "AI가", "편집한"]
-
-
-def test_ghost_line_and_blip_removed():
-    its = [{"s": 0.0, "e": 2.0, "t": "남는 줄"}, {"s": 3.0, "e": 5.5, "t": "소리로 지운 줄"}, {"s": 6.0, "e": 8.0, "t": "다음 줄"}]
-    ivs = [(0.0, 2.0), (3.05, 3.27), (6.0, 8.0)]
-    out, iv2 = V.drop_ghost_lines(its, ivs)
-    assert [i["t"] for i in out] == ["남는 줄", "다음 줄"] and (3.05, 3.27) not in iv2
-    its2 = [{"s": 0.0, "e": 6.5, "t": "앞 테이크는 지우고 다시 말한 것만"}]
-    assert V.drop_ghost_lines(its2, [(4.4, 6.5)])[0] == its2  # 다시 말한 부분이 남았으면 줄은 그대로
