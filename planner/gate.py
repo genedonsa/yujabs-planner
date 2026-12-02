@@ -134,6 +134,53 @@ def login(s: dict) -> dict | None:
     return d
 
 
+# ---- 받아 둔 회원 자료 보호 ----
+# 1) 이 컴퓨터에서만 풀리게 잠가 둔다(폴더째 복사해 가도 다른 컴퓨터에서는 못 읽음). 2) 노하우 글에는 회원마다 다른
+#    보이지 않는 표시를 넣어, 글이 밖으로 돌면 누구 것인지 대표가 tools/find_mark.py로 찾을 수 있게 한다.
+_ZW = ("\u200b", "\u200c")  # 0, 1
+
+
+def _stream(n: int) -> bytes:
+    key = hashlib.sha256(("cornbot|" + device_id()).encode()).digest()
+    out, i = bytearray(), 0
+    while len(out) < n:
+        out += hashlib.sha256(key + i.to_bytes(8, "big")).digest()
+        i += 1
+    return bytes(out[:n])
+
+
+def seal(text: str) -> bytes:
+    b = text.encode("utf-8")
+    return b"CB1" + bytes(x ^ y for x, y in zip(b, _stream(len(b))))
+
+
+def unseal(data: bytes) -> str:
+    if not data.startswith(b"CB1"):
+        return data.decode("utf-8")  # 예전에 그냥 저장한 것
+    b = data[3:]
+    return bytes(x ^ y for x, y in zip(b, _stream(len(b)))).decode("utf-8")
+
+
+def mark(text: str, s: dict) -> str:
+    """회원 표시(회원 코드에서 만든 64비트)를 첫 줄 끝에 보이지 않게 붙인다."""
+    c = creds(s)
+    if not c or not text:
+        return text
+    bits = "".join(f"{b:08b}" for b in bytes.fromhex(_key(c)))
+    zw = "\u2060" + "".join(_ZW[int(x)] for x in bits) + "\u2060"
+    first, _, rest = text.partition("\n")
+    return first + zw + ("\n" + rest if rest else "")
+
+
+def read_mark(text: str) -> str | None:
+    import re as _re
+    m = _re.search("\u2060([\u200b\u200c]{64})\u2060", text)
+    if not m:
+        return None
+    bits = "".join("1" if ch == _ZW[1] else "0" for ch in m[1])
+    return bytes(int(bits[i:i + 8], 2) for i in range(0, 64, 8)).hex()
+
+
 def fetch(action: str, s: dict, cache_name: str, field: str, **extra) -> str:
     """회원 전용 자료 하나를 받아 HOME/회원자료/에 받아 두고 돌려준다. 못 받으면 받아 둔 것(3일 유예 안에서)."""
     c = creds(s)
@@ -143,8 +190,8 @@ def fetch(action: str, s: dict, cache_name: str, field: str, **extra) -> str:
             st = _load_state()
             if st.get("key") == _key(c) and time.time() - float(st.get("at") or 0) < GRACE_SEC \
                     and time.time() - f.stat().st_mtime < TEXT_SEC and f.stat().st_size > 0:
-                return f.read_text(encoding="utf-8")
-        except OSError:
+                return unseal(f.read_bytes())
+        except (OSError, UnicodeDecodeError):
             pass
     extra.pop("fresh", None)
     try:
@@ -154,7 +201,7 @@ def fetch(action: str, s: dict, cache_name: str, field: str, **extra) -> str:
         if txt:
             try:
                 f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_text(txt, encoding="utf-8")
+                f.write_bytes(seal(txt))
             except OSError:
                 pass
         return txt
@@ -162,15 +209,15 @@ def fetch(action: str, s: dict, cache_name: str, field: str, **extra) -> str:
         st = _load_state()
         if c and st.get("key") == _key(c) and time.time() - float(st.get("at") or 0) < GRACE_SEC:
             try:
-                return f.read_text(encoding="utf-8")
-            except OSError:
+                return unseal(f.read_bytes())
+            except (OSError, UnicodeDecodeError):
                 pass
         raise
 
 
 def text(key: str, s: dict) -> str:
     """기획 지시문 등 노하우 글(회원 표시 포함)."""
-    return fetch("text", s, f"{key}.md", "text", key=key)
+    return mark(fetch("text", s, f"{key}.md", "text", key=key), s)
 
 
 def norm_handle(s) -> str:

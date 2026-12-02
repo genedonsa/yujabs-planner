@@ -32,9 +32,10 @@ def _instructions() -> str:
     """받아 둔 자세한 사용법이 있으면 그것을, 없으면 짧은 안내를."""
     try:
         from .engine import HOME
-        t = (HOME / "회원자료" / "mcp_instructions.md").read_text(encoding="utf-8")
+        from .gate import unseal
+        t = unseal((HOME / "회원자료" / "mcp_instructions.md").read_bytes())
         return t if len(t) > 200 else INSTRUCTIONS
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return INSTRUCTIONS
 
 

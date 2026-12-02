@@ -759,7 +759,8 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     folder.mkdir(parents=True, exist_ok=True)
     if tr:  # 긴 영상의 뒷부분을 이어 받을 수 있게(transcript_rest)
         (folder / "원본자막.json").write_text(json.dumps({"tr": tr, "heard": heard}, ensure_ascii=False), encoding="utf-8")
-    (folder / "기획자료.md").write_text(text, encoding="utf-8")
+    from .gate import seal  # 회원 전용 지시문이 들어 있어 이 컴퓨터에서만 풀리게 잠가 둔다
+    (folder / "기획자료.bin").write_bytes(seal(text))
     (folder / "video.json").write_text(json.dumps(video, ensure_ascii=False, indent=2), encoding="utf-8")
     if video.get("id") and not (folder / "원본썸네일.jpg").exists():  # Claude가 썸네일 문구를 직접 읽게(이미지로 보냄)
         try:
