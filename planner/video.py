@@ -366,21 +366,28 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
         else:
             merged.append([a, b])
     keep = np.ones(n, bool)
-    base = max(0.2, st["max_gap"] * 0.8)  # 기본 스타일 0.2초, 여유 있는 스타일은 더 길게
+    # 쉼 = 확실한 말소리(voice)가 없는 곳. 말끝의 약한 소리(tail, 최대 0.3초)는 끝까지 남기고,
+    # 그 뒤 0.06초 + 다음 말 앞 0.08초만 남긴다(쉼 전체 최소 0.16초). 숨소리·입소리는 쉼으로 보고 지운다.
+    # (1차 개선안은 약한 소리까지 말로 보고 쉼을 비례로 남겨 영상이 30~60초 길어졌다 — 대표 지적으로 고침:
+    #  대표 촬영본 12분 → 8분 0초, 20분 → 12분 39초, 말끝 잘림 1곳·0곳)
+    post, pre, tailcap, mingap = 0.06, 0.08, 0.30, max(0.16, st["max_gap"] * 0.64)
     i = 0
     while i < n:
-        if tail[i]:
+        if voice[i]:
             i += 1
             continue
         j = i
-        while j < n and not tail[j]:
+        while j < n and not voice[j]:
             j += 1
-        L = (j - i) / 100.0
-        if L > 0.35:
-            kl = min(base + 0.25, base + (L - base) * 0.15)
-            ka, kb = i + int(kl * 0.6 * 100), j - int(kl * 0.4 * 100)  # 말끝 쪽 여유 60%, 말머리 쪽 40%
-            if kb > ka:
-                keep[ka:kb] = False
+        k = i
+        while k < j and k - i < int(tailcap * 100) and tail[k]:
+            k += 1
+        ka, kb = k + int(post * 100), j - int(pre * 100)
+        if i > 0 and j < n and kb > ka and (j - i) / 100.0 > mingap + 0.05:
+            room = (ka - i) + (j - kb)
+            if room < int(mingap * 100):
+                kb = max(ka, kb - (int(mingap * 100) - room))
+            keep[ka:kb] = False
         i = j
     for a, b in merged:
         keep[int(a * 100):int(b * 100)] = False
