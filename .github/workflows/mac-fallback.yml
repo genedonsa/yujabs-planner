@@ -1,0 +1,36 @@
+name: mac-fallback
+
+# 기본은 GitHub 서버(build.yml). GitHub Apple 칩 서버가 자리를 못 잡아 build가 실패로 끝나면
+# (이때 GitHub는 빌드 전체를 '내부 오류'로 끝내서 build 안의 맥미니 단계가 돌 기회가 없다)
+# 여기서 build를 '바로 맥미니로(mini_now)' 옵션으로 한 번 더 실행한다.
+# 진짜 오류(테스트 실패 등)로 실패한 경우에는 다시 실행하지 않는다.
+on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry-on-mini:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: GitHub Apple 칩 서버를 못 잡아서 실패했는지 확인
+        id: why
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          J=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}/jobs?per_page=50")
+          # build-arm(GitHub Apple 칩)이 러너를 한 번도 못 잡았는지(runner_name 없음), 인텔·윈도우는 성공했는지
+          arm=$(echo "$J" | jq '[.jobs[] | select((.name|test("^build-arm / ")) and (.conclusion=="cancelled" or .conclusion=="failure") and ((.runner_name // "")==""))] | length')
+          other_bad=$(echo "$J" | jq '[.jobs[] | select((.name|test("^build \\(")) and .conclusion!="success")] | length')
+          echo "arm_not_acquired=$arm other_bad=$other_bad"
+          if [ "$arm" -gt 0 ] && [ "$other_bad" -eq 0 ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
+      - name: 맥미니로 다시 만들기
+        if: steps.why.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --repo "${{ github.repository }}" --ref main -f mini_now=true
