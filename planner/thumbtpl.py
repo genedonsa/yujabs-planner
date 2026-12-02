@@ -483,6 +483,7 @@ def draw_text(cv: Image.Image, t: dict, L: dict | None = None) -> dict:
             px = size * t.get("hl_pad", .13)
             y0, y1 = (hl["y0"], hl["y1"]) if hl else (L["ink"][1] - .02, L["ink"][3] + .02)
             d.rectangle((x + sx0 - px, y0 * H, x + sx1 + px, y1 * H), fill=hlc)
+            L.setdefault("hl_rects", []).append(((x + sx0 - px, y0 * H, x + sx1 + px, y1 * H), hlc))
         for ch in seg:
             d.text((x, oy), ch, font=f, fill=col, stroke_width=sw, stroke_fill=t.get("stroke_color", "#000000"))
             x += d.textlength(ch, font=f) + tr
@@ -607,7 +608,8 @@ def _person_cols(pm: np.ndarray, y0: float, y1: float):
     return (cols[0] / W, cols[-1] / W) if len(cols) else None
 
 
-def draw_stickers(cv: Image.Image, tpl: dict, mine: list | None, folder: Path | None) -> None:
+def draw_stickers(cv: Image.Image, tpl: dict, mine: list | None, folder: Path | None) -> list:
+    placed = []
     for k, g in enumerate(tpl.get("stickers", [])):
         v = (mine or [None] * 99)[k] if mine is not None and k < len(mine) else "keep"
         if v is None or v == "":
@@ -621,10 +623,13 @@ def draw_stickers(cv: Image.Image, tpl: dict, mine: list | None, folder: Path | 
         if g.get("rot"):
             im = im.rotate(g["rot"], expand=True, resample=Image.BICUBIC)
         _paste(cv, im, x0 + (x1 - x0 - im.width) // 2, y0 + (y1 - y0 - im.height) // 2)
+        placed.append((im, x0 + (x1 - x0 - im.width) // 2, y0 + (y1 - y0 - im.height) // 2))
+    return placed
 
 
 def render(tpl: dict, texts: list, out: Path, photo: Path | None = None, person: Path | None = None,
-           face: list | None = None, tags: list | None = None, stickers: list | None = None, folder: Path | None = None) -> dict:
+           face: list | None = None, tags: list | None = None, stickers: list | None = None, folder: Path | None = None,
+           layers: bool = False) -> dict:
     """템플릿 + 회원 문구(texts: 줄마다 문자열 또는 [[조각, 색|'hl']...]) → 썸네일. 줄별 결과·경고를 돌려준다."""
     def lum(h):
         r, g, b = _rgb_of(h)
@@ -676,6 +681,8 @@ def render(tpl: dict, texts: list, out: Path, photo: Path | None = None, person:
         for t in lines:
             t["x"], t["align"] = left, "l"
     rep = []
+    base = cv.copy()  # 글자 없는 바탕(배경·띠·인물) — 파워포인트에서는 이 위에 글상자를 얹는다
+    laid = []
     for i, t in enumerate(lines):
         L = _layout(t, d)
         if pm is not None:  # 인물과 겹치면: 왼쪽 정렬 글은 인물 오른쪽으로 밀고, 그래도 넘치면 줄인다
@@ -687,6 +694,7 @@ def render(tpl: dict, texts: list, out: Path, photo: Path | None = None, person:
                     t["max_w"] = .975 - t["x"]
                 L = _layout(t, d)
         draw_text(cv, t, L)
+        laid.append((t, L))
         r = {"line": i + 1, "size": L["size"], "ink": [round(v, 3) for v in L["ink"]]}
         if L["scale"] < .97:
             r["shrunk"] = round(L["scale"], 2)
@@ -701,12 +709,151 @@ def render(tpl: dict, texts: list, out: Path, photo: Path | None = None, person:
                 r["overlap_person"] = True
                 warns.append(f"{i + 1}번째 줄이 인물과 겹쳐요.")
         rep.append(r)
-    draw_stickers(cv, tpl, stickers, folder)
+    placed = draw_stickers(cv, tpl, stickers, folder)
     for g in (tags if tags is not None else []):
         draw_tag(cv, g)
     out.parent.mkdir(parents=True, exist_ok=True)
     cv.convert("RGB").save(out, quality=92)
-    return {"file": str(out), "lines": rep, "warnings": warns}
+    res = {"file": str(out), "lines": rep, "warnings": warns}
+    if layers:  # 파워포인트로 만들 때 쓰는 층(바탕·글줄·붙임 그림·라벨)
+        res["_layers"] = (base, laid, placed, tags or [])
+    return res
+
+
+# ---------- 파워포인트(글자를 고칠 수 있는 파일) ----------
+FONT_FAMILY = {  # 파워포인트에 적을 글꼴 이름(설치된 이름 그대로 — 미리캔버스·캔바가 같은 이름을 찾는다)
+    "gothic-300": "Pretendard Light", "gothic-400": "Pretendard", "gothic-500": "Pretendard Medium",
+    "gothic-600": "Pretendard SemiBold", "gothic-700": "Pretendard", "gothic-800": "Pretendard ExtraBold",
+    "gothic-900": "Pretendard Black", "display": "Black Han Sans", "round": "Jua", "serif": "NanumMyeongjoExtraBold",
+    "pen": "Nanum Pen"}
+
+
+def _slide_layers(base: Image.Image, laid: list, placed: list, tags: list):
+    from pptx.util import Emu, Pt
+    from pptx.dml.color import RGBColor
+    from pptx.enum.text import MSO_ANCHOR
+    from pptx.oxml.ns import qn
+    from lxml import etree
+    E = 9525  # 1px = 9525 EMU (1280px 너비 = 13.333인치 16:9)
+    return Emu, Pt, RGBColor, MSO_ANCHOR, qn, etree, E
+
+
+def _half_gap(font: str) -> float:
+    """파워포인트는 글꼴의 줄 사이 여백(lineGap) 절반을 첫 줄 위에 둔다 — 그만큼 상자를 올려 그림과 같은 높이에 맞춘다."""
+    try:
+        from fontTools.ttLib import TTFont
+        f = TTFont(font_path(font), lazy=True)
+        return f["hhea"].lineGap / 2 / f["head"].unitsPerEm
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def to_pptx(slides: list, out: Path) -> Path:
+    """썸네일마다 한 장: 바탕 그림 + 줄마다 글상자(글꼴·크기·색·자간·테두리·그림자 그대로) + 강조 상자·라벨은 도형 + 붙임 그림은 그림."""
+    from pptx import Presentation
+    from pptx.util import Emu
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Emu(W * 9525), Emu(H * 9525)
+    for base, laid, placed, tags in slides:
+        _add_slide(prs, base, laid, placed, tags)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(out)
+    return out
+
+
+def _add_slide(prs, base: Image.Image, laid: list, placed: list, tags: list) -> None:
+    import io
+    Emu, Pt, RGBColor, MSO_ANCHOR, qn, etree, E = _slide_layers(base, laid, placed, tags)
+    from pptx.enum.shapes import MSO_SHAPE
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+
+    def pic(im: Image.Image, x, y):
+        b = io.BytesIO()
+        im.save(b, "PNG" if im.mode == "RGBA" else "JPEG", quality=92)
+        b.seek(0)
+        sl.shapes.add_picture(b, Emu(int(x * E)), Emu(int(y * E)), Emu(im.width * E), Emu(im.height * E))
+
+    def box(x0, y0, x1, y1, color):
+        sh = sl.shapes.add_shape(MSO_SHAPE.RECTANGLE, Emu(int(x0 * E)), Emu(int(y0 * E)), Emu(int((x1 - x0) * E)), Emu(int((y1 - y0) * E)))
+        sh.fill.solid()
+        sh.fill.fore_color.rgb = RGBColor.from_string(color.lstrip("#")[:6])
+        sh.line.fill.background()
+        sh.shadow.inherit = False
+        return sh
+
+    def rgb(c):
+        return RGBColor.from_string(c.lstrip("#")[:6].upper())
+
+    def textbox(x, y, w, h, runs, font, size_px, tr_px, stroke, stroke_color, shadow, anchor_left=True):
+        tb = sl.shapes.add_textbox(Emu(int(x * E)), Emu(int(y * E)), Emu(int(w * E)), Emu(int(h * E)))
+        tf = tb.text_frame
+        tf.word_wrap = True  # 줄바꿈 없음(wrap=none)이면 프로그램마다 가운데로 늘어나는 차이가 있어, 넉넉한 상자 + 왼쪽 맞춤으로 고정
+        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+        tf.vertical_anchor = MSO_ANCHOR.TOP
+        p = tf.paragraphs[0]
+        p.line_spacing = 1.0
+        from pptx.enum.text import PP_ALIGN
+        p.alignment = PP_ALIGN.LEFT
+        for txt, col in runs:
+            r = p.add_run()
+            r.text = txt
+            f = r.font
+            f.name = FONT_FAMILY.get(font, "Pretendard")
+            f.size = Pt(size_px * .75)
+            f.bold = font == "gothic-700"
+            f.color.rgb = rgb(col)
+            rPr = r._r.get_or_add_rPr()
+            for tag_ in ("a:latin", "a:ea", "a:cs"):  # 한글도 같은 글꼴로
+                el = rPr.find(qn(tag_))
+                if el is None:
+                    el = etree.SubElement(rPr, qn(tag_))
+                el.set("typeface", f.name)
+            if tr_px:
+                rPr.set("spc", str(int(round(tr_px * .75 * 100))))
+            if stroke:
+                ln = etree.Element(qn("a:ln"), w=str(int(stroke * 2 * E)))
+                sf = etree.SubElement(ln, qn("a:solidFill"))
+                etree.SubElement(sf, qn("a:srgbClr"), val=stroke_color.lstrip("#")[:6].upper())
+                rPr.insert(0, ln)
+            if shadow:
+                eff = etree.SubElement(rPr, qn("a:effectLst"))
+                sh = etree.SubElement(eff, qn("a:outerShdw"), blurRad=str(int(size_px * .06 * E)), dist=str(int(size_px * .05 * E)),
+                                      dir="3600000", algn="tl", rotWithShape="0")
+                c = etree.SubElement(sh, qn("a:srgbClr"), val="000000")
+                etree.SubElement(c, qn("a:alpha"), val="60000")
+            # 순서 맞추기: ln → solidFill → effectLst → latin/ea/cs (파워포인트 스키마 순서)
+            order = {qn("a:ln"): 0, qn("a:solidFill"): 1, qn("a:effectLst"): 2, qn("a:latin"): 3, qn("a:ea"): 4, qn("a:cs"): 5}
+            kids = sorted(list(rPr), key=lambda k: order.get(k.tag, 9))
+            for k in kids:
+                rPr.remove(k)
+            for k in kids:
+                rPr.append(k)
+        return tb
+
+    pic(base.convert("RGB"), 0, 0)
+    for t, L in laid:
+        for (x0, y0, x1, y1), c in L.get("hl_rects", []):
+            box(x0, y0, x1, y1, c)
+        runs = [(seg, col[0] if isinstance(col, list) else col) for seg, col in L["segs"]]
+        x0i, _, x1i, _ = L["ink"]
+        w = max((x1i - x0i) * W + L["size"] * 1.2, W - L["ox"] - 4)  # 넉넉히(글꼴이 조금 달라도 줄이 안 넘어가게)
+        sw = int(round(L["size"] * t.get("stroke", 0)))
+        textbox(L["ox"], L["oy"] - _half_gap(t["font"]) * L["size"], w, L["size"] * 1.6, runs, t["font"], L["size"], L["tr"], sw, t.get("stroke_color", "#000000"), t.get("shadow"))
+    for im, x, y in placed:
+        pic(im, x, y)
+    for g in tags:
+        x0, y0, _, y1 = g["box"]
+        h = (y1 - y0) * H
+        fw = h * 1.05 if g.get("flag") in FLAGS else 0
+        f = _font(g.get("font", "gothic-700"), int(h * .62))
+        tw = ImageDraw.Draw(Image.new("L", (1, 1))).textlength(g.get("text", ""), font=f)
+        box(x0 * W, y0 * H, x0 * W + fw + tw + h * (.55 if fw else .5), y0 * H + h, g.get("bg", "#111111"))
+        if fw:
+            fl = Image.new("RGB", (int(fw - h * .1), int(h * .56)), "#FFFFFF")
+            FLAGS[g["flag"]](ImageDraw.Draw(fl), (0, 0, fl.width, fl.height))
+            pic(fl, x0 * W + h * .18, y0 * H + h * .22)
+        textbox(x0 * W + (fw + h * .3 if fw else h * .25), y0 * H + h * .14, tw + h, h * .8, [(g.get("text", ""), g.get("fg", "#FFFFFF"))],
+                g.get("font", "gothic-700"), int(h * .62), 0, 0, "#000000", False)
 
 
 # ---------- 인물 오려내기(선택) ----------

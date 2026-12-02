@@ -747,7 +747,7 @@ class Server:
         olds = sorted(root.glob(f"*_{v['id']}")) if root.exists() else []
         folder = olds[-1] if olds else root / f"{_today().isoformat()}_{v['id']}"
         out_dir = folder / "썸네일"
-        files, names, report, md = [], [], [], ["# 썸네일 안", ""]
+        files, names, report, md, slides = [], [], [], ["# 썸네일 안", ""], []
         for k, it in enumerate(a["items"]):
             try:
                 tpl = TT.load(HOME, it["template"])
@@ -772,7 +772,8 @@ class Server:
                 tags.append(dict(g, **({"text": mine} if isinstance(mine, str) else mine)))
             name = TT.safe_name(f"{k + 1}_{it['template']}")
             r = TT.render(tpl, it.get("texts") or [], out_dir / f"{name}.jpg", photo=photo, person=person, face=face, tags=tags,
-                          stickers=it.get("stickers"), folder=TT.tpl_root(HOME) / TT.safe_name(it["template"]))
+                          stickers=it.get("stickers"), folder=TT.tpl_root(HOME) / TT.safe_name(it["template"]), layers=True)
+            slides.append(r.pop("_layers"))
             files.append(Path(r["file"]))
             names.append(f"{k + 1}. {it['template']}" + (f" — {it['title']}" if it.get("title") else ""))
             report.append({"template": it["template"], "file": r["file"], "warnings": r["warnings"]})
@@ -787,7 +788,13 @@ class Server:
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "썸네일안.md").write_text("\n".join(md), encoding="utf-8")
         sheet = TT.contact(files, out_dir / "_모아보기.jpg", names)
-        return {"folder": str(out_dir), "made": report, "_images": [str(sheet)],
+        pptx = None
+        try:  # 미리캔버스·캔바에서 'PPTX 가져오기'로 올리면 글자를 눌러 고칠 수 있는 파일
+            pptx = str(TT.to_pptx(slides, out_dir / "썸네일_편집용.pptx"))
+        except Exception as e:  # noqa: BLE001
+            report.append({"note": f"편집용 파워포인트를 못 만들었어요({str(e)[:80]})."})
+        return {"folder": str(out_dir), "made": report, "_images": [str(sheet)], "editable_pptx": pptx,
+                "pptx_note": "썸네일_편집용.pptx를 미리캔버스 편집 화면 → 업로드 → 'PDF·PPTX 가져오기'로 올리면 글자를 눌러 고칠 수 있어요(썸네일마다 한 페이지).",
                 "check": "글씨가 인물과 겹치거나, 원본보다 작아졌다는 경고가 있으면 그 줄 글자 수를 원본에 맞춰 다시 만드세요. 사진이 없는 칸은 회원에게 어떤 사진이 필요한지 알려 주세요."}
 
     def t_list_plans(self, a):
