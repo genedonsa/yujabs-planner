@@ -115,3 +115,17 @@ def test_outline_hint_and_sticker(tmp_path):
     assert Image.open(r["file"]).convert("RGB").getpixel((140, 95))[0] > 200   # 붙임 그림(빨강)이 들어감
     r2 = TT.render(t, ["A", "", ""], tmp_path / "s2.jpg", folder=folder, stickers=[None])
     assert Image.open(r2["file"]).convert("RGB").getpixel((140, 95))[0] < 200  # 회원이 뺌
+
+
+def test_pptx_has_editable_text(tmp_path):
+    from pptx import Presentation
+    ref = _reference(tmp_path / "ref.png")
+    t = TT.refine(ref, json.loads(json.dumps(ROUGH)))
+    r = TT.render(t, ["태국에서 산 신축집", [["모두 합쳐 ", "main"], ["5억", "hl"]], "드디어 공개"], tmp_path / "a.jpg", layers=True)
+    out = TT.to_pptx([r["_layers"], r["_layers"]], tmp_path / "t.pptx")
+    prs = Presentation(out)
+    assert len(prs.slides) == 2
+    texts = [sh.text_frame.text for sh in prs.slides[0].shapes if sh.has_text_frame and sh.text_frame.text]
+    assert "태국에서 산 신축집" in texts and "모두 합쳐 5억" in texts and "드디어 공개" in texts
+    run = next(sh for sh in prs.slides[0].shapes if sh.has_text_frame and sh.text_frame.text == "드디어 공개").text_frame.paragraphs[0].runs[0]
+    assert run.font.name == "Black Han Sans"
