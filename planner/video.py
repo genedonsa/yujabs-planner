@@ -540,6 +540,7 @@ def _audio_repeats(wav: Path, voice) -> list[tuple[int, int]]:
             i = j
         else:
             i += 1
+    dbv = _db10(wav)
     # 파일 전체를 한 번에 재고(30ms 칸), 말소리 칸 평균을 빼서 녹음 환경 차이를 지운다
     FF = _mfcc30(x, sr)
     if len(FF) < 10:
@@ -554,7 +555,15 @@ def _audio_repeats(wav: Path, voice) -> list[tuple[int, int]]:
         # 덩어리 안의 짧은 쉼(0.12초+)마다 그 뒤부터 끝까지를 후보로(마지막 4초 안)
         starts = [r0] + [q for q in range(max(r0 + 1, a1 - 400), a1 - 40) if not voice[q - 1] and voice[q]
                          and not voice[max(r0, q - 12):q].any()]
-        hit = None
+        if dbv is not None and a1 - r0 > 80:  # 배경 소리 때문에 쉼이 '말소리'로 이어져 보일 때: 소리가 푹 꺼지는 자리도 후보로
+            seg = dbv[max(r0, a1 - 400):a1 - 40]
+            if len(seg) > 10:
+                lo = float(np.percentile(dbv[r0:a1], 15))
+                off = max(r0, a1 - 400)
+                for q in range(5, len(seg) - 5):
+                    if seg[q] <= lo and seg[q] == seg[q - 5:q + 6].min():
+                        starts.append(off + q + 3)
+        hit, best = None, 1e9
         for a0 in sorted(set(s_ for s_ in starts if 40 <= a1 - s_ <= 400)):
             for skip in (0, 1):
                 if k + 1 + skip >= len(runs):
@@ -567,11 +576,13 @@ def _audio_repeats(wav: Path, voice) -> list[tuple[int, int]]:
                 A, B = feat(a0, a1), feat(b0, min(b1, b0 + int((a1 - a0) * 1.4)))
                 if len(A) < 5 or len(B) < 5 or float(A.std(0).mean()) < 4.0:  # 소리 모양이 거의 안 변하면(삐-, 웅-) 말이 아님
                     continue
-                if _dtw_prefix(A, B) < REPEAT_COST:
-                    hit = (a0, runs[k + skip][1])
-                    break
-            if hit:
-                break
+                # 덩어리 중간에서 자른 끝부분은 짧아서 우연히 비슷할 수 있다 → 더 엄격하게. 후보 중 가장 닮은 것 하나
+                lim = REPEAT_COST if a0 == r0 else REPEAT_COST - 3.0
+                if a0 != r0 and a1 - a0 < 60:
+                    continue
+                c = _dtw_prefix(A, B)
+                if c < lim and c < best:
+                    best, hit = c, (a0, runs[k + skip][1])
         if hit:
             out.append(hit)
     return out
