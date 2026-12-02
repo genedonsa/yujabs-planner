@@ -27,10 +27,23 @@ def _vt(v: str) -> tuple:
     return tuple(int(x) for x in v.lstrip("v").split(".") if x.isdigit())
 
 
-def check() -> dict:
-    req = urllib.request.Request(API, headers={"User-Agent": "CornBot", "Accept": "application/vnd.github+json"})
+def tester() -> bool:
+    """대표 컴퓨터처럼 '유잡스 기획/.테스트판' 파일이 있으면, 회원에게 풀기 전 시험판(prerelease)까지 받는다."""
+    return (Path.home() / "유잡스 기획" / ".테스트판").exists()
+
+
+def _latest() -> dict:
+    url = f"https://api.github.com/repos/{REPO}/releases?per_page=8" if tester() else API
+    req = urllib.request.Request(url, headers={"User-Agent": "CornBot", "Accept": "application/vnd.github+json"})
     with net.urlopen(req, timeout=8) as r:
         data = json.loads(r.read().decode("utf-8"))
+    if isinstance(data, list):
+        data = max(data or [{}], key=lambda d: _vt(d.get("tag_name", "0")))
+    return data
+
+
+def check() -> dict:
+    data = _latest()
     latest = data.get("tag_name", "")
     return {"current": VERSION, "latest": latest.lstrip("v"), "notes": data.get("body") or "",
             "available": bool(latest) and _vt(latest) > _vt(VERSION) and getattr(sys, "frozen", False)}
@@ -48,7 +61,10 @@ def apply() -> None:
         raise RuntimeError("개발 모드에서는 업데이트하지 않아요.")
     tmp = Path(tempfile.mkdtemp(prefix="cornbot-upd-"))
     zpath = tmp / _asset()
-    req = urllib.request.Request(DL + _asset(), headers={"User-Agent": "CornBot"})
+    base = DL
+    if tester():
+        base = f"https://github.com/{REPO}/releases/download/{_latest().get('tag_name')}/"
+    req = urllib.request.Request(base + _asset(), headers={"User-Agent": "CornBot"})
     with net.urlopen(req, timeout=300) as r, open(zpath, "wb") as f:
         while chunk := r.read(1 << 20):
             f.write(chunk)

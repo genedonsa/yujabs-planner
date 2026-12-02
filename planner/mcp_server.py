@@ -97,6 +97,16 @@ TOOLS = [
                                       "transcript_from": {"type": "integer", "description": "긴 영상 자막의 뒷부분만 이어 받을 때: 이 초부터(자료 끝에 적힌 숫자). 이때는 자막만 돌려준다"}}, ["video"])},
     {"name": "save_plan", "description": "완성한 기획안·대본(마크다운)을 콘봇 '내 기획안'에 저장한다. thumb_top·thumb_bottom(원본 썸네일 문구의 한국어판 윗줄·아랫줄)을 주면 회원 썸네일 템플릿으로 '우리 썸네일 시안'을 만들어 화면에 원본과 나란히 보여 주고 사진을 돌려준다.",
      "inputSchema": _o({"video": S, "plan_markdown": S, "thumb_top": S, "thumb_bottom": S}, ["video", "plan_markdown"])},
+    {"name": "thumb_reference", "description": "썸네일 템플릿 1단계: 회원이 쓰고 싶은 레퍼런스 썸네일(유튜브 영상 주소 또는 이미지 파일 경로)을 0.1 눈금 사진으로 돌려주고, 대략의 상자를 잡는 방법(guide)을 알려 준다.",
+     "inputSchema": _o({"reference": S}, ["reference"])},
+    {"name": "save_thumb_template", "description": "썸네일 템플릿 2단계: thumb_reference의 guide대로 잡은 대략의 상자(rough)를 픽셀로 재서(글자 높이·위치·색·굵기·자간·띠·강조 상자) 템플릿으로 저장하고, 레퍼런스와 다시 그린 것을 나란히 보여 준다.",
+     "inputSchema": _o({"name": S, "reference": S, "rough": {"type": "object"}}, ["name", "reference", "rough"])},
+    {"name": "list_thumb_templates", "description": "저장된 썸네일 템플릿: 줄마다 역할·원본 문구·글자 수·글꼴, 인물·배경·제목과의 관계, 필요한 사진 안내.", "inputSchema": _o({})},
+    {"name": "make_thumbs", "description": "기획안 썸네일: 템플릿마다 회원 문구·사진으로 썸네일을 만들어 기획안 폴더 '썸네일'에 저장하고 한 장으로 모아 보여 준다. 줄마다 글자 수를 템플릿 원본과 맞추면 원본과 같은 크기로 나온다.",
+     "inputSchema": _o({"video": S, "items": {"type": "array", "items": {"type": "object", "description":
+                        "{template, texts:[줄마다 문자열 또는 [[조각,'main'|'accent'|'hl']...]], title, tags?:[{text, flag?}], "
+                        "photo?: 배경 사진 경로 또는 {file, sec}(영상의 한 장면), person?: 인물 사진 경로 또는 {file, sec}, "
+                        "face?: [x,y,w,h] 인물 사진 안 얼굴(0~1), cutout?: true면 인물만 오려 냄}"}}}, ["video", "items"])},
     {"name": "list_plans", "description": "저장된 기획안 목록(최근 순).", "inputSchema": _o({"read": {"type": "integer", "description": "이 번호의 기획안 전문을 함께 돌려줌(1부터)"}})},
     {"name": "find_folders", "description": "회원 컴퓨터에서 이름으로 폴더를 찾는다(바탕화면·다운로드·문서·동영상·영상편집 등). 예: '촬영'.",
      "inputSchema": _o({"name": S}, ["name"])},
@@ -663,6 +673,121 @@ class Server:
         else:
             out["thumb_note"] = "썸네일 문구(thumb_top·thumb_bottom)가 없어서 시안을 못 만들었어요. 원본 썸네일 문구를 옮겨 다시 저장하세요."
         return out
+
+    # ---------- 썸네일 템플릿 ----------
+    def _thumb_src(self, ref: str) -> Path:
+        """유튜브 주소·영상 ID면 썸네일을 받아 두고, 아니면 회원 컴퓨터의 이미지 파일."""
+        from . import collect
+        ref = (ref or "").strip()
+        m = re.search(r"(?:v=|youtu\.be/|shorts/|live/)([A-Za-z0-9_-]{11})", ref) or re.fullmatch(r"([A-Za-z0-9_-]{11})", ref)
+        if m:
+            p = Path(tempfile_dir()) / f"thumbref_{m[1]}.jpg"
+            if not p.exists():
+                collect.save_thumbnail(m[1], p)
+            return p
+        p = Path(ref).expanduser()
+        if not p.exists():
+            raise Need(f"'{ref}' 이미지를 못 찾았어요. 유튜브 영상 주소나 이미지 파일의 전체 경로를 주세요(find_folders로 폴더를 찾을 수 있어요).")
+        return p
+
+    def _thumb_pic(self, v, tag: str) -> Path | None:
+        """사진 경로 또는 {file, sec}(영상의 한 장면)."""
+        if not v:
+            return None
+        if isinstance(v, dict):
+            from . import video as V
+            f = Path(v["file"]).expanduser()
+            if not f.exists():
+                raise Need(f"'{v['file']}' 영상을 못 찾았어요.")
+            out = Path(tempfile_dir()) / f"thumbframe_{tag}_{abs(hash((str(f), v.get('sec')))) % 10**8}.png"
+            V._run([V.ffmpeg(), "-y", "-ss", str(float(v.get("sec") or 0)), "-i", str(f), "-frames:v", "1", str(out)])
+            return out
+        p = Path(str(v)).expanduser()
+        if not p.exists():
+            raise Need(f"'{v}' 사진을 못 찾았어요. 전체 경로를 주세요.")
+        return p
+
+    def t_thumb_reference(self, a):
+        from . import thumbtpl as TT
+        src = self._thumb_src(a["reference"])
+        g = TT.grid_image(src, Path(tempfile_dir()) / f"thumbgrid_{abs(hash(str(src))) % 10**8}.jpg")
+        return {"reference": str(src), "guide": TT.ROUGH_GUIDE, "_images": [str(g)]}
+
+    def t_save_thumb_template(self, a):
+        from .engine import HOME
+        from . import thumbtpl as TT
+        src = self._thumb_src(a["reference"])
+        rough = a["rough"] if isinstance(a["rough"], dict) else json.loads(a["rough"])
+        if not rough.get("texts"):
+            raise Need("rough.texts(글줄 상자)가 비어 있어요. thumb_reference의 guide를 보고 잡아 주세요.")
+        tpl = TT.refine(src, rough)
+        TT.save(HOME, a["name"], src, tpl)
+        comp, rep = TT.self_check(HOME, a["name"], Path(tempfile_dir()))
+        lines = [{"line": i + 1, "role": t.get("role", ""), "font": TT.font_label(t.get("font", "")), "color": t.get("color") or t.get("segments"),
+                  "글자높이": t.get("ink_h"), "자간": t.get("tracking"), "테두리": t.get("stroke_color") if t.get("stroke") else None,
+                  "warn": t.get("warn")} for i, t in enumerate(tpl["texts"])]
+        return {"saved": a["name"], "lines": TT.jsonable(lines), "bands": TT.jsonable(tpl.get("bands")),
+                "check": "왼쪽(레퍼런스)과 오른쪽(다시 그림)의 글자 크기·위치·색·굵기를 비교하세요. 다르면 rough에서 그 줄의 상자·color_hint를 고치거나 "
+                         "값(color, font: 'gothic-700' 등, tracking, stroke)을 직접 적어 다시 저장하세요. 같으면 회원에게 템플릿이 준비됐다고 알리세요.",
+                "warnings": rep["warnings"], "_images": [str(comp)]}
+
+    def t_list_thumb_templates(self, a):
+        from .engine import HOME
+        from . import thumbtpl as TT
+        items = TT.listing(HOME)
+        if not items:
+            return {"templates": [], "note": "아직 썸네일 템플릿이 없어요. 회원에게 쓰고 싶은 썸네일(영상 주소)을 받아 thumb_reference → save_thumb_template 하세요."}
+        return {"templates": items, "how": TT.FILL_GUIDE}
+
+    def t_make_thumbs(self, a):
+        from .engine import HOME, _today
+        from . import thumbtpl as TT
+        v = self._video(a["video"])
+        root = HOME / "기획"
+        olds = sorted(root.glob(f"*_{v['id']}")) if root.exists() else []
+        folder = olds[-1] if olds else root / f"{_today().isoformat()}_{v['id']}"
+        out_dir = folder / "썸네일"
+        files, names, report, md = [], [], [], ["# 썸네일 안", ""]
+        for k, it in enumerate(a["items"]):
+            try:
+                tpl = TT.load(HOME, it["template"])
+            except FileNotFoundError:
+                raise Need(f"'{it.get('template')}' 템플릿이 없어요. list_thumb_templates로 이름을 확인하세요.") from None
+            photo = self._thumb_pic(it.get("photo"), f"bg{k}")
+            person = self._thumb_pic(it.get("person"), f"p{k}")
+            face = it.get("face")
+            if person is not None and it.get("cutout"):
+                try:
+                    person = TT.cutout(person, Path(tempfile_dir()) / f"cut_{k}_{abs(hash(str(person))) % 10**8}.png", HOME)
+                except Exception as e:  # noqa: BLE001
+                    report.append({"template": it["template"], "note": f"인물 오려내기를 못 했어요({str(e)[:80]}). 인물 사진을 배경으로만 썼어요."})
+                    photo, person = photo or person, None
+            if person is not None and not face:
+                raise Need("인물 사진(person)을 쓰려면 사진 안 얼굴 위치 face [x,y,w,h](0~1)가 필요해요. look_at_material로 사진을 보고 적어 주세요.")
+            tags = []
+            for j, g in enumerate(tpl.get("tags", [])):
+                mine = (it.get("tags") or [])[j] if j < len(it.get("tags") or []) else {}
+                if mine is None or mine == {} and not g.get("text"):
+                    continue
+                tags.append(dict(g, **({"text": mine} if isinstance(mine, str) else mine)))
+            name = TT.safe_name(f"{k + 1}_{it['template']}")
+            r = TT.render(tpl, it.get("texts") or [], out_dir / f"{name}.jpg", photo=photo, person=person, face=face, tags=tags)
+            files.append(Path(r["file"]))
+            names.append(f"{k + 1}. {it['template']}" + (f" — {it['title']}" if it.get("title") else ""))
+            report.append({"template": it["template"], "file": r["file"], "warnings": r["warnings"]})
+            md += [f"## {k + 1}. {it['template']}", f"- 제목: {it.get('title', '')}",
+                   "- 문구: " + " / ".join(x if isinstance(x, str) else "".join(s[0] for s in x) for x in (it.get("texts") or [])),
+                   f"- 파일: 썸네일/{name}.jpg"]
+            if photo is None and person is None and tpl.get("photo_guide"):
+                md.append(f"- 넣을 사진: {tpl['photo_guide']}")
+            md.append("")
+        if not files:
+            raise Need("만들 썸네일이 없어요. items를 확인하세요.")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "썸네일안.md").write_text("\n".join(md), encoding="utf-8")
+        sheet = TT.contact(files, out_dir / "_모아보기.jpg", names)
+        return {"folder": str(out_dir), "made": report, "_images": [str(sheet)],
+                "check": "글씨가 인물과 겹치거나, 원본보다 작아졌다는 경고가 있으면 그 줄 글자 수를 원본에 맞춰 다시 만드세요. 사진이 없는 칸은 회원에게 어떤 사진이 필요한지 알려 주세요."}
 
     def t_list_plans(self, a):
         from .engine import HOME
@@ -1577,7 +1702,7 @@ def call(srv: Server, name: str, args: dict) -> dict:
         imgs = out.pop("_images", []) if isinstance(out, dict) else []
         if isinstance(out, dict) and "_text" in out:  # 긴 글(마크다운)은 JSON으로 감싸지 않고 그대로
             out = out["_text"]
-        text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, indent=1)
+        text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, separators=(",", ":"))
         return {"content": [{"type": "text", "text": text}] + [_image(p) for p in imgs if _image(p)]}
     except Need as e:
         return {"isError": True, "content": [{"type": "text", "text": str(e)}]}

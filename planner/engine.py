@@ -140,10 +140,14 @@ def learn_me(s: dict, log: Callable[[str], None], max_videos: int = 12) -> dict:
 
 
 def experience_text(me: dict, limit: int = 9000) -> str:
-    lines, n = [], 0
+    lines, n, seen = [], 0, []
     for e in me.get("experience", []):
         if e.get("src") != "내가 쓴 소개" and not _meaty(e.get("text", "")):
             continue  # 예전에 익혀 둔 말버릇 문장도 자료에는 넣지 않는다
+        key = re.sub(r"[\W_]+", "", e.get("text", ""))
+        if not key or any(key in k for k in seen):
+            continue  # 같은 문장이 여러 영상에서 겹쳐 들어온 것(내용은 그대로, 중복만 뺌)
+        seen.append(key)
         line = f"- ({e['src']}) {e['text']}"
         if n + len(line) > limit:
             break
