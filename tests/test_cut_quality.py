@@ -88,3 +88,21 @@ def test_script_length_is_computed_not_guessed():
     out, L = PF.stamp_length(md)
     assert L["syllables"] == 1000 and not L["midroll"]
     assert "예상 길이 약 9분" not in out and "대본 길이 약 2분 51초" in out and "중간 광고는 8분부터" in out
+
+
+def test_style_box_subtitle_and_font_weight():
+    from planner import style as S
+    out = S._box_and_font([0.34, 0.33, 0.36], [0.27, 0.28, 0.25])
+    assert out["box"] and 0.6 < out["box_opacity"] < 0.7 and out["font"] == "Pretendard Medium"
+    assert S._box_and_font([0.95], [0.45]) == {"box": False, "fill": 0.45, "font": "Black Han Sans"}
+
+
+def test_style_a_roll_when_graphics_dominate():
+    from planner import style as S
+    rng = np.random.default_rng(1)
+    talk = rng.integers(80, 120, (14, 32)).astype(np.float32)
+    sig = []
+    for i in range(200):  # 70%가 그래픽(매번 다른 그림), 30%가 같은 말하는 장면
+        sig.append(talk + rng.normal(0, 2, talk.shape) if i % 10 < 3 else rng.integers(0, 255, (14, 32)).astype(np.float32))
+    a, d = S._a_roll_by_prototype(np.stack(sig))
+    assert a is not None and abs(a.mean() - 0.3) < 0.03
