@@ -106,3 +106,18 @@ def test_style_a_roll_when_graphics_dominate():
         sig.append(talk + rng.normal(0, 2, talk.shape) if i % 10 < 3 else rng.integers(0, 255, (14, 32)).astype(np.float32))
     a, d = S._a_roll_by_prototype(np.stack(sig))
     assert a is not None and abs(a.mean() - 0.3) < 0.03
+
+
+def test_my_own_intro_music(tmp_path, monkeypatch):
+    import subprocess
+    from planner import bgm as B
+    monkeypatch.setattr(B, "my_dir", lambda: tmp_path / "음악")
+    src = tmp_path / "내인트로.mp3"
+    subprocess.run([V.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=3", str(src)], check=True)
+    name = B.add_mine(src)
+    assert name == "내 음악: 내인트로.mp3" and B.known(name)
+    assert any(x["name"] == name for x in B.names())
+    wav = B.cached(name, tmp_path / "work")
+    assert wav.exists() and wav.stat().st_size > 10000
+    from planner import compose as C
+    assert C.bgm_parts({"intro": name, "outro": name}, 60.0)[0][0] == name
