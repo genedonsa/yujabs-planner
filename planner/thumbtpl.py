@@ -726,9 +726,11 @@ def render(tpl: dict, texts: list, out: Path, photo: Path | None = None, person:
 # 파워포인트에 적을 글꼴 이름과 '굵게' 여부 — 미리캔버스 'PPTX 가져오기'에서 실제로 알아듣는 것만 (2026-12 시험).
 # 미리캔버스는 프리텐다드를 Thin·보통·굵게(Bold)·Black 네 가지로만 받는다: Light·Medium·SemiBold·ExtraBold라고 적으면 보통 굵기로 바뀐다.
 # 그래서 가까운 것으로 보낸다(획 굵기 비율로 보면 ExtraBold는 Black과 거의 같다).
+# '굵게'(b=1)는 편집 화면에서만 조금 굵어 보이고 내려받은 그림에서는 보통 굵기로 나와서 쓰지 않는다 — SemiBold·Bold도 Black으로 보낸다
+# (획 굵기 비율: 보통 .096, Bold .133, Black .156 — Bold는 보통보다 Black에 가깝다).
 FONT_FAMILY = {
     "gothic-300": ("Pretendard", False), "gothic-400": ("Pretendard", False), "gothic-500": ("Pretendard", False),
-    "gothic-600": ("Pretendard", True), "gothic-700": ("Pretendard", True), "gothic-800": ("Pretendard Black", False),
+    "gothic-600": ("Pretendard Black", False), "gothic-700": ("Pretendard Black", False), "gothic-800": ("Pretendard Black", False),
     "gothic-900": ("Pretendard Black", False), "display": ("Black Han Sans", False), "round": ("BM JUA", False),
     "serif": ("나눔명조", False), "pen": ("Nanum Pen Script", False)}
 # 시험 결과 메모: 'Jua'·'주아'·'Do Hyeon'·'Nanum Pen'·'NanumMyeongjoExtraBold'·'Noto Serif KR'은 미리캔버스가 못 알아듣고(기본 고딕으로 바뀜),
@@ -806,8 +808,10 @@ def _add_slide(prs, base: Image.Image, laid: list, placed: list, tags: list) -> 
             r = p.add_run()
             r.text = txt
             f = r.font
-            f.name, f.bold = FONT_FAMILY.get(font, ("Pretendard", False))
-            f.size = Pt(size_px * .75)
+            f.size = Pt(size_px * .75)  # 크기를 먼저 적는다: 미리캔버스는 b 속성이 sz보다 앞에 있으면 굵게·테두리를 놓친다(시험으로 확인)
+            f.name, bold = FONT_FAMILY.get(font, ("Pretendard", False))
+            if bold:
+                f.bold = True
             f.color.rgb = rgb(col)
             rPr = r._r.get_or_add_rPr()
             for tag_ in ("a:latin", "a:ea", "a:cs"):  # 한글도 같은 글꼴로
