@@ -389,6 +389,22 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
 .manual{border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:#fff}
 .manual>summary{cursor:pointer;font-weight:700}
 .waiting{display:flex;gap:10px;align-items:center;background:var(--yellow-soft);border:1px solid #EAD58A;border-radius:8px;padding:10px 14px;font-size:14px}
+.fcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,320px);gap:20px;align-items:start}@media (max-width:900px){.fcols{grid-template-columns:minmax(0,1fr)}}
+.ftrack{display:flex;gap:6px;flex-wrap:wrap}.ftrack span{font-size:13.5px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+.ftrack span.done{color:var(--ok);border-color:var(--ok)}.ftrack span.now{background:var(--ink);color:var(--yellow);border-color:var(--ink);font-weight:800}
+.whyhead{font-family:var(--display);font-size:23px;line-height:1.4;background:var(--yellow);border-radius:6px;padding:6px 12px}
+.cells{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px 14px;font-size:15px;line-height:1.55}.cells b{font-weight:800}.cells .ev{color:var(--muted);font-size:13px}
+.sug{display:flex;flex-direction:column;gap:3px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;font:inherit;color:inherit}
+.sug b{font-size:14px}.sug span{font-size:13px;color:#4A453F}.sug i{font-style:normal;font-size:12px;color:var(--usink);font-weight:600}.sug[aria-pressed="true"]{background:var(--yellow-soft);border:2px solid var(--ink)}
+.verdict{display:flex;gap:12px;align-items:center;border-radius:8px;padding:12px 18px;font-size:15px}.verdict b{font-family:var(--display);font-weight:400;font-size:22px}
+.verdict.ok{background:#E6F2EA;border:1px solid var(--ok)}.verdict.ok b{color:var(--ok)}.verdict.almost{background:var(--yellow-soft);border:1px solid #EAD58A}.verdict.no{background:#FBEAE7;border:1px solid var(--err)}.verdict.no b{color:var(--err)}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);border:1px solid var(--line);border-radius:6px;font-size:14px;line-height:1.55}.cmp>div{padding:9px 12px;border-top:1px solid var(--line)}.cmp>.h{border-top:0;font-weight:800;background:var(--soft)}.cmp>.h2{border-top:0;font-weight:800;background:var(--yellow)}.cmp q{color:var(--muted);quotes:"“" "”"}
+.flowl{margin:0;padding-left:20px;font-size:14.5px;line-height:1.9}.flowl em{white-space:nowrap;font-style:normal;font-size:12px;font-weight:700;color:var(--usink);margin-left:6px}
+.stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.stages div{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.55}
+.stages div b{font-size:14.5px}.stages div small{font-size:11.5px;font-weight:800;color:var(--muted)}.stages div.now{background:var(--yellow);border:2px solid var(--ink)}.stages div.done small{color:var(--ok)}
+.pdgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.pdgrid label,.pdf label{font-size:13px;font-weight:800}.pdf{display:flex;flex-direction:column;gap:4px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px}.chips span{background:var(--soft);border-radius:999px;padding:3px 10px}
+@media (max-width:760px){.stages{grid-template-columns:repeat(2,minmax(0,1fr))}.pdgrid{grid-template-columns:minmax(0,1fr)}.cells{grid-template-columns:72px minmax(0,1fr)}}
 .waiting .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink);border-top-color:transparent;animation:spin 1s linear infinite;flex:none}
 @media (prefers-reduced-motion:reduce){.waiting .spin{animation:none}}
 #cpText{min-height:180px;font-size:13px;background:var(--soft)}
@@ -519,6 +535,7 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   <div class="panel stack" id="fuBox" style="gap:12px">
     <div class="row" id="fuHead" style="justify-content:space-between;flex-wrap:nowrap;gap:12px"><div><div class="sthead"><span class="num" id="fuNum">3</span><h3 id="fuH">Claude로 미래 채널 그리기</h3></div><span class="hint">롤모델의 길을 내 좋아하는 일·잘하는 일·경험에 대입해서 Claude가 그려요. 결정은 내가 해요</span></div><button class="btn" id="fuBtn" style="flex:none">Claude로 그리기</button></div>
     <div id="fuBody"></div></div>
+  <div class="panel stack" id="pdBox" style="gap:14px"></div>
 </section>
 
 <!-- 레퍼런스 -->
@@ -817,6 +834,8 @@ async function renderHome(){const s=state.settings||{};let ps=[],fu=[],lk={};
     ["내 분야 분석",!!R,R?`${R.date} 분석`:"내 채널과 시리즈를 넣고 분석을 시작하면 돼요",R?0:-1],
     ["Claude 앱 연결",!!(lk.linked),lk.linked?"Claude가 기획안을 써서 콘봇에 저장해요":"연결하면 버튼 한 번으로 Claude가 기획안을 써요",-2]];
   $("readyN").textContent=`${items.filter(x=>x[1]).length}/${items.length} 준비됨`;
+  const pr=s.product||{};let pRow=$("pdHomeRow");if(!pRow){pRow=document.createElement("p");pRow.id="pdHomeRow";pRow.className="hint";$("ready").after(pRow);}
+  pRow.innerHTML=pr.type&&pr.stage?`내 상품 로드맵 · ${({1:"수익성 검토",2:"본인 검증",3:"고객 검증",4:"본격 판매",5:"가치 강화·확장"})[pr.stage]} <button class="lnk" data-nav="role">보기</button>`:`내 상품 로드맵 <span>(선택)</span> · 정해 두면 대본 속 사례에 내 기록이 쓰여요 <button class="lnk" data-nav="role">정하기</button>`;
   $("ready").innerHTML=items.map(([t,on,h,go])=>`<li class="${on?"on":""}"><span class="ck">${on?"✓":""}</span><div>${esc(t)}<small>${esc(h)}</small></div>${on?"":go>0?`<button class="btn sm" data-goto-step="${go}">채우기</button>`:go===-1?`<button class="btn sm" data-goto-step="${s.my_channel?4:1}">분석하러 가기</button>`:go===-2?`<button class="btn sm" data-nav="settings">연결하러 가기</button>`:""}</li>`).join("");
   document.querySelectorAll("#ready [data-goto-step]").forEach(b=>b.onclick=()=>{fillSetup(+b.dataset.gotoStep);show("setup");});}
 
@@ -1050,7 +1069,37 @@ function renderFuture(){const b=$("fuBody");const box=$("fuBox"),sec=$("s-role")
   b.querySelectorAll("[data-ans]").forEach(x=>x.onclick=async()=>{const k=x.dataset.ans,v=x.dataset.v;f.answers=Object.assign({},f.answers,{[k]:v});renderFuture();
     try{const r=await api.future_answer(f.role,k,v);if(!r||!r.ok)toast("답을 저장하지 못했어요");}catch(e){toast("답을 저장하지 못했어요");}});}
 async function futureLoad(){try{FU=await api.future_list()||[];}catch(e){FU=[];}renderFuture();}
-function renderRole(){renderMe();rcLoad();futureLoad();}
+/* ---------- 내 상품 로드맵 (나의 미래 채널 화면) ---------- */
+let PD=null;
+const PD_STAGE_LINE={1:"비슷한 상품의 시장 매출과 마진을 확인해요.",2:"내가 먼저 써 보거나 해 보고 가치를 확인해요.",3:"첫 고객이 만족·성과·재구매하는지 확인해요.",4:"후기와 결과를 근거로 판매를 넓혀요.",5:"상품의 본질적인 가치를 계속 키워요."};
+async function pdLoad(){try{PD=await api.product_get();}catch(e){PD=null;}renderPD();}
+function pdGuide(t,st){const g=PD&&PD.guide&&PD.guide[t]&&PD.guide[t][String(st)];return g&&typeof g==="object"?g:null;}
+function renderPD(){const box=$("pdBox");if(!box)return;const sec=$("s-role");if(sec&&sec.lastElementChild!==box)sec.appendChild(box);if(!PD){box.innerHTML='<p class="hint">내 상품 로드맵을 불러오지 못했어요.</p>';return;}
+  const p=PD.product,t=p.type,st=+p.stage||0,a=p.affiliate||{};
+  const card=k=>{const g=t?pdGuide(t,k):null;return `<div class="${k<st?"done":k===st?"now":""}"><small>${k<st?"✓ 완료":k===st?"지금":"다음"}</small><b>${k}. ${esc(PD.stages[k])}</b><span>${esc((g&&g.desc)||PD_STAGE_LINE[k])}</span></div>`;};
+  const g=t&&st?pdGuide(t,st):null;
+  const inp=(id,lab,val,ph,opt)=>`<div class="pdf"><label for="${id}">${lab}${opt?` <span class="hint" style="font-weight:400">${opt}</span>`:""}</label><input id="${id}" value="${esc(val||"")}" placeholder="${esc(ph||"")}"></div>`;
+  const ta=(id,lab,val,ph,opt)=>`<div class="pdf"><label for="${id}">${lab}${opt?` <span class="hint" style="font-weight:400">${opt}</span>`:""}</label><textarea id="${id}" rows="2" placeholder="${esc(ph||"")}">${esc(val||"")}</textarea></div>`;
+  box.innerHTML=`<div class="row" style="justify-content:space-between;align-items:baseline;gap:12px"><div><h3 style="margin:0">내 상품 로드맵 <span class="hint" style="font-weight:400">(선택)</span></h3><span class="hint">정해 두면 기획안 대본에 내 기록이 사례로 들어가고, 설명란에 링크 자리가 생겨요. 이 컴퓨터에만 저장돼요.</span></div></div>
+    <div class="row" style="gap:10px;flex-wrap:wrap"><div class="pdf" style="flex:1 1 220px"><label for="pdType">상품 종류</label><select id="pdType"><option value="">아직 없음</option>${Object.entries(PD.types).map(([k,v])=>`<option value="${k}" ${k===t?"selected":""}>${esc(v)}</option>`).join("")}</select></div>
+      <div class="pdf" style="flex:1 1 220px"><label for="pdStage">현재 단계</label><select id="pdStage" ${t?"":"disabled"}><option value="0">고르기</option>${Object.entries(PD.stages).map(([k,v])=>`<option value="${k}" ${+k===st?"selected":""}>${k}. ${esc(v)}</option>`).join("")}</select></div>
+      <div class="pdf" style="flex:1 1 220px"><label for="pdEnd">영상 마무리</label><select id="pdEnd"><option value="subscribe" ${p.ending!=="affiliate"?"selected":""}>구독 유도</option><option value="affiliate" ${p.ending==="affiliate"?"selected":""}>제휴 상품 소개</option></select></div></div>
+    ${t?`<div class="stages">${[1,2,3,4,5].map(card).join("")}</div>`:""}
+    ${g&&(g.todo||[]).length?`<div class="panel" style="background:var(--soft);border:0;padding:14px 18px"><b>이번 단계에서 할 일</b><ul style="margin:6px 0 0;padding-left:20px;line-height:1.8">${g.todo.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:""}
+    ${t?`<div class="pdgrid">${inp("pdName","상품 이름",p.name,"예) 설탕 반 수제 쿠키")}${inp("pdPrice","가격",p.price,"예) 12,000원 / 10개","(선택)")}${inp("pdLink","구매·신청 링크",p.link,"https://…")}${inp("pdDesc","한 줄 소개",p.desc,"누구의 어떤 고민을 푸나요")}</div>
+      <b style="margin-top:4px">대본에 사례로 쓸 기록</b><span class="hint" style="margin-top:-8px">여기 적은 사실만 대본에 써요. 숫자와 기간을 적을수록 사례가 구체적이에요.</span>
+      ${ta("pdProg","만들고 있는 중이면 · 진행 상황",p.progress,"예) 레시피 3번 바꿈, 지금 포장 테스트 중")}${ta("pdMine","내가 직접 해 본 결과",p.my_result,"예) 한 달 동안 직접 써 봄, 동료 10명 시식 중 7명 재요청")}${ta("pdCust","고객 결과·후기",p.customer_result,"예) 첫 판매 40개 중 재주문 12명","공개해도 된다고 동의받은 것만")}`:""}
+    ${p.ending==="affiliate"?`<div class="panel stack" style="gap:10px;padding:16px 18px"><b>소개하는 제휴 상품</b><div class="pdgrid">${inp("afName","상품 이름",a.name,"")}${inp("afUsed","내가 써 본 경험",a.used,"예) 석 달째 직접 씀")}${inp("afLink","링크",a.link,"https://…")}${inp("afCode","할인 코드",a.code,"","(선택)")}</div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="afPaid" ${a.paid!==false?"checked":""}> 대가(수수료·제품 등)를 받아요 → 설명란·영상에 '광고 포함' 표시</label><span class="hint">내가 써 보고 내 시청자에게 꼭 맞는 것만 소개해 주세요.</span></div>`:""}
+    <div class="row" style="justify-content:flex-end;gap:10px"><span class="hint" id="pdMsg"></span><button class="btn primary" id="pdSave">저장</button></div>`;
+  const val=id=>{const e=$(id);return e?(e.type==="checkbox"?e.checked:e.value):undefined;};
+  const collect=()=>{const d={type:val("pdType"),stage:+(val("pdStage")||0),ending:val("pdEnd")};
+    [["name","pdName"],["price","pdPrice"],["link","pdLink"],["desc","pdDesc"],["progress","pdProg"],["my_result","pdMine"],["customer_result","pdCust"]].forEach(([k,id])=>{const x=val(id);if(x!==undefined)d[k]=x;});
+    if(document.getElementById("afName"))d.affiliate={name:val("afName"),used:val("afUsed"),link:val("afLink"),code:val("afCode"),paid:val("afPaid")};return d;};
+  const save=async(quiet)=>{let r=null;try{r=await api.product_save(collect());}catch(e){}if(r&&r.ok){PD.product=r.product;if(state&&state.settings)state.settings.product=r.product;if(!quiet)toast("내 상품 로드맵을 저장했어요");renderPD();}else toast("저장하지 못했어요");};
+  ["pdType","pdStage","pdEnd"].forEach(id=>{const e=$(id);if(e)e.onchange=()=>save(true);});
+  $("pdSave").onclick=()=>save(false);}
+function renderRole(){renderMe();rcLoad();futureLoad();pdLoad();}
 $("roleEdit").onclick=()=>{fillSetup();show("setup");};
 $("fuBtn").onclick=async()=>{if(!rcState||!rcState.result||!rcState.result.roles){toast("먼저 '점검하기'를 눌러 주세요");return;}
   let r=null;try{r=await api.ask_claude_future();}catch(e){}if(!r){toast("Claude 앱을 열지 못했어요");return;}
@@ -1219,12 +1268,14 @@ function renderPlan(){renderSide();const P=curPlan;const pw=document.querySelect
       <div class="row" style="gap:6px;margin-top:8px"><input id="thTop" placeholder="윗줄" value="${esc(L.top||"")}" style="flex:1;min-width:0"><input id="thBot" placeholder="아랫줄(강조)" value="${esc(L.bottom||"")}" style="flex:1;min-width:0"><button class="btn sm" id="thMake">시안 만들기</button></div></div></div>`;
   if(P.plan){if(!planPoll){if(P._mt==null)P._mt=Date.now()/1000;/* Claude에게 고쳐 달라고 한 뒤 콘봇으로 돌아오면 새 기획안으로 바꿔 보여 준다 */
       planTick=async()=>{let r=null;try{r=await api.plan_for(P.video.id);}catch(e){}if(r&&r.plan&&r.mtime>P._mt+0.5&&r.plan!==P.plan){P.plan=r.plan;P.folder=r.folder;P.our_thumb=r.our_thumb;P.thumb_lines=r.thumb_lines;P._mt=r.mtime;if(curPlan===P){renderPlan();toast("Claude가 고친 기획안으로 바꿨어요");}}else if(r&&r.mtime)P._mt=Math.max(P._mt,r.mtime);};}
-    $("planBody").innerHTML=head+vs+`<div class="row"><button class="btn sm" id="cpPlan">기획안 복사</button>${P.folder?`<button class="btn sm" data-f="${esc(P.folder)}">저장된 폴더 열기</button>`:""}<button class="btn sm" id="rePlan">다시 만들기</button></div><div class="panel md">${md(P.plan)}</div>`;
+    $("planBody").innerHTML=head+productChips()+vs+`<div class="row"><button class="btn sm" id="cpPlan">기획안 복사</button>${P.folder?`<button class="btn sm" data-f="${esc(P.folder)}">저장된 폴더 열기</button>`:""}<button class="btn sm" id="rePlan">다시 만들기</button></div><div class="panel md">${md(P.plan)}</div>`;
     $("cpPlan").onclick=()=>copyText(P.plan,"기획안을 복사했어요. 붙여 넣을 곳에서 ⌘V(윈도우는 Ctrl+V)");
     $("thMake").onclick=async()=>{const b=$("thMake");b.disabled=true;b.textContent="만드는 중…";const r=await api.make_plan_thumb(P.folder,$("thTop").value,$("thBot").value);b.disabled=false;b.textContent="시안 만들기";
       if(r&&r.ok){P.our_thumb=r.our_thumb;P.thumb_lines=r.thumb_lines;renderPlan();}else toast((r&&r.error)||"시안을 못 만들었어요");};
-    $("planBody").querySelectorAll("[data-to]").forEach(b=>b.onclick=()=>{const o=TO[+b.dataset.to];$("thTop").value=o.top;$("thBot").value=o.bottom;$("thMake").click();});$("rePlan").onclick=()=>{P.plan="";renderPlan();};}
-  else{const waiting=!!planPoll&&P._asked;
+    $("planBody").querySelectorAll("[data-to]").forEach(b=>b.onclick=()=>{const o=TO[+b.dataset.to];$("thTop").value=o.top;$("thBot").value=o.bottom;$("thMake").click();});$("rePlan").onclick=()=>{P.plan="";if(LINK&&LINK.linked&&P.F&&P.F.why){P.fstep="idea";P.story=null;}renderPlan();};}
+  else{if(LINK===null){$("planBody").innerHTML=head;linkInfo().then(()=>renderPlan());return;}
+    if(LINK.linked&&!P._manual){if(!P.F&&!P._loading){P._loading=true;flowLoad(P).then(()=>{P._loading=false;if(curPlan===P)renderPlan();});}renderFlow(P,head);return;}
+    const waiting=!!planPoll&&P._asked;
     $("planBody").innerHTML=head+`
     <div class="panel stack"><div class="sthead"><span class="num">1</span><h3>원본을 처음부터 끝까지 보기</h3></div>
       <p class="hint"><b>요약이나 빨리 감기 말고, 시청자처럼 한 번 쭉 보세요.</b> 보면서 '우리 시청자에게 이건 꼭 말해 주고 싶다', '나는 생각이 다르다' 싶은 장면을 기억해 두면 다음 단계가 쉬워요. 게시글 분석은 다 본 뒤에 열려요.</p>
@@ -1283,6 +1334,94 @@ function renderPlan(){renderSide();const P=curPlan;const pw=document.querySelect
   document.querySelectorAll("#planBody [data-u]").forEach(b=>b.onclick=()=>openU(b.dataset.u));
   document.querySelectorAll("#planBody [data-f]").forEach(b=>b.onclick=()=>openF(b.dataset.f));}
 
+/* ---------- 새 기획 흐름: 보기 → 잘된 이유 → 내 아이디어 → 확인 → 기획안 (Claude 앱 연결 회원) ---------- */
+const FSTEPS=["보기","잘된 이유","내 아이디어","기획안"];
+let flowTimer=0;
+function flowTrack(i){return `<div class="ftrack">${FSTEPS.map((t,k)=>`<span class="${k<i?"done":k===i?"now":""}">${k<i?"✓":k+1} ${t}</span>`).join("")}</div>`;}
+async function flowLoad(P){let r=null;try{r=await api.flow_state(P.video);}catch(e){}
+  if(r&&r.ok){P.F=r;P.folder=r.folder;if(r.plan){P.plan=r.plan;P.our_thumb=r.our_thumb;P.thumb_lines=r.thumb_lines;P._mt=r.plan_mtime;}}return P.F||{};}
+function flowStep(P){const F=P.F||{},I=F.idea,C=F.check;
+  if(P.fstep==="idea"&&F.why)return "idea";
+  if(I&&I.kind==="make_plan")return "plan_wait";
+  if(I&&(!C||C.for_n<I.n))return "check_wait";
+  if(C&&I&&C.for_n>=I.n)return "check";
+  if(F.why)return P.fstep==="why"||!I?"why":"idea";
+  if(P._started)return "why_wait";
+  return "watch";}
+function flowSig(P){const F=P.F||{};return [!!F.why,F.idea&&F.idea.n,F.idea&&F.idea.kind,F.check&&F.check.for_n,(P.plan||"").length].join("|");}
+function flowWatch(P){clearInterval(flowTimer);flowTimer=setInterval(async()=>{if(curPlan!==P||$("s-plan").hidden){clearInterval(flowTimer);flowTimer=0;return;}
+    const before=flowSig(P);await flowLoad(P);if(flowSig(P)!==before){if(P.plan){toast("Claude가 쓴 기획안이 도착했어요");}renderPlan();}
+    else if(P._waitSince&&!P._nudged&&Date.now()-P._waitSince>90e3){P._nudged=true;renderPlan();}},3000);}
+function flowWaitBox(P,msg){return `<div class="waiting"><span class="spin"></span><span>${msg}</span></div>`
+  +(P._nudged?`<div class="warn stack" style="gap:8px"><span>Claude가 멈춘 것 같아요. Claude 창에 <b>계속</b>이라고 보내 주세요.</span><div><button class="btn sm" id="fNudge">'계속' 복사하고 Claude 열기</button></div></div>`:"");}
+function renderFlow(P,head){const F=P.F||{},W=F.why||{},I=F.idea||{},C=F.check||{};const step=flowStep(P);const v=P.video;let body="";
+  if(["why_wait","check_wait","plan_wait"].includes(step)){if(!P._waitSince||P._waitStep!==step){P._waitSince=Date.now();P._waitStep=step;P._nudged=false;}}else{P._waitSince=0;P._waitStep="";}
+  if(step==="watch"){body=flowTrack(0)+`<div class="panel stack"><div class="sthead"><span class="num">1</span><h3>원본을 처음부터 끝까지 보기</h3></div>
+      <p class="hint" style="font-size:15px;line-height:1.7">요약이나 빨리 감기 말고, 시청자처럼 한 번 쭉 보세요. 다 보면 콘봇이 <b>이 영상이 왜 잘됐는지</b>부터 알려 줘요. 내 영상을 어떻게 만들지는 그걸 보고 정하면 돼요.</p>
+      <div class="watchrow"><button class="btn" data-u="${esc(v.url)}">▶ 유튜브에서 보기</button><button class="btn go" id="fWatched">다 봤어요</button></div></div>
+      <div class="panel" style="background:var(--soft);border:0"><b style="font-size:14px">보면서 기억해 두면 좋은 것</b><p class="hint" style="margin:6px 0 0;line-height:1.8">'우리 시청자에게 이건 꼭 말해 주고 싶다' 싶은 장면 · '나는 생각이 다르다' 싶은 장면 · '나라면 이렇게 해 봤다' 싶은 내 경험</p></div>`;}
+  else if(step==="why_wait"){body=flowTrack(1)+`<div class="panel stack"><h2 class="disp" style="font-size:26px;margin:0">이 영상이 왜 잘됐는지 살펴보고 있어요</h2>
+      <p class="hint" style="font-size:15px">보통 1~2분 걸려요. 다 되면 이 화면이 저절로 바뀌어요.</p>
+      ${P._copied===false?`<p class="warn">자동 복사가 안 됐어요. 아래 글을 복사해서 Claude 입력창에 붙여 넣어 주세요.<br><textarea readonly rows="3" style="margin-top:6px;width:100%">${esc(P._askText||"")}</textarea></p>`:`<p class="hint">열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요. Claude에게는 <b>이번 한 번만</b> 부탁하면 돼요.</p>`}
+      ${flowWaitBox(P,"Claude가 원본 자막·댓글을 읽고, 같은 소재의 다른 영상도 떴는지 확인하는 중이에요")}
+      <div class="row"><button class="btn sm" id="fReask">부탁할 말 다시 복사하기</button></div></div>`;}
+  else if(step==="why"){const cells=(W.cells||[]).map(c=>`<b>${c.star?"★ ":""}${esc(c.k)}</b><div>${esc(c.text)}${c.evidence?` <span class="ev">(${esc(c.evidence)})</span>`:""}</div>`).join("");
+    body=flowTrack(1)+`<div class="fcols"><div class="panel stack" style="min-width:0;gap:12px">
+      <span class="hint">이 영상이 잘된 이유</span><div class="whyhead">${esc(W.headline||"")}</div>
+      ${(W.cells||[]).some(c=>c.star)?`<span class="hint">★ 표시는 '이게 빠졌으면 이만큼 잘되지 않았을 것'이라는 뜻이에요.</span>`:""}
+      <div class="cells">${cells}</div>${W.if_missing?`<p style="margin:0;border-top:1px solid var(--line);padding-top:10px;font-size:14px"><b>이게 없었다면?</b> ${esc(W.if_missing)}</p>`:""}</div>
+      <div class="stack" style="gap:12px">${(W.original_has||[]).length?`<div class="panel stack" style="gap:6px"><b>원본이 이미 준 것</b><div class="hint" style="font-size:14px;line-height:1.8">${W.original_has.map(esc).join("<br>")}</div></div>`:""}
+      <div class="warn" style="font-size:14px">다음 화면에서 이 영상에 없는 내 내용을 더해 보세요. 그게 시청자가 내 영상을 볼 이유가 돼요.</div>
+      <button class="btn go" id="fToIdea">내 아이디어 말하기</button></div></div>`;}
+  else if(step==="idea"){const txt=P.story!=null?P.story:(I.text||"");
+    body=flowTrack(2)+`<div class="fcols"><div class="stack" style="min-width:0;gap:12px">
+      ${W.headline?`<div class="chips"><span style="background:var(--yellow);font-weight:800">이 영상이 잘된 이유</span>${esc(W.headline)}</div>`:""}
+      <h2 class="disp" style="font-size:27px;margin:4px 0 0">이 영상을 본 내 시청자는 뭐가 더 궁금할까요?</h2>
+      <p class="hint" style="font-size:15px;line-height:1.6;margin:0">그리고 그걸 내 영상에서 어떻게 알려 줄지, 생각나는 대로 말하거나 적어 주세요. 짧아도 되고 정리 안 해도 돼요.<br>잘 모르겠으면 내 영상 댓글에서 자주 받는 질문을 떠올려 보세요.</p>
+      <div class="composer"><textarea id="story" rows="8" aria-label="내 영상 아이디어" placeholder="예) 시청자는 '나도 저렇게 될까?'가 궁금할 것 같아요. 다른 사람들 이야기도 보여 주고, 지금 뭘 준비하면 좋은지 알려 주고 싶어요.">${esc(txt)}</textarea>
+        <button class="micbtn" id="micBtn" title="말로 쓰기" aria-label="말로 쓰기"></button>
+        <div class="voice" id="voice" hidden><button class="vbtn" id="vno" title="녹음 지우기" aria-label="녹음 지우기"></button><div class="vbars" id="vbars" aria-hidden="true"></div><span class="vtime" id="vtime" aria-live="off"></span><button class="vbtn ok" id="vok" title="다 말했어요" aria-label="다 말했어요, 글로 옮기기"></button></div></div>
+      <div class="row" style="justify-content:space-between;gap:8px"><p class="hint" id="storyN" style="margin:0">글로 쓰기 힘들면 오른쪽 아래 마이크를 누르고 말해 주세요</p><span class="hint" id="micMsg" role="status"></span></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn go" id="fCheck" disabled>이 아이디어 확인받기</button></div></div>
+      <div class="stack" style="gap:10px"><div class="panel stack" style="background:var(--soft);border:0;gap:8px;padding:16px">
+        <b>막히면 이 중 하나로 시작해 보세요</b><span class="hint" style="font-size:12.5px">이 영상에 잘 맞는 방법이에요. 누르면 예시 문장이 입력 칸에 들어가요.</span>
+        ${(W.ideas||[]).map((d,k)=>`<button class="sug" data-sug="${k}" aria-pressed="${txt.includes(d.example)}"><b>${esc(d.name)}</b><span>"${esc(d.example)}"</span>${d.why?`<i>${esc(d.why)}</i>`:""}</button>`).join("")}
+        ${(W.more||[]).length?`<details><summary class="hint" style="font-weight:700;color:var(--usink)">다른 방법 ${W.more.length}가지 더 보기</summary><p class="hint" style="margin:6px 0 0;line-height:1.8">${W.more.map(esc).join(" · ")}</p></details>`:""}</div>
+        <details class="panel" style="padding:12px 16px"><summary style="font-weight:800">왜 이렇게 하나요?</summary><p class="hint" style="margin:8px 0 0;line-height:1.75">같은 내용이면 시청자는 원본을 봐요. 원본에 없는 내용을 하나 이상 더하면 내 영상을 볼 이유가 생겨요. 다음 화면에서 콘봇이 확인해 드려요.</p></details></div></div>`;}
+  else if(step==="check_wait"){body=flowTrack(2)+`<div class="panel stack"><h2 class="disp" style="font-size:26px;margin:0">아이디어를 확인하고 있어요</h2>${flowWaitBox(P,"원본과 비교해서 내 영상에만 있는 내용이 생겼는지 보고 있어요 (보통 1분 안팎)")}</div>`;}
+  else if(step==="check"){const vt={ok:["좋아요!","ok"],almost:["조금만 더 보태면 좋아요","almost"],no:["이대로면 원본을 보는 게 나아요","no"]}[C.verdict]||["확인했어요","ok"];
+    body=flowTrack(2)+`<div class="verdict ${vt[1]}"><b>${vt[0]}</b><span>${esc(C.summary||"")}</span></div>
+      <div class="fcols"><div class="panel stack" style="min-width:0;gap:10px"><b>원본과 내 영상 비교</b>
+        ${(C.compare||[]).length?`<div class="cmp"><div class="h">원본에 있는 것</div><div class="h2">내 영상에만 있는 것</div>${C.compare.map(x=>`<div>${esc(x.orig||"없음")}</div><div>${esc(x.mine)}${x.quote?` <q>${esc(x.quote)}</q>`:""}</div>`).join("")}</div><span class="hint" style="font-size:12.5px">따옴표 안은 내가 한 말 그대로예요.</span>`:`<p class="hint">원본에 없는 내용이 아직 보이지 않아요.</p>`}</div>
+      <div class="stack" style="gap:12px">${(C.flow||[]).length?`<div class="panel stack" style="gap:6px"><b>콘봇이 정리한 내 영상 순서</b><ol class="flowl">${C.flow.map(x=>`<li>${esc(x.text)}${x.find?"<em>자료 찾아옴</em>":""}${x.mine?"<em>내 기록</em>":""}</li>`).join("")}</ol>${C.flow.some(x=>x.find)?`<span class="hint" style="font-size:12.5px">'자료 찾아옴'은 Claude가 통계·인터뷰·사례를 찾아 출처와 함께 채워요.</span>`:""}</div>`:""}
+        ${C.ask?`<div class="panel stack" style="background:var(--soft);border:0;gap:8px"><b>더 말하면 좋아지는 것${C.verdict==="ok"?" (선택)":""}</b><span style="font-size:14px;line-height:1.6">${esc(C.ask)}</span><div><button class="btn sm" id="fMore">더 말하기</button></div></div>`:""}</div></div>
+      <div class="row" style="justify-content:space-between"><button class="btn" id="fEdit">아이디어 고치기</button><button class="btn ${C.verdict==="no"?"":"go"}" id="fMake">기획안 만들기</button></div>`;}
+  else if(step==="plan_wait"){body=flowTrack(3)+`<div class="panel stack"><h2 class="disp" style="font-size:26px;margin:0">Claude가 기획안과 대본을 쓰고 있어요</h2>${flowWaitBox(P,"확인한 순서대로 쓰고, 찾아올 자료가 있으면 출처와 함께 넣어요 (보통 3~6분)")}</div>`;}
+  $("planBody").innerHTML=head+body;
+  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f;};
+  on("fWatched",async()=>{const b=$("fWatched");b.disabled=true;let r=null;try{r=await api.flow_start(v);}catch(e){}b.disabled=false;
+    if(!r||!r.ok){toast((r&&r.error)||"Claude 앱을 열지 못했어요");return;}P.folder=r.folder;P._started=true;P._copied=r.copied;P._askText=r.text;
+    toast(r.copied?(r.opened?"복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요":"복사했어요. Claude 앱을 열고 입력창에 붙여 넣어 주세요"):"자동 복사가 안 됐어요. 화면의 글을 복사해 주세요",7000);renderPlan();});
+  on("fReask",async()=>{let r=null;try{r=await api.flow_start(v);}catch(e){}if(r&&r.ok){P._copied=r.copied;P._askText=r.text;toast(r.copied?"다시 복사했어요. Claude 입력창에 붙여 넣어 주세요":"자동 복사가 안 됐어요");renderPlan();}});
+  on("fNudge",async()=>{let r=null;try{r=await api.flow_nudge();}catch(e){}toast(r&&r.copied?"'계속'을 복사했어요. Claude 입력창에 붙여 넣고 보내 주세요":"Claude 창에 '계속'이라고 직접 보내 주세요",6000);P._waitSince=Date.now();P._nudged=false;renderPlan();});
+  on("fToIdea",()=>{P.fstep="idea";renderPlan();setTimeout(()=>{const t=$("story");if(t)t.focus();},50);});
+  on("fEdit",()=>{P.fstep="idea";P.story=null;renderPlan();});
+  on("fMore",()=>{P.fstep="idea";P.story=null;renderPlan();setTimeout(()=>{const t=$("story");if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length);}},50);});
+  on("fMake",async()=>{const b=$("fMake");b.disabled=true;let r=null;try{r=await api.flow_submit(v,I.text||"","make_plan");}catch(e){}b.disabled=false;
+    if(!r||!r.ok){toast((r&&r.error)||"보내지 못했어요");return;}await flowLoad(P);P.fstep="";renderPlan();});
+  if(step==="idea"){micWire();const ta=$("story"),go=$("fCheck");
+    const upd=()=>{P.story=ta.value;const n=ta.value.trim().length;go.disabled=n<10;$("storyN").textContent=n<10?(n?`${10-n}자만 더 쓰면 확인받을 수 있어요`:"글로 쓰기 힘들면 오른쪽 아래 마이크를 누르고 말해 주세요"):`${n}자`;
+      document.querySelectorAll("[data-sug]").forEach(x=>{const d=(W.ideas||[])[+x.dataset.sug];x.setAttribute("aria-pressed",!!d&&ta.value.includes(d.example));});};
+    ta.oninput=upd;upd();
+    document.querySelectorAll("[data-sug]").forEach(x=>x.onclick=()=>{const d=(W.ideas||[])[+x.dataset.sug];if(!d||ta.value.includes(d.example))return;ta.value=(ta.value.trim()?ta.value.trim()+"\n":"")+d.example;upd();ta.focus();});
+    go.onclick=async()=>{go.disabled=true;let r=null;try{r=await api.flow_submit(v,ta.value,"idea");}catch(e){}
+      if(!r||!r.ok){go.disabled=false;toast((r&&r.error)||"보내지 못했어요");return;}await flowLoad(P);P.fstep="";P.story=null;renderPlan();};}
+  document.querySelectorAll("#planBody [data-u]").forEach(b=>b.onclick=()=>openU(b.dataset.u));
+  if(["why_wait","check_wait","plan_wait"].includes(step))flowWatch(P);else{clearInterval(flowTimer);flowTimer=0;}}
+/* 기획안 위: 어떤 기준으로 썼는지(내 상품 로드맵) */
+function productChips(){const p=(state&&state.settings&&state.settings.product)||{};if(!p.type||!p.stage)return "";
+  const T={edu:"교육",goods:"실물 상품",service:"서비스"},S={1:"수익성 검토",2:"본인 검증",3:"고객 검증",4:"본격 판매",5:"가치 강화·확장"};
+  return `<div class="chips"><span>${T[p.type]||""}</span><span>${p.stage}. ${S[p.stage]||""}</span><span>마무리: ${p.ending==="affiliate"?"제휴 상품 소개":"구독 유도"}</span><button class="lnk" data-nav="role">바꾸기</button></div>`;}
 function watchHear(){}
 /* 아주 작은 마크다운 변환기 (제목·굵게·목록·표·코드·링크) */
 function md(src){const L=src.replace(/\r/g,"").split("\n");let o="",i=0;const inl=t=>esc(t).replace(/(^|\s)(https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/[a-z]+default\.jpg)/g,'$1<img class="mdthumb" src="$2" alt="썸네일">').replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" data-ext="$2">$1</a>').replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\s*\(근거: (.+?)\)\s*$/,' <span class="ev">근거 · $1</span>');
