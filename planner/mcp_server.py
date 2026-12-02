@@ -28,15 +28,20 @@ INSTRUCTIONS = """콘봇은 유잡스 커뮤니티 회원의 컴퓨터에 깔린
 """
 
 
+FLOW_HINT = ("\n\n새 기획 흐름(우선): 회원이 콘봇 화면에서 '다 봤어요'를 누르고 'get_planning_material(stage why)로 잘된 이유부터'라고 부탁하면, "
+             "get_planning_material(video, stage='why') → save_why → wait_member 반복(회원 아이디어가 오면 save_idea_check, '기획안 만들기'가 오면 save_plan) 순서로 한 대화에서 끝까지 하세요. "
+             "회원에게 대화창에서 따로 묻지 말고(아이디어는 콘봇 화면에서 받아요), 기다리는 동안은 아무 말 없이 wait_member를 다시 부르세요.")
+
+
 def _instructions() -> str:
     """받아 둔 자세한 사용법이 있으면 그것을, 없으면 짧은 안내를."""
     try:
         from .engine import HOME
         from .gate import unseal
         t = unseal((HOME / "회원자료" / "mcp_instructions.md").read_bytes())
-        return t if len(t) > 200 else INSTRUCTIONS
+        return (t if len(t) > 200 else INSTRUCTIONS) + FLOW_HINT
     except (OSError, UnicodeDecodeError):
-        return INSTRUCTIONS
+        return INSTRUCTIONS + FLOW_HINT
 
 
 def _o(props: dict, req: list[str] | None = None) -> dict:
@@ -95,7 +100,14 @@ TOOLS = [
     {"name": "list_weekly_videos", "description": "이번 주 학원월드 '급상승 영상' 목록(W1, W2…)과 대표가 쓴 분석. 모든 회원에게 같은 목록.", "inputSchema": _o({})},
     {"name": "get_planning_material", "description": "영상 1편의 기획 자료(기획안 작성 지시문 + 내 채널·경험 + 원본 자막·댓글 + 게시글 분석). video는 'R3', 'W2' 또는 유튜브 주소.",
      "inputSchema": _o({"video": S, "my_story": {"type": "string", "description": "회원 본인의 이야기. 먼저 회원에게 원본을 요약 말고 끝까지 본 뒤 ① 이 영상으로 우리 시청자에게 하고 싶은 말 한 문장 ② 그에 대한 내 의견·내 사례를 물어서, '[하고 싶은 말] … [내 의견·사례] …' 형태로 넣는다"},
-                                      "transcript_from": {"type": "integer", "description": "긴 영상 자막의 뒷부분만 이어 받을 때: 이 초부터(자료 끝에 적힌 숫자). 이때는 자막만 돌려준다"}}, ["video"])},
+                                      "transcript_from": {"type": "integer", "description": "긴 영상 자막의 뒷부분만 이어 받을 때: 이 초부터(자료 끝에 적힌 숫자). 이때는 자막만 돌려준다"},
+                                      "stage": {"type": "string", "enum": ["why", "plan"], "description": "'why' = 새 기획 흐름의 시작(콘봇 화면에서 '다 봤어요'를 누른 뒤 부탁받았을 때): '잘된 이유'만 먼저 쓰는 지시문과 자료를 준다. 'plan'(기본) = 예전 방식(회원 이야기를 받아 바로 기획안)"}}, ["video"])},
+    {"name": "save_why", "description": "새 기획 흐름 2단계: 이 영상이 잘된 이유와 회원에게 추천할 '내 아이디어' 방법 3가지를 콘봇 화면에 띄운다. why = {headline(잘된 이유 한 줄, 쉬운 말), cells:[{k:'누가'|'무엇을'|'언제'|'어떻게'|'보고 나면', star:빠지면 안 떴을 칸이면 true, text, evidence}], if_missing(이게 없었다면? 한 줄), original_has:[원본이 이미 준 것 2~4개], ideas:[{name(방법 이름), example(이 회원·이 영상에 맞춘 예시 문장, 큰따옴표 없이), why(추천 이유 짧게, 예: '내 경험 노트에서')} 정확히 3개], more:[나머지 방법 이름들]}. 저장한 뒤 바로 wait_member를 부르세요.",
+     "inputSchema": _o({"video": S, "why": {"type": "object"}}, ["video", "why"])},
+    {"name": "wait_member", "description": "새 기획 흐름: 회원이 콘봇 화면에서 아이디어를 보내거나 '기획안 만들기'를 누를 때까지 최대 40초 기다린다. event 'waiting'이면 아무 말 없이 다시 부르세요(after 그대로). 'idea'면 지시대로 확인해서 save_idea_check, 'make_plan'이면 함께 온 지시문대로 기획안을 써서 save_plan. after = 지금까지 받은 마지막 n(처음엔 0).",
+     "inputSchema": _o({"video": S, "after": {"type": "integer"}}, ["video"])},
+    {"name": "save_idea_check", "description": "새 기획 흐름 4단계: 회원 아이디어를 확인한 결과를 콘봇 화면에 띄운다. check = {verdict:'ok'|'almost'|'no', summary(한 문장, 쉬운 말), compare:[{orig(원본에 있는 것), mine(내 영상에만 있는 것), quote(회원이 한 말 그대로)}], flow:[{text(영상 순서 한 줄), find:Claude가 자료를 찾아올 칸이면 true, mine:회원 상품 기록을 사례로 쓰는 칸이면 true}], ask(더 말하면 좋아지는 것 하나, 없으면 빈칸), methods:[쓴 방법 이름]}. n = wait_member가 준 n. 저장한 뒤 다시 wait_member(after=n).",
+     "inputSchema": _o({"video": S, "check": {"type": "object"}, "n": {"type": "integer"}}, ["video", "check", "n"])},
     {"name": "save_plan", "description": "완성한 기획안·대본(마크다운)을 콘봇 '내 기획안'에 저장한다. thumb_top·thumb_bottom(원본 썸네일 문구의 한국어판 윗줄·아랫줄)을 주면 회원 썸네일 템플릿으로 '우리 썸네일 시안'을 만들어 화면에 원본과 나란히 보여 주고 사진을 돌려준다.",
      "inputSchema": _o({"video": S, "plan_markdown": S, "thumb_top": S, "thumb_bottom": S}, ["video", "plan_markdown"])},
     {"name": "thumb_reference", "description": "썸네일 템플릿 1단계: 회원이 쓰고 싶은 레퍼런스 썸네일(유튜브 영상 주소 또는 이미지 파일 경로)을 0.1 눈금 사진으로 돌려주고, 대략의 상자를 잡는 방법(guide)을 알려 준다.",
@@ -365,6 +377,12 @@ class Server:
         if me:
             member["my_channel_now"] = {"name": me.get("name"), "subs": me.get("subs"), "long_videos": me.get("long_count"),
                                         "experience_notes": [x.get("text", "")[:200] for x in (me.get("experience") or [])[:12]]}
+        from . import planflow
+        pr = planflow.load_product(s)
+        member["product_roadmap"] = ({"type": planflow.PRODUCT_TYPES[pr["type"]], "stage": f"{pr['stage']}. {planflow.STAGES[pr['stage']]}",
+                                      "name": pr["name"], "desc": pr["desc"], "my_result": pr["my_result"], "customer_result": pr["customer_result"],
+                                      "rule": "나의 미래 채널의 '나는 이 순서로'는 이 현재 단계 다음부터 그리고, 상품 종류에 맞는 말로 쓸 것"}
+                                     if planflow.has_product(pr) else "(아직 정하지 않음 — 1. 수익성 검토부터. 상품을 강요하지 말 것)")
         saved = [x.get("role") for x in rolecheck.load_future(HOME)]
         return {**res, "member": member, "saved_futures": saved, "how_to_use": coach}
 
@@ -650,22 +668,61 @@ class Server:
         v = self._video(a["video"])
         if a.get("transcript_from") is not None:  # 긴 영상: 자막 뒷부분만
             return E.transcript_rest(v["id"], float(a["transcript_from"]))
-        text, folder = E.plan_material(v, a.get("my_story") or "", self._settings())
+        stage = "why" if a.get("stage") == "why" else "plan"
+        text, folder = (E.plan_material(v, "", self._settings(), stage="why") if stage == "why"
+                        else E.plan_material(v, a.get("my_story") or "", self._settings()))
+        if stage == "why":
+            th = folder / "원본썸네일.jpg"
+            memo = (f"\n\n(콘봇 메모: 원본 썸네일 이미지를 함께 보냈어요. 위 지시문대로 '잘된 이유'를 정리해 save_why(video='{a['video']}', why)로 저장하고, "
+                    "바로 wait_member(video, after=0)를 부르세요. 기획안은 아직 쓰지 마세요 — 회원이 화면에서 아이디어를 보낸 뒤예요.)")
+            return {"_text": text + memo, "_images": [str(th)] if th.exists() else []}
         th = folder / "원본썸네일.jpg"
         memo = (f"\n\n(콘봇 메모: 자료 폴더 {folder}. 원본 썸네일 이미지를 아래에 함께 보냈어요 — 이미지에 적힌 문구를 직접 읽고 한국어로 옮기세요(비워 두지 말 것). "
                 f"기획안을 다 쓰면 save_plan(video='{a['video']}', plan_markdown, thumb_top=윗줄, thumb_bottom=아랫줄(강조))으로 저장하세요. "
                 "콘봇이 회원의 썸네일 템플릿으로 '우리 썸네일 시안'을 만들어 화면에 원본과 나란히 보여 주고, 시안 사진을 돌려줘요.)")
         return {"_text": text + memo, "_images": [str(th)] if th.exists() else []}
 
+    def _flow_dir(self, video_ref):
+        from . import planflow
+        from .engine import HOME, _today
+        return planflow.plan_dir(HOME, self._video(video_ref), _today())
+
+    def t_save_why(self, a):
+        from . import planflow
+        try:
+            planflow.save_why(self._flow_dir(a["video"]), _jsonish(a.get("why")) or {})
+        except ValueError as e:
+            raise Need(str(e))
+        return {"saved": True, "next": "콘봇 화면에 '잘된 이유'가 떴어요. 회원에게는 '콘봇 화면에서 내 아이디어를 말해 주세요' 한 줄만 말하고, 바로 wait_member(video, after=0)를 부르세요."}
+
+    def t_wait_member(self, a):
+        from . import engine as E, gate, planflow
+        folder = self._flow_dir(a["video"])
+        d = planflow.wait(folder, int(a.get("after") or 0), timeout=40)
+        if not d:
+            return {"event": "waiting", "after": int(a.get("after") or 0),
+                    "next": "회원이 아직 쓰는 중이에요. 대화에 아무것도 쓰지 말고 같은 after로 wait_member를 다시 부르세요. 15번(약 10분) 넘게 기다렸으면 멈추고 '다 쓰면 여기에 계속이라고 보내 주세요'라고 한 줄 말하세요."}
+        if d["kind"] == "idea":
+            how = gate.text("idea_check_prompt", self._settings())
+            return {"_text": f"event: idea · n={d['n']}\n\n{how}\n\n---\n\n## 회원이 보낸 아이디어 (n={d['n']})\n{d['text']}\n\n"
+                             f"(다음: 위 기준대로 확인해서 save_idea_check(video, check, n={d['n']})로 저장하고, 다시 wait_member(after={d['n']})를 부르세요. "
+                             "대화에는 결과를 길게 쓰지 마세요 — 콘봇 화면에 떠요.)"}
+        return {"_text": f"event: make_plan · n={d['n']}\n\n" + E.plan_instructions(folder, self._settings())
+                         + "\n\n(다음: 위 지시문대로 기획안과 대본을 써서 save_plan(video, plan_markdown, thumb_top, thumb_bottom)으로 저장하세요. "
+                           "원본 자막·댓글·썸네일은 앞에서 받은 자료를 쓰세요.)"}
+
+    def t_save_idea_check(self, a):
+        from . import planflow
+        try:
+            planflow.save_check(self._flow_dir(a["video"]), _jsonish(a.get("check")) or {}, int(a.get("n") or 0))
+        except ValueError as e:
+            raise Need(str(e))
+        return {"saved": True, "next": f"콘봇 화면에 확인 결과가 떴어요. 바로 wait_member(video, after={int(a.get('n') or 0)})를 부르세요."}
+
     def t_save_plan(self, a):
         from .engine import HOME, _today
         v = self._video(a["video"])
-        root = HOME / "기획"
-        olds = sorted(root.glob(f"*_{v['id']}")) if root.exists() else []
-        folder = olds[-1] if olds else root / f"{_today().isoformat()}_{v['id']}"
-        folder.mkdir(parents=True, exist_ok=True)
-        if not (folder / "video.json").exists():
-            (folder / "video.json").write_text(json.dumps(v, ensure_ascii=False, indent=2), encoding="utf-8")
+        folder = self._flow_dir(a["video"])
         (folder / "기획안.md").write_text(a["plan_markdown"], encoding="utf-8")
         out = {"saved": str(folder / "기획안.md"), "note": "콘봇 창의 '내 기획안'에서도 볼 수 있어요."}
         top, bot = str(a.get("thumb_top") or "").strip(), str(a.get("thumb_bottom") or "").strip()

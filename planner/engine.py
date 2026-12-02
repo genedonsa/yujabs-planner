@@ -661,7 +661,8 @@ def transcript_block(tr: list[dict], budget: int, vid: str = "") -> str:
                    f"Claude라면: 기획을 쓰기 전에 {how}로 뒷부분을 끝까지 이어 읽을 것 — 회원이 말한 내용이 뒷부분에 있을 수 있어요)")
 
 
-def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
+def plan_material(video: dict, story: str, s: dict, stage: str = "plan") -> tuple[str, Path]:
+    """기획 자료. stage='why'면 '잘된 이유'만 먼저 쓰는 지시문(새 기획 흐름의 2단계), 'plan'이면 기획안 지시문."""
     from . import series as SR
     from .bundle import ts
     try:
@@ -690,7 +691,8 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
                        "그때도 받아쓰는 중이면 1~2분 더 기다리고, 받아쓰기가 실패했다고 나오면 그때는 이 자료로 쓰세요.) " + partial).strip()
     me = json.loads((HOME / "me.json").read_text(encoding="utf-8")) if (HOME / "me.json").exists() else {}
     from . import gate
-    prompt = gate.text("plan_prompt", s)  # 기획안 지시문은 회원 코드 확인 뒤 문지기에서 받는다(앱에 들어 있지 않음)
+    # 지시문은 회원 코드 확인 뒤 문지기에서 받는다(앱에 들어 있지 않음)
+    prompt = gate.text("why_prompt", s) if stage == "why" else gate.text("plan_prompt", s) + "\n\n" + gate.text("plan_flow_rules", s)
     L = [prompt, "", "---", "", "# 기획 자료", "",
          "## 내 채널", f"- 채널: {me.get('name','')} ({s.get('my_channel','')})",
          f"- 내 시청자와 상품: {s.get('audience') or '(비어 있음)'}",
@@ -700,7 +702,8 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
         L.append(f"- {t['title']} · 조회 {t['views']:,} · https://youtu.be/{t['id']} · 썸네일 https://i.ytimg.com/vi/{t['id']}/hqdefault.jpg")
     L += ["", "## 내 경험 노트 (콘봇이 내 영상 대본·소개·링크에서 익힌 것. 여기 있는 건 질문하지 말고 바로 쓸 것)",
           experience_text(me), "",
-          "## 이 영상에 대한 내 이야기 (회원이 직접 쓴 것. 반드시 대본에 녹일 것)", story.strip() or "(비어 있음)", ""]
+          "## 이 영상에 대한 내 이야기 (회원이 직접 쓴 것. 반드시 대본에 녹일 것)",
+          story.strip() or ("(아직 없음 — 회원이 '잘된 이유'를 본 뒤 콘봇 화면에서 아이디어를 보내요)" if stage == "why" else "(비어 있음)"), ""]
     from . import rolecheck
     fu = rolecheck.load_future(HOME)
     if fu:  # 롤모델 점검에서 그린 '나의 미래 채널' — 기획이 이 방향에서 벗어나지 않게
@@ -711,10 +714,12 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
               f"- 타깃: {' · '.join(x for x in [t.get('age'), t.get('gender'), t.get('who')] if x)}",
               "- 타깃의 문제: " + " / ".join(map(str, (f.get("problems") or [])[:4])),
               "- 내가 줄 가치: " + " / ".join(map(str, (f.get("value") or [])[:4])), ""]
+    from . import planflow
+    L += [planflow.product_text(s)]
     rm = rolecheck.money_text(rolecheck.load(HOME))
     if rm:
-        L += ["## 롤모델은 영상에서 무엇으로 연결했나 (롤모델 점검 결과, 최근 영상 설명란 기준. 이 영상 끝에 내 상품을 어떻게 연결할지 참고하고, "
-              "내 상품이 아직 없으면 남의 상품(제휴 링크·공동구매·다른 강사 강의) 연결도 제안할 것)", rm, ""]
+        L += ["## 롤모델은 영상에서 무엇으로 연결했나 (롤모델 점검 결과, 최근 영상 설명란 기준. 참고만 할 것 — "
+              "내 영상에서 상품을 어떻게 다룰지는 위 '내 상품' 칸과 지시문 규칙을 따른다)", rm, ""]
     L += frame_section(video, s)
     L += [
           f"## 레퍼런스: {d.get('title')}",
@@ -755,8 +760,7 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
     head = "\n".join(L)
     L.append(transcript_block(tr, max(20_000, MATERIAL_MAX - len(head)), video.get("id") or ""))
     text = "\n".join(L)
-    folder = HOME / "기획" / f"{_today().isoformat()}_{video['id']}"
-    folder.mkdir(parents=True, exist_ok=True)
+    folder = planflow.plan_dir(HOME, video, _today())  # 같은 영상은 같은 기획 폴더(화면·Claude가 함께 씀)
     if tr:  # 긴 영상의 뒷부분을 이어 받을 수 있게(transcript_rest)
         (folder / "원본자막.json").write_text(json.dumps({"tr": tr, "heard": heard}, ensure_ascii=False), encoding="utf-8")
     from .gate import seal  # 회원 전용 지시문이 들어 있어 이 컴퓨터에서만 풀리게 잠가 둔다
@@ -768,6 +772,27 @@ def plan_material(video: dict, story: str, s: dict) -> tuple[str, Path]:
         except Exception:  # noqa: BLE001
             pass
     return text, folder
+
+
+def plan_instructions(folder: Path, s: dict) -> str:
+    """새 기획 흐름의 마지막 단계: 회원이 '기획안 만들기'를 누른 뒤 Claude에게 줄 지시문과 회원 아이디어·확인 결과.
+    원본 자막·댓글은 앞 단계(get_planning_material stage 'why')에서 이미 받았으므로 다시 보내지 않는다."""
+    from . import gate, planflow
+    st = planflow.state(folder)
+    idea, chk = st.get("idea") or {}, st.get("check") or {}
+    L = [gate.text("plan_prompt", s), "", gate.text("plan_flow_rules", s), "", "---", "",
+         "## 이 영상에 대한 내 이야기 (회원이 콘봇 화면에서 직접 말하거나 쓴 것. 반드시 대본에 녹일 것)", idea.get("text") or "(비어 있음)", ""]
+    if chk.get("flow"):
+        L += ["## 회원이 확인한 영상 순서 (이 순서 그대로 대본을 쓸 것. '찾아올 것'은 웹 검색·similar_videos로 찾아 출처를 붙일 것)"]
+        L += [f"{i}. {x['text']}" + (" (찾아올 것)" if x.get("find") else "") + (" (회원 기록)" if x.get("mine") else "")
+              for i, x in enumerate(chk["flow"], 1)]
+        L.append("")
+    if chk.get("compare"):
+        L += ["## 원본에 없는 내용 (확인 화면에서 정리한 것)"] + [f"- 원본: {x['orig']} → 내 영상: {x['mine']}" for x in chk["compare"]] + [""]
+    L += [planflow.product_text(s),
+          f"## 내 채널\n- 내 시청자와 상품: {s.get('audience') or '(비어 있음)'}\n"
+          f"- 내 끝인사: {s.get('sign_off') or '(비어 있음 — 대본 틀의 마무리를 따름)'}", ""]
+    return "\n".join(L)
 
 
 def transcript_rest(vid: str, from_sec: float, budget: int = 60_000) -> str:
