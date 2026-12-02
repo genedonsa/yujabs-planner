@@ -1,0 +1,90 @@
+"""컷편집 품질: 말끝을 먹지 않는지, '다시' 뒤 고쳐 말한 자리를 제대로 찾는지 (대표 촬영본 실측에서 나온 문제들)."""
+import wave
+from pathlib import Path
+
+import numpy as np
+
+from planner import video as V
+
+
+def _wav(path: Path, spans, total=6.0, sr=16000):
+    t = np.arange(int(total * sr)) / sr
+    x = np.random.default_rng(0).standard_normal(len(t)) * 0.002  # 방 소음
+    for a, b, amp in spans:
+        m = (t >= a) & (t < b)
+        x[m] += amp * np.sin(2 * np.pi * 180 * t[m])
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(sr)
+        wf.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+
+
+def test_keeps_sentence_tail_that_transcript_cut_short(tmp_path):
+    # 실제 말소리는 1.0~2.3초(끝 0.3초는 약한 '다' 소리), 받아쓰기는 2.0초에 끝났다고 알려 줌. 그 뒤 1.5초 쉼, 3.8초부터 다음 말
+    wav = tmp_path / "v.wav"
+    _wav(wav, [(1.0, 2.0, 0.3), (2.0, 2.3, 0.06), (3.8, 5.0, 0.3)])
+    ws = [V.W(1.0, 2.0, "똑같다고", 0), V.W(3.8, 5.0, "합니다.", 1)]
+    st = V.STYLES["유잡스 기본"]
+    iv = V.speech_intervals(ws, V.choose(ws, st), st, 6.0, wav)
+    end_first = max(b for a, b in iv if a < 2.0)
+    assert end_first >= 2.3, iv          # 약한 말끝까지 남긴다
+    gap_kept = sum(b - a for a, b in iv if 2.3 <= a < 3.8)
+    assert sum(b - a for a, b in iv) < 4.0  # 긴 쉼은 줄였다
+
+
+def test_old_style_would_cut_the_tail(tmp_path):
+    wav = tmp_path / "v.wav"
+    _wav(wav, [(1.0, 2.0, 0.3), (2.0, 2.3, 0.06), (3.8, 5.0, 0.3)])
+    ws = [V.W(1.0, 2.0, "똑같다고", 0), V.W(3.8, 5.0, "합니다.", 1)]
+    st = V.STYLES["유잡스 기본"]
+    old = V.intervals(V.choose(ws, st), st, 6.0, sil=V.silences(wav), dropped=[])
+    assert max(b for a, b in old if a < 2.0) < 2.3  # 예전 방식은 말끝을 먹었다 (이 테스트가 깨지면 비교 근거를 다시 볼 것)
+
+
+def _words(text, start=0.0):
+    out, t = [], start
+    for k, w in enumerate(text.split()):
+        out.append(V.W(t, t + 0.3, w, 0))
+        t += 0.35
+    return out
+
+
+def test_restart_with_changed_first_word():
+    # '그러니까 그 수요를 나눠 먹기가 한 겁니다 아 다시 그래서 그 수요를 나눠 먹은 거죠' → '그러니까'부터 '다시'까지 지움
+    ws = _words("공급량이 늘어난거죠. 그러니까 그 수요를 나눠 먹기가 한 겁니다 아 다시 그래서 그 수요를 나눠 먹은 거죠")
+    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
+    assert kept[:1] == ["공급량이"] and "늘어난거죠." in kept
+    assert "그러니까" not in kept and "다시" not in kept
+    assert kept[-6:] == ["그래서", "그", "수요를", "나눠", "먹은", "거죠"]
+
+
+def test_meaningful_dasi_kept():
+    ws = _words("영상 퀄리티도 훨씬 더 높아졌죠 그래서 다시 처음 질문으로 돌아가 보면요")
+    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
+    assert "다시" in kept and "높아졌죠" in kept
+
+
+def test_audio_cut_filter_has_fades():
+    f = V._audio_cut([(1.0, 2.0), (3.0, 3.5)], 0.9)
+    assert f.count("atrim=") == 2 and "afade=t=out" in f and "concat=n=2:v=0:a=1[a]" in f
+    assert "start_sample=4800:end_sample=52800" in f  # (1.0-0.9)*48000 ~ (2.0-0.9)*48000
+
+
+def test_analysis_continues_when_my_channel_has_no_long_videos(tmp_path, monkeypatch):
+    from planner import engine as E
+
+    def boom(url, limit=60, original_titles=True):
+        raise RuntimeError("ERROR: [youtube:tab] UCxxxx: This channel does not have a videos tab")
+    monkeypatch.setattr(E.collect, "channel_videos", boom)
+    monkeypatch.setattr(E, "HOME", tmp_path)
+    logs = []
+    me = E.learn_me({"my_channel": "https://www.youtube.com/@new", "links": []}, logs.append)
+    assert me["video_count"] == 0 and me["titles"] == []
+    assert any("롱폼이 없어서" in m for m in logs)
+
+
+def test_script_length_is_computed_not_guessed():
+    from planner import planflow as PF
+    md = "# 제목\n\n대본 틀: 없음 · 예상 길이 약 9분 · 내 이야기 2개\n\n## 대본 (그대로 읽는 용)\n### 1 · 0:00\n" + "가나다라마 " * 200 + "\n## 참고 자료\n"
+    out, L = PF.stamp_length(md)
+    assert L["syllables"] == 1000 and not L["midroll"]
+    assert "예상 길이 약 9분" not in out and "대본 길이 약 2분 51초" in out and "중간 광고는 8분부터" in out
