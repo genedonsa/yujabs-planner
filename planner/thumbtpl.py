@@ -313,6 +313,11 @@ def measure_text(a: np.ndarray, t: dict, bg_of, ignore=()) -> dict:
             if outer.sum() and (_cdist(crop[outer], rc) < 50).mean() < .5:
                 out["stroke"] = round(px_w / max(1.0, ink_h * 1.3), 3)
                 out["stroke_color"] = _hex(rc)
+    if "stroke" not in out and t.get("outline"):
+        # 어두운 바탕 위 검은 테두리처럼 픽셀로는 안 보이는 테두리: Claude가 본 색 + 보통 두께(글자 크기의 6% — 미리캔버스 기본 테두리와 같은 비율)
+        out["stroke"] = float(t.get("outline_w", .06))
+        out["stroke_color"] = t["outline"] if isinstance(t["outline"], str) else "#000000"
+        out["stroke_from"] = "눈으로 본 값"
     # 굵기: 같은 글자를 굵기별로 그려 획 굵기 비율이 가장 가까운 것
     ref_sr = stroke_ratio(fill[by0:by1, bx0:bx1], ink_h)
     fam = t.get("font", "gothic")
@@ -401,6 +406,7 @@ def refine(ref_img: Path, rough: dict) -> dict:
         b = measure_band(a, g["box"])
         tags.append(dict(g, box=[b["x0"], b["y0"], b["x1"], b["y1"]], bg=g.get("bg") or b["color"]))
     tpl["tags"] = tags
+    tpl["stickers"] = [dict(g, box=[round(float(v), 4) for v in g["box"]]) for g in rough.get("stickers", [])]
     bgk = tpl.setdefault("background", {"kind": "photo"})
     if bgk.get("kind") == "solid" and not bgk.get("color"):
         bgk["color"] = _hex(_mode_color(a))
@@ -601,8 +607,24 @@ def _person_cols(pm: np.ndarray, y0: float, y1: float):
     return (cols[0] / W, cols[-1] / W) if len(cols) else None
 
 
+def draw_stickers(cv: Image.Image, tpl: dict, mine: list | None, folder: Path | None) -> None:
+    for k, g in enumerate(tpl.get("stickers", [])):
+        v = (mine or [None] * 99)[k] if mine is not None and k < len(mine) else "keep"
+        if v is None or v == "":
+            continue  # 회원이 빼기로 함
+        src = Path(v) if v != "keep" else (folder / g["file"] if folder and g.get("file") else None)
+        if not src or not src.exists():
+            continue
+        x0, y0, x1, y1 = _px(g["box"])
+        im = Image.open(src).convert("RGBA")
+        im = ImageOps.contain(im, (max(1, x1 - x0), max(1, y1 - y0))) if v != "keep" else im.resize((x1 - x0, y1 - y0))
+        if g.get("rot"):
+            im = im.rotate(g["rot"], expand=True, resample=Image.BICUBIC)
+        _paste(cv, im, x0 + (x1 - x0 - im.width) // 2, y0 + (y1 - y0 - im.height) // 2)
+
+
 def render(tpl: dict, texts: list, out: Path, photo: Path | None = None, person: Path | None = None,
-           face: list | None = None, tags: list | None = None) -> dict:
+           face: list | None = None, tags: list | None = None, stickers: list | None = None, folder: Path | None = None) -> dict:
     """템플릿 + 회원 문구(texts: 줄마다 문자열 또는 [[조각, 색|'hl']...]) → 썸네일. 줄별 결과·경고를 돌려준다."""
     def lum(h):
         r, g, b = _rgb_of(h)
@@ -679,6 +701,7 @@ def render(tpl: dict, texts: list, out: Path, photo: Path | None = None, person:
                 r["overlap_person"] = True
                 warns.append(f"{i + 1}번째 줄이 인물과 겹쳐요.")
         rep.append(r)
+    draw_stickers(cv, tpl, stickers, folder)
     for g in (tags if tags is not None else []):
         draw_tag(cv, g)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -791,6 +814,10 @@ def save(home: Path, name: str, ref: Path, tpl: dict) -> Path:
     im = Image.open(ref).convert("RGB")
     im = ImageOps.fit(im, (W, H)) if abs(im.width / im.height - 16 / 9) > 0.02 else im.resize((W, H))
     im.save(d / "레퍼런스.jpg", quality=92)
+    for k, g in enumerate(tpl.get("stickers", [])):  # 아이콘·로고 같은 붙임 그림: 레퍼런스에서 잘라 기본값으로 둔다
+        x0, y0, x1, y1 = _px(g["box"])
+        im.crop((x0, y0, x1, y1)).save(d / f"붙임{k + 1}.png")
+        g["file"] = f"붙임{k + 1}.png"
     tpl = dict(tpl, name=name)
     (d / "template.json").write_text(json.dumps(tpl, ensure_ascii=False, indent=1), encoding="utf-8")
     return d
@@ -819,6 +846,7 @@ def listing(home: Path) -> list[dict]:
                                ("두 가지 색" if len(x.get("segments", [])) > 1 else "")}
                               for x in t.get("texts", [])],
                     "tags": [g.get("role") or g.get("text", "") for g in t.get("tags", [])],
+                    "stickers": [g.get("role", "붙임 그림") for g in t.get("stickers", [])],
                     "folder": str(d)})
     return out
 
@@ -833,7 +861,7 @@ def self_check(home: Path, name: str, tmp: Path) -> tuple[Path, dict]:
         if x.get("segments"):
             texts[i] = [[s[0], s[1]] for s in x["segments"]]
     made = tmp / f"tplcheck_{abs(hash(name)) % 10**8}.jpg"
-    rep = render(dict(t2, person=None), texts, made, photo=d / "레퍼런스.jpg", tags=tpl.get("tags"))
+    rep = render(dict(t2, person=None), texts, made, photo=d / "레퍼런스.jpg", tags=tpl.get("tags"), folder=d)
     comp = compare_image(d / "레퍼런스.jpg", made, tmp / f"tplcmp_{abs(hash(name)) % 10**8}.jpg")
     return comp, rep
 
@@ -852,11 +880,13 @@ ROUGH_GUIDE = """눈금 사진(0.1 간격, 가로·세로 0~1)을 보고 rough�
    "align": "l" | "c" | "r",  // 줄 묶음이 어느 쪽에 맞춰져 있나
    "color_hint": "#FFFFFF",   // 눈으로 본 대략의 글자색
    "shadow": true,            // 글자 그림자가 보이면
+   "outline": "#000000",      // 글자 테두리가 보이면 그 색(어두운 바탕 위 검은 테두리처럼 잘 안 보여도 있으면 적기)
    // 한 줄에 색이 둘 이상이면 text 대신: "segments": [["Stop Being ", "#000000"], ["Nice", "#FF0000"]]
    // 글자 뒤에 색 상자(강조 상자)가 있으면 그 조각을 ["2 months.", ["#FFFFFF", "#FF0000"]]로, 그리고 "highlight": [x0,y0,x1,y1]
   }],
  "bands": [{"box": [x0,y0,x1,y1], "role": "글줄 뒤 색 띠"}],   // 글줄 뒤 가로 띠(있으면)
  "tags": [{"box": [x0,y0,x1,y1], "text": "아내", "flag": "jp", "role": "누구 이야기인지"}],  // 작은 라벨(국기: jp kr th vn id de fr it us)
+ "stickers": [{"box": [x0,y0,x1,y1], "role": "아이콘·로고 등 붙임 그림(예: 유튜브 로고)", "rot": 0}],  // 레퍼런스에서 잘라 기본값으로 쓰고, 회원 그림으로 바꿀 수 있음
  "ignore": [[x0,y0,x1,y1]],     // 오른쪽 아래 재생 시간 상자처럼 썸네일 디자인이 아닌 것
  "block_right": true,           // 왼쪽 정렬 줄 묶음의 오른쪽 끝을 원본처럼 맞출 때
  "person": {"face_cx": 0.2, "face_cy": 0.46, "face_h": 0.45} 또는 null,  // 인물 얼굴 중심·얼굴 높이(이마~턱)

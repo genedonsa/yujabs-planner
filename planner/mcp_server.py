@@ -106,7 +106,7 @@ TOOLS = [
      "inputSchema": _o({"video": S, "items": {"type": "array", "items": {"type": "object", "description":
                         "{template, texts:[줄마다 문자열 또는 [[조각,'main'|'accent'|'hl']...]], title, tags?:[{text, flag?}], "
                         "photo?: 배경 사진 경로 또는 {file, sec}(영상의 한 장면), person?: 인물 사진 경로 또는 {file, sec}, "
-                        "face?: [x,y,w,h] 인물 사진 안 얼굴(0~1), cutout?: true면 인물만 오려 냄}"}}}, ["video", "items"])},
+                        "face?: [x,y,w,h] 인물 사진 안 얼굴(0~1), cutout?: true면 인물만 오려 냄, stickers?: 붙임 그림마다 그림 경로 또는 null(빼기) — 안 주면 레퍼런스 것}"}}}, ["video", "items"])},
     {"name": "list_plans", "description": "저장된 기획안 목록(최근 순).", "inputSchema": _o({"read": {"type": "integer", "description": "이 번호의 기획안 전문을 함께 돌려줌(1부터)"}})},
     {"name": "find_folders", "description": "회원 컴퓨터에서 이름으로 폴더를 찾는다(바탕화면·다운로드·문서·동영상·영상편집 등). 예: '촬영'.",
      "inputSchema": _o({"name": S}, ["name"])},
@@ -771,7 +771,8 @@ class Server:
                     continue
                 tags.append(dict(g, **({"text": mine} if isinstance(mine, str) else mine)))
             name = TT.safe_name(f"{k + 1}_{it['template']}")
-            r = TT.render(tpl, it.get("texts") or [], out_dir / f"{name}.jpg", photo=photo, person=person, face=face, tags=tags)
+            r = TT.render(tpl, it.get("texts") or [], out_dir / f"{name}.jpg", photo=photo, person=person, face=face, tags=tags,
+                          stickers=it.get("stickers"), folder=TT.tpl_root(HOME) / TT.safe_name(it["template"]))
             files.append(Path(r["file"]))
             names.append(f"{k + 1}. {it['template']}" + (f" — {it['title']}" if it.get("title") else ""))
             report.append({"template": it["template"], "file": r["file"], "warnings": r["warnings"]})
