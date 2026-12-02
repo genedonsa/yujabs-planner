@@ -779,7 +779,11 @@ class Server:
             report.append({"template": it["template"], "file": r["file"], "warnings": r["warnings"]})
             md += [f"## {k + 1}. {it['template']}", f"- 제목: {it.get('title', '')}",
                    "- 문구: " + " / ".join(x if isinstance(x, str) else "".join(s[0] for s in x) for x in (it.get("texts") or [])),
-                   f"- 파일: 썸네일/{name}.jpg"]
+                   f"- 완성본(최상 퀄리티): 썸네일/{name}.jpg"]
+            spec = TT.line_specs(tpl, it.get("texts") or [], r.get("lines", []))
+            if spec:  # 미리캔버스에서 손볼 때 원래 값으로 되돌리는 표(가져오기는 일부 굵기·글꼴을 보통으로 바꿈)
+                md.append("- 미리캔버스에서 손볼 때 원래 값(글꼴 · 크기 · 색):")
+                md += [f"  - {x}" for x in spec]
             if photo is None and person is None and tpl.get("photo_guide"):
                 md.append(f"- 넣을 사진: {tpl['photo_guide']}")
             md.append("")
@@ -794,7 +798,9 @@ class Server:
         except Exception as e:  # noqa: BLE001
             report.append({"note": f"편집용 파워포인트를 못 만들었어요({str(e)[:80]})."})
         return {"folder": str(out_dir), "made": report, "_images": [str(sheet)], "editable_pptx": pptx,
-                "pptx_note": "썸네일_편집용.pptx를 미리캔버스 편집 화면 → 업로드 → 'PDF·PPTX 가져오기'로 올리면 글자를 눌러 고칠 수 있어요(썸네일마다 한 페이지).",
+                "pptx_note": ("완성본은 콘봇 그림(jpg)이에요 — 이게 최상 퀄리티예요. 회원이 더 손보고 싶으면 썸네일_편집용.pptx를 미리캔버스 편집 화면 → 업로드 → "
+                              "'PDF·PPTX 가져오기'로 올려 글자를 고치게 안내하세요. 가져오기는 일부 굵기·글꼴을 미리캔버스 기본으로 바꾸니, 썸네일안.md의 "
+                              "'원래 값'(글꼴·크기·색)을 보고 미리캔버스 글꼴 메뉴에서 맞추면 완성도가 올라간다고 알려 주세요. 다른 프로그램(키노트·파워포인트)으로 바로 열면 글꼴이 없어 어긋나 보여요."),
                 "check": "글씨가 인물과 겹치거나, 원본보다 작아졌다는 경고가 있으면 그 줄 글자 수를 원본에 맞춰 다시 만드세요. 사진이 없는 칸은 회원에게 어떤 사진이 필요한지 알려 주세요."}
 
     def t_list_plans(self, a):

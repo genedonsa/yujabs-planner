@@ -1039,6 +1039,21 @@ def self_check(home: Path, name: str, tmp: Path) -> tuple[Path, dict]:
     return comp, rep
 
 
+def line_specs(tpl: dict, texts: list, lines: list) -> list[str]:
+    """줄마다 '문구 — 글꼴 굵기 · 크기(pt, 1280×720 기준) · 색' (미리캔버스에서 원래대로 맞출 때 보는 표)."""
+    out = []
+    for i, t in enumerate(tpl.get("texts", [])):
+        v = texts[i] if i < len(texts) else None
+        if not v:
+            continue
+        txt = v if isinstance(v, str) else "".join(x[0] for x in v)
+        size = next((r["size"] for r in lines if r.get("line") == len(out) + 1), None)
+        cols = t.get("color") or ", ".join(c if isinstance(c, str) else f"{c[0]}(상자 {c[1]})" for _, c in t.get("segments", []))
+        extra = f" · 테두리 {t['stroke_color']}" if t.get("stroke") else ""
+        out.append(f"{txt} — {font_label(t.get('font', ''))}" + (f" · {round(size * .75)}pt" if size else "") + f" · {cols}{extra}")
+    return out
+
+
 def jsonable(v):
     return json.loads(json.dumps(v, ensure_ascii=False, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
 
