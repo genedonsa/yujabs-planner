@@ -96,3 +96,13 @@ def test_texts_cached_two_hours(fake, tmp_path):
     gate.text("plan_prompt", s)
     n = len(fake.calls)
     assert gate.text("plan_prompt", s).startswith("지시문") and len(fake.calls) == n  # 다시 묻지 않음
+
+
+def test_cache_sealed_and_text_marked(fake, tmp_path):
+    s = {"member_code": "YJ-AAAA-BBBB"}
+    access.check_saved(s)
+    t = gate.text("plan_prompt", s)
+    assert gate.read_mark(t) == gate._key({"code": "YJ-AAAA-BBBB"})
+    raw = (tmp_path / "회원자료" / "plan_prompt.md").read_bytes()
+    assert raw.startswith(b"CB1") and "지시문".encode() not in raw  # 그냥 열면 못 읽음
+    assert gate.unseal(raw).startswith("지시문")
