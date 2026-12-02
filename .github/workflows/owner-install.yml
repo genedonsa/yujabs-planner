@@ -1,0 +1,50 @@
+name: owner-install
+
+# 대표 맥미니(자체 러너)에 시험판 콘봇을 바로 설치한다. 회원 배포 전에 대표가 먼저 써 보는 용도.
+# 콘봇이 켜져 있으면 끄고 바꾼 뒤 다시 연다(대표가 괜찮다고 할 때만 실행).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "설치할 버전 (예: v0.2.365). 비우면 cornbot-releases의 가장 최근 시험판/정식판"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: [self-hosted, macOS, ARM64]
+    steps:
+      - name: 받기
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAG" ]; then
+            TAG=$(curl -fsSL "https://api.github.com/repos/genedonsa/cornbot-releases/releases?per_page=8" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(max(d, key=lambda r: tuple(int(x) for x in r["tag_name"].lstrip("v").split(".")))["tag_name"])')
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/ci" && mkdir -p "$RUNNER_TEMP/ci"
+          curl -fsSL -o "$RUNNER_TEMP/ci/c.zip" "https://github.com/genedonsa/cornbot-releases/releases/download/$TAG/CornBot-macOS.zip"
+          ditto -x -k "$RUNNER_TEMP/ci/c.zip" "$RUNNER_TEMP/ci/new"
+          ls "$RUNNER_TEMP/ci/new"
+      - name: 바꿔 끼우기
+        run: |
+          set -euo pipefail
+          APP=""
+          for p in "/Applications/CornBot.app" "$HOME/Applications/CornBot.app" "/Applications/콘봇.app"; do
+            if [ -d "$p" ]; then APP="$p"; break; fi
+          done
+          [ -n "$APP" ] || { echo "설치된 CornBot.app을 못 찾음"; exit 1; }
+          NEW=$(find "$RUNNER_TEMP/ci/new" -maxdepth 2 -name "*.app" | head -1)
+          echo "바꿀 곳: $APP  ←  $NEW ($TAG)"
+          osascript -e 'tell application "CornBot" to quit' || true
+          for i in $(seq 1 20); do pgrep -f "$APP/Contents/MacOS" >/dev/null || break; sleep 1; done
+          pkill -f "$APP/Contents/MacOS" || true
+          rm -rf "$APP.old" && mv "$APP" "$APP.old"
+          ditto "$NEW" "$APP"
+          xattr -cr "$APP" || true
+          rm -rf "$APP.old"
+          open "$APP"
+          echo "설치 완료: $TAG"
