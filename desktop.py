@@ -809,6 +809,8 @@ class Api:
         try:
             U.apply()
         except Exception as e:
+            if str(e).startswith("콘봇을"):  # 회원이 할 일을 알려 주는 안내는 그대로
+                return {"ok": False, "error": str(e)}
             return {"ok": False, "error": f"업데이트를 받지 못했어요. 인터넷 연결을 확인해 주세요. ({str(e)[:80]})"}
         threading.Timer(0.6, lambda: os._exit(0)).start()
         return {"ok": True}
