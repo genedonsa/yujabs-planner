@@ -162,6 +162,30 @@ def _box_diff(ref, our) -> dict | None:
     return {"bad": bad, "text": f"폭 {dw:+.0%} · 높이 {dh:+.0%} · 비율 {da:+.0%} · 자리 {dp:.0f}px"}
 
 
+
+def cloud_roots() -> list[Path]:
+    """구글 드라이브(데스크톱 앱) 폴더. 맥: ~/Library/CloudStorage/GoogleDrive-메일/내 드라이브, 윈도우: G: 같은 드라이브의 '내 드라이브'."""
+    out: list[Path] = []
+    cs = Path.home() / "Library" / "CloudStorage"
+    try:
+        for g in sorted(cs.glob("GoogleDrive-*")):
+            mine = [g / n for n in ("My Drive", "내 드라이브") if (g / n).is_dir()]
+            out += mine or [g]
+    except OSError:
+        pass
+    if sys.platform.startswith("win"):
+        import string
+        for L in string.ascii_uppercase[3:]:
+            for n in ("My Drive", "내 드라이브"):
+                d = Path(f"{L}:/") / n
+                try:
+                    if d.is_dir():
+                        out.append(d)
+                except OSError:
+                    pass
+    return out
+
+
 class Need(Exception):
     """회원에게 보여 줄 안내 (오류 표시와 함께 돌려준다)."""
 
@@ -250,6 +274,8 @@ class Server:
         if parts:
             parts = [names.get(x, x) for x in parts]
             cands += [home.joinpath(*parts), home / "Desktop" / Path(*parts)]
+        if parts and parts[0].replace(" ", "").lower() in ("구글드라이브", "googledrive", "내드라이브", "mydrive", "드라이브"):
+            cands += [r.joinpath(*parts[1:]) for r in cloud_roots()]
         for c in cands:
             if c.is_dir():
                 return c.resolve()
@@ -661,7 +687,7 @@ class Server:
         if not name:
             raise Need("찾을 폴더 이름을 주세요.")
         home = Path.home()
-        roots = [home / x for x in ("Desktop", "Downloads", "Documents", "Movies", "Videos", "영상편집")] + [home]
+        roots = [home / x for x in ("Desktop", "Downloads", "Documents", "Movies", "Videos", "영상편집")] + cloud_roots() + [home]
         seen, out = set(), []
 
         def walk(d: Path, depth: int):
@@ -694,7 +720,11 @@ class Server:
             note = ("맥이 회원 화면에서 '폴더 접근 허용'을 묻고 있을 수 있어요. 회원에게 화면에 뜬 알림에서 '허용'을 눌러 달라고 "
                     "안내한 뒤 다시 찾아보세요. 폴더 위치를 알면 make_video에 바로 주소를 넣어도 돼요.")
             return {"found": list(out), "note": note} if out else note
-        return {"found": out} if out else "그 이름의 폴더를 못 찾았어요. 회원에게 폴더가 어디 있는지 물어보세요."
+        if out:
+            if any("CloudStorage" in o["folder"] or "드라이브" in o["folder"] or "My Drive" in o["folder"] for o in out):
+                return {"found": out, "note": "구글 드라이브 폴더예요. 영상이 '온라인 전용'이면 콘봇이 처음 읽을 때 내려받느라 시간이 더 걸려요(1GB에 몇 분). 회원에게 그 폴더를 '오프라인 사용 가능'으로 해 두면 빠르다고 알려 주세요."}
+            return {"found": out}
+        return "그 이름의 폴더를 못 찾았어요. 회원에게 폴더가 어디 있는지 물어보세요(구글 드라이브라면 구글 드라이브 데스크톱 앱이 깔려 있어야 해요)."
 
     def t_make_video(self, a):
         if self.vjob["running"]:
