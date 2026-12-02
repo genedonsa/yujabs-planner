@@ -168,6 +168,13 @@ def fetch_feed(home: Path | None = None, s: dict | None = None) -> dict:
     if s is None:
         from . import run as R
         s = R.load_settings()
+    import time as _t
+    f = home / "weekly.json"
+    try:  # 두 시간 안에 받아 둔 목록은 다시 묻지 않는다(회원이 많아도 문지기가 버티게)
+        if _t.time() - f.stat().st_mtime < gate.TEXT_SEC and gate.login(s):
+            return {**load(home), "offline": False}
+    except Exception:  # noqa: BLE001
+        pass
     try:
         d = parse_feed(str(gate._get({"a": "weekly", **gate.creds(s)}).get("csv") or ""))
     except Exception:  # noqa: BLE001 — 인터넷·코드 문제면 받아 둔 것

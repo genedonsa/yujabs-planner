@@ -20,7 +20,8 @@ from . import net
 
 # 문지기 주소는 비밀이 아니다(회원 코드 없이는 아무것도 주지 않는다). 시트 주소·자료는 문지기 안에만 있다.
 GATE_URL = os.environ.get("YTP_GATE_URL", "https://script.google.com/macros/s/AKfycbw3aL8BTNUTVCjD0aMnFwShDbWoh9s79cLWcJj3m6xdgxu1S9q88DPDkczZDt9zApm4Jw/exec")
-CACHE_SEC = 600
+CACHE_SEC = 3600          # 회원 확인: 한 시간에 한 번만 묻는다(회원이 많아도 문지기가 버티게)
+TEXT_SEC = 2 * 3600       # 지시문·주간 자료: 받아 둔 지 두 시간 안이면 다시 받지 않는다
 GRACE_SEC = 3 * 24 * 3600
 _mem: dict = {"key": "", "at": 0.0, "who": None}
 
@@ -113,6 +114,11 @@ def login(s: dict) -> dict | None:
     if _mem["key"] == k and time.time() - _mem["at"] < CACHE_SEC and _mem["who"]:
         return _mem["who"]
     st = _load_state()
+    if st.get("key") == k and time.time() - float(st.get("at") or 0) < CACHE_SEC:
+        # 다른 콘봇 프로세스(창·Claude 도구)가 방금 확인했으면 그 결과를 같이 쓴다
+        who = {"ok": True, "name": st.get("name", "")}
+        _mem.update(key=k, at=float(st.get("at") or 0), who=who)
+        return who
     try:
         d = _get({"a": "login", **c})
     except Denied:
@@ -132,6 +138,15 @@ def fetch(action: str, s: dict, cache_name: str, field: str, **extra) -> str:
     """회원 전용 자료 하나를 받아 HOME/회원자료/에 받아 두고 돌려준다. 못 받으면 받아 둔 것(3일 유예 안에서)."""
     c = creds(s)
     f = _home() / "회원자료" / cache_name
+    if c and not extra.get("fresh"):
+        try:  # 두 시간 안에 받아 둔 자료는 그대로 쓴다(회원 확인이 살아 있을 때만)
+            st = _load_state()
+            if st.get("key") == _key(c) and time.time() - float(st.get("at") or 0) < GRACE_SEC \
+                    and time.time() - f.stat().st_mtime < TEXT_SEC and f.stat().st_size > 0:
+                return f.read_text(encoding="utf-8")
+        except OSError:
+            pass
+    extra.pop("fresh", None)
     try:
         if not c:
             raise Denied("회원 코드가 없어요.")
