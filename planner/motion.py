@@ -31,6 +31,11 @@ KINDS = {
     "list": {"type": "overlay", "data": "{items:[{text:'유튜브', color:'#FF0000', image:'(있으면) 아이콘 그림 파일 경로'}, {text:'인스타', color:'#C13584'}]}",
              "use": "말하는 화면 왼쪽에 항목이 하나씩 나타남"},
     "dots": {"type": "overlay", "data": "{fill:0.9, highlight:2}", "use": "왼쪽 검은 판 안에서 점이 퍼지며 늘어남(양이 폭발적으로 많아짐)"},
+    "board": {"type": "overlay", "pos": [0, 0],
+              "data": "{layout:'flow'|'panel'|'photo'|'count'|'supply', title:'\'오늘 금 시세\' 실험', nodes:[{head:'① 수요 발견', image:'금괴.jpg'(자료 이름), text:'\'오늘 금 시세\'', red:'매일 검색', at_line:12}, {head:'② AI로 제작', icon:'person'|'youtube'|'youtube_stack'|'coins'|'wave', icon_text:'AI', text:'AI 인플루언서', red:'+ AI 편집', at_line:14}], row_labels:['맛집','채널'](노드 row 0·1), loop:{text:'편집 시간↓ → 남는 시간', red:'기획·상품 가치 강화', at_line}, notes:[{text, under:0, at_line}]} · panel: 오른쪽 검은 판에 {small:'내 직업의', red:'본질적 가치', border:'yellow'} / {text:'AI 보조 도구', sep:'x'} / {text:'= 더 강하게 빛난다', fill:'green'} / {text, mark:'x'|'o', mark_at_line, chips:['인력 효율↑','진정성 유지']} / {kind:'grid', count:15, label:'AI 영상', caption:'사람만 줄 수 있는 가치'} · photo: {title:'진정성', photo:'농부.jpg'} · count: {title, to:100000, unit:'시간', sub, blocks:{n:12, label:'{i}년', text:'11년 넘게 걸리는 분량', at_line}} · supply: {title, stages:[{at_line, n:1, text}], people:13} · 카드 cross: {kind:'cross', w:1020, up:'AI가 쓴 글', flat:'사람이 쓴 글', cross:'추월', gap:'격차 ↑', caption:'흐름을 보여주는 개념도 (수치 없음)', up_at_line, cross_at_line, gap_at_line}",
+              "use": "말하는 화면을 어둡게 깔고 카드·화살표·패널·사진 카드가 말에 맞춰 하나씩 나타나는 도식(유잡스 레퍼런스의 설명 그래픽). at_line은 그 자막 줄이 나오는 때"},
+    "subscribe": {"type": "overlay", "pos": [0, 0], "data": "{name:'채널 이름', click_at:1.3, bell_at:2.3}",
+                  "use": "끝 구독 유도: 흰 띠에 채널 이름·빨간 구독 버튼, 손가락이 눌러 '구독중'·종 누름(4초)"},
 }
 
 
@@ -353,8 +358,24 @@ def frame_dots(t: float, dur: float, data: dict) -> Image.Image:
     return im
 
 
+def _board(t, dur, data):
+    from . import board
+    return board.frame_board(t, dur, data)
+
+
+def _subscribe(t, dur, data):
+    from . import board
+    return board.frame_subscribe(t, dur, data)
+
+
 FRAMES = {"bars": frame_bars, "lines": frame_lines, "counter": frame_counter, "title": frame_title,
-          "list": frame_list, "dots": frame_dots}
+          "list": frame_list, "dots": frame_dots, "board": _board, "subscribe": _subscribe}
+
+
+def pos(kind: str) -> tuple[int, int] | None:
+    """얹는 틀의 기본 자리(화면 전체를 덮는 틀은 0,0)."""
+    p = KINDS.get(kind, {}).get("pos")
+    return (int(p[0]), int(p[1])) if p else None
 
 
 def render(kind: str, data: dict, dur: float, out: Path, fps: int = 30, ffmpeg: str = "ffmpeg", look: dict | None = None) -> tuple[Path, str]:
@@ -375,11 +396,22 @@ def render(kind: str, data: dict, dur: float, out: Path, fps: int = 30, ffmpeg: 
         args = [ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
                 "-c:v", "png", str(out)]
     p = subprocess.Popen(args, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    keyf = None
+    if kind == "board":
+        from . import board
+        keyf = board.board_key
+    last_key, last_bytes = None, None
     try:
         for i in range(n):
             t = i / fps
-            im = _frame(kind, t, dur, data, bg, look)
-            p.stdin.write(im.convert("RGB" if typ == "full" else "RGBA").tobytes())
+            key = keyf(t, dur, data) if keyf else None
+            if key is not None and key == last_key and last_bytes is not None:
+                p.stdin.write(last_bytes)  # 움직임 없는 순간: 같은 그림 그대로(다시 그리지 않아 빠름)
+                continue
+            im = first if i == 0 else _frame(kind, t, dur, data, bg, look)
+            b = im.convert("RGB" if typ == "full" else "RGBA").tobytes()
+            last_key, last_bytes = key, b
+            p.stdin.write(b)
     finally:
         p.stdin.close()
         err = p.stderr.read().decode("utf-8", "replace")

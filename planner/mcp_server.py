@@ -1419,7 +1419,7 @@ class Server:
 
     def t_motion_kinds(self, a):
         from . import motion
-        return {"kinds": motion.KINDS, "note": "full은 화면 가득(스타일에 pip가 켜져 있으면 말하는 사람 작은 창이 같이 나와요), overlay는 말하는 화면 위 왼쪽에 얹어요(x·y로 자리 조정)."}
+        return {"kinds": motion.KINDS, "note": "full은 화면 가득(스타일에 pip가 켜져 있으면 말하는 사람 작은 창이 같이 나와요), overlay는 말하는 화면 위에 얹어요(list·dots는 왼쪽, board·subscribe는 화면 전체; x·y로 자리 조정). board는 레퍼런스의 설명 도식(어둡게 깐 말하는 화면 위 카드·화살표·패널·사진 카드)을 같은 자리·크기로 그려요: 레퍼런스 장면을 look_at_reference(t)로 보고 layout·카드 글·순서를 그대로 옮기고, 카드마다 at_line(그 말이 나오는 자막 줄)을 주세요. 그래픽 길이는 dur 대신 end_line(그 줄이 끝날 때까지)으로 줄 수 있어요. 카드 사진은 list_materials의 자료 이름을 image·photo에 쓰면 돼요."}
 
     def t_look_at_reference(self, a):
         from . import style as SY

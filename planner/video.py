@@ -967,7 +967,13 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
                 continue
             src_s = its[i]["s"]
         if (x.get("kind") == "mg") or x.get("mg"):  # 모션그래픽: 파일 없이 틀·데이터로 콘봇이 그린다
-            out.append({"kind": "mg", "mg": x.get("mg"), "data": x.get("data") or {}, "at": round(_remap(src_s, ivs), 2),
+            at0 = _remap(src_s, ivs)
+            dat = _mg_data(x.get("data") or {}, its, ivs, at0, roots)
+            if x.get("end_line") and not x.get("dur"):  # 그 줄이 끝날 때까지
+                j = int(x["end_line"]) - 1
+                if 0 <= j < len(its):
+                    x = {**x, "dur": max(1.0, round(_remap(its[j]["e"], ivs) - at0 + 0.25, 2))}
+            out.append({"kind": "mg", "mg": x.get("mg"), "data": dat, "at": round(at0, 2),
                         "dur": float(x.get("dur") or 5), "file": "", "label": x.get("label") or "",
                         **{k: x[k] for k in ("x", "y", "pip", "keywords", "sfx", "variant") if k in x}})
             continue
@@ -986,6 +992,27 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
     for a, b in d.get("zooms") or []:
         zooms.append((round(_remap(float(a), ivs), 2), round(_remap(float(b), ivs), 2)))
     return sorted(out, key=lambda z: z["at"]), zooms
+
+
+def _mg_data(data, its: list, ivs: list, at0: float, roots: list):
+    """모션그래픽 데이터 손질: at_line(자막 줄 번호) → 그래픽 시작 기준 초(…_at_line → …_at), 자료 이름 → 파일 경로."""
+    if isinstance(data, list):
+        return [_mg_data(v, its, ivs, at0, roots) for v in data]
+    if not isinstance(data, dict):
+        return data
+    out = {}
+    for k, v in data.items():
+        if k.endswith("at_line") and isinstance(v, (int, float, str)) and str(v).strip().isdigit():
+            i = int(v) - 1
+            if 0 <= i < len(its):
+                out[k[:-5]] = round(max(0.0, _remap(its[i]["s"], ivs) - at0), 2)
+            continue
+        if k in ("image", "photo") and isinstance(v, str) and v and not Path(v).is_absolute():
+            f = next((r / v for r in roots if (r / v).exists()), None)
+            out[k] = str(f) if f else v
+            continue
+        out[k] = _mg_data(v, its, ivs, at0, roots)
+    return out
 
 
 def source_time(t: float, ivs: list[tuple[float, float]]) -> float:
@@ -1074,7 +1101,8 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
                                    b - a, at=min(t - a, b - a - 0.05),
                                    look=lk.get("mg")).convert("RGBA")
                 if motion.KINDS.get(str(it.get("mg")), {}).get("type") == "overlay":
-                    im.alpha_composite(st_, (int(it.get("x", 48)), int(it.get("y", 120))))
+                    ps = motion.pos(str(it.get("mg"))) or (48, 120)
+                    im.alpha_composite(st_, (int(it.get("x", ps[0])), int(it.get("y", ps[1]))))
                     continue
                 pic = st_.convert("RGB")
                 it = {**it, "kind": "full"}
@@ -1305,7 +1333,9 @@ def render_mg(inserts: list[dict], work: Path, fps: int, log: Callable[[str], No
                 dat.setdefault("director", True)
             f, typ = motion.render(str(it.get("mg")), dat, float(it["dur"]), work / f"mg_{k}", fps=30, ffmpeg=ffmpeg(),
                                    look=mg_look)
-            out.append({**it, "file": str(f), "kind": "full" if typ == "full" else "overlay", "start": 0})
+            ps = motion.pos(str(it.get("mg")))
+            extra = {"x": ps[0], "y": ps[1]} if ps and "x" not in it else {}
+            out.append({**it, **extra, "file": str(f), "kind": "full" if typ == "full" else "overlay", "start": 0})
         except Exception as e:  # noqa: BLE001
             log(f"모션그래픽을 못 그렸어요({it.get('mg')}): {str(e)[:80]}")
     return out
