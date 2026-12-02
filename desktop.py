@@ -315,14 +315,8 @@ class Api:
 
     def _plan_dir(self, video: dict) -> Path:
         """이 영상의 기획 폴더(있으면 그것, 없으면 오늘 날짜로 새로). Claude 앱 저장(save_plan)과 같은 규칙."""
-        root = E.HOME / "기획"
-        vid = str(video.get("id") or "")
-        olds = sorted(root.glob(f"*_{vid}")) if (root.exists() and vid) else []
-        folder = olds[-1] if olds else root / f"{E._today().isoformat()}_{vid or 'video'}"
-        folder.mkdir(parents=True, exist_ok=True)
-        if not (folder / "video.json").exists():
-            (folder / "video.json").write_text(json.dumps(video, ensure_ascii=False, indent=2), encoding="utf-8")
-        return folder
+        from planner import planflow
+        return planflow.plan_dir(E.HOME, video, E._today())
 
     def save_plan(self, folder: str, md: str, video: dict | None = None) -> dict:
         """기획안 저장. 저장한 뒤 다시 읽어서 똑같을 때만 ok."""
@@ -366,6 +360,62 @@ class Api:
         copied = self.copy_text(text)
         opened = self.open_claude_app()
         return {"ok": True, "copied": copied, "opened": opened, "text": "" if copied else text, "folder": folder}
+
+    # ---- 새 기획 흐름: 보기 → 잘된 이유 → 내 아이디어 → 확인 → 기획안 ----
+    FLOW_ASK = ("콘봇으로 이 영상 기획 같이 해 줘.\n영상: {url} ({title})\n\n"
+                "get_planning_material(stage 'why')로 잘된 이유부터 봐 줘. 내 아이디어는 콘봇 화면에서 보낼게.")
+
+    def flow_start(self, video: dict) -> dict:
+        """'다 봤어요': 기획 폴더를 만들고, Claude에게 '잘된 이유부터' 부탁할 말을 복사한 뒤 Claude 앱을 연다(한 번만)."""
+        try:
+            folder = str(self._plan_dir(video))
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"기획 폴더를 만들지 못했어요. ({str(e)[:80]})"}
+        text = self.FLOW_ASK.format(url=video.get("url", ""), title=video.get("title", ""))
+        copied = self.copy_text(text)
+        return {"ok": True, "folder": folder, "copied": copied, "opened": self.open_claude_app(), "text": "" if copied else text}
+
+    def flow_state(self, video: dict) -> dict:
+        from planner import planflow
+        try:
+            st = planflow.state(self._plan_dir(video))
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:120]}
+        if st["plan"]:
+            st.update(self._thumb_of(Path(st["folder"])))
+        return {"ok": True, **st}
+
+    def flow_submit(self, video: dict, text: str, kind: str = "idea") -> dict:
+        from planner import planflow
+        try:
+            d = planflow.submit(self._plan_dir(video), text, kind)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "n": d["n"], "ts": d["ts"]}
+
+    def flow_nudge(self) -> dict:
+        """Claude가 기다리다 멈췄을 때: '계속'을 복사하고 Claude 앱을 연다."""
+        return {"copied": self.copy_text("계속"), "opened": self.open_claude_app()}
+
+    # ---- 내 상품 로드맵 ----
+    def product_get(self) -> dict:
+        from planner import gate, planflow
+        s = R.load_settings()
+        guide = {}
+        try:  # 상품 종류·단계별 자세한 안내(회원 전용 시트). 못 받으면 단계 이름만 보여 준다
+            raw = gate.text("product_roadmap", s)
+            guide = json.loads(raw[raw.index("{"):raw.rindex("}") + 1]) if "{" in raw else {}
+        except Exception:  # noqa: BLE001
+            guide = {}
+        return {"product": planflow.load_product(s), "types": planflow.PRODUCT_TYPES,
+                "stages": {str(k): v for k, v in planflow.STAGES.items()}, "endings": planflow.ENDINGS, "guide": guide}
+
+    def product_save(self, data: dict) -> dict:
+        from planner import planflow
+        s = R.load_settings()
+        p = planflow.save_product(s, data or {})
+        R.save_settings(s)
+        return {"ok": True, "product": p}
 
     def hearing_status(self, video_id: str) -> dict:
         """자막이 막혀 원본 소리를 받아쓰는 중인지 / 끝났는지."""
