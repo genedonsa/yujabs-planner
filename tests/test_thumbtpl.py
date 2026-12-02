@@ -129,3 +129,16 @@ def test_pptx_has_editable_text(tmp_path):
     assert "태국에서 산 신축집" in texts and "모두 합쳐 5억" in texts and "드디어 공개" in texts
     run = next(sh for sh in prs.slides[0].shapes if sh.has_text_frame and sh.text_frame.text == "드디어 공개").text_frame.paragraphs[0].runs[0]
     assert run.font.name == "Black Han Sans"
+
+
+def test_adjust_moves_and_recolors(tmp_path):
+    ref = _reference(tmp_path / "ref.png")
+    t = TT.refine(ref, json.loads(json.dumps(ROUGH)))
+    a = TT.apply_adjust(t, {"lines": {"1": {"dy": -0.05, "scale": 1.2, "bolder": 1, "color": "#FFFF00"}, "2": {"hl": "#0000FF"}}})
+    assert a["texts"][0]["top"] < t["texts"][0]["top"] - 0.04
+    assert a["texts"][0]["ink_h"] > t["texts"][0]["ink_h"] * 1.19 and a["texts"][0]["color"] == "#FFFF00"
+    assert int(a["texts"][0]["font"][-3:]) > int(t["texts"][0]["font"][-3:])
+    assert a["texts"][1]["hl"]["color"] == "#0000FF"
+    assert t["texts"][0]["color"] == "#FFFFFF"  # 원본 템플릿은 그대로
+    r = TT.render(a, ["태국에서 산 신축집", [["모두 합쳐 ", "main"], ["5억", "hl"]], "드디어 공개"], tmp_path / "adj.jpg")
+    assert Image.open(r["file"]).size == (1280, 720)
