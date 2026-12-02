@@ -784,7 +784,7 @@ class Api:
     def bgm_save(self, intro: str, outro: str) -> dict:
         from planner import bgm as B
         for x in (intro, outro):
-            if x and x not in B.CATALOG:
+            if x and not B.known(x):
                 return {"ok": False, "error": f"없는 배경음악이에요: {x}"}
         s = R.load_settings()
         b = dict(s.get("bgm") or {})
@@ -792,6 +792,20 @@ class Api:
         s["bgm"] = b
         R.save_settings(s)
         return {"ok": True}
+
+    def bgm_add(self) -> dict:
+        """내 음악 올리기: 음악 파일을 골라 '유잡스 기획/음악'에 복사하고 이름을 돌려준다."""
+        try:
+            import webview
+            from planner import bgm as B
+            win = webview.windows[0]
+            res = win.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False,
+                                         file_types=("음악 파일 (*.mp3;*.m4a;*.wav;*.aac;*.flac;*.ogg)",))
+            if not res:
+                return {"ok": False, "cancel": True}
+            return {"ok": True, "name": B.add_mine(res[0] if isinstance(res, (list, tuple)) else res)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"음악을 넣지 못했어요. ({str(e)[:80]})"}
 
     def bgm_sample(self, name: str) -> dict:
         """들어보기: 앞 15초를 작은 소리 파일(m4a)로 만들어 화면에서 바로 재생."""
