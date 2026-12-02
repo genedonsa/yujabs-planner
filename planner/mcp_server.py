@@ -107,6 +107,14 @@ TOOLS = [
                         "{template, texts:[줄마다 문자열 또는 [[조각,'main'|'accent'|'hl']...]], title, tags?:[{text, flag?}], "
                         "photo?: 배경 사진 경로 또는 {file, sec}(영상의 한 장면), person?: 인물 사진 경로 또는 {file, sec}, "
                         "face?: [x,y,w,h] 인물 사진 안 얼굴(0~1), cutout?: true면 인물만 오려 냄, stickers?: 붙임 그림마다 그림 경로 또는 null(빼기) — 안 주면 레퍼런스 것}"}}}, ["video", "items"])},
+    {"name": "adjust_thumb", "description": "make_thumbs로 만든 썸네일 하나를 회원 말대로 고쳐 같은 퀄리티로 다시 그리고, 고치기 전·후를 나란히 보여 준다. 좌표는 0~1 비율(dx +오른쪽, dy +아래; '조금'≈0.02, '많이'≈0.06). 같은 값을 다시 주면 누적된다.",
+     "inputSchema": _o({"video": S, "number": {"type": "integer", "description": "몇 번째 썸네일(1부터)"},
+                        "texts": {"type": "array", "description": "문구를 바꿀 때만: make_thumbs와 같은 형식(줄마다)"},
+                        "lines": {"type": "object", "description": "줄 번호별 고치기: {\"2\": {dx, dy, scale(1.1=10% 크게), color, accent(두 번째 색), hl(강조 상자 색), bolder(+1 더 굵게/-1 덜 굵게), stroke, stroke_color, shadow}}"},
+                        "person": {"type": "object", "description": "{dx, dy, scale}"},
+                        "tags": {"type": "object", "description": "라벨 번호별 {dx, dy, hide, bg}"},
+                        "background": {"type": "object", "description": "{darken 0~0.8, blur 0~20, focus [x,y]}"},
+                        "title": S, "reset": {"type": "boolean"}}, ["video", "number"])},
     {"name": "list_plans", "description": "저장된 기획안 목록(최근 순).", "inputSchema": _o({"read": {"type": "integer", "description": "이 번호의 기획안 전문을 함께 돌려줌(1부터)"}})},
     {"name": "find_folders", "description": "회원 컴퓨터에서 이름으로 폴더를 찾는다(바탕화면·다운로드·문서·동영상·영상편집 등). 예: '촬영'.",
      "inputSchema": _o({"name": S}, ["name"])},
@@ -742,15 +750,18 @@ class Server:
     def t_make_thumbs(self, a):
         from .engine import HOME, _today
         from . import thumbtpl as TT
+        import shutil
         v = self._video(a["video"])
         root = HOME / "기획"
         olds = sorted(root.glob(f"*_{v['id']}")) if root.exists() else []
         folder = olds[-1] if olds else root / f"{_today().isoformat()}_{v['id']}"
         out_dir = folder / "썸네일"
-        files, names, report, md, slides = [], [], [], ["# 썸네일 안", ""], []
+        mats = out_dir / "_재료"
+        only = a.get("_only")
+        files, names, report, md, slides, jobs = [], [], [], ["# 썸네일 안", ""], [], []
         for k, it in enumerate(a["items"]):
             try:
-                tpl = TT.load(HOME, it["template"])
+                tpl0 = TT.load(HOME, it["template"])
             except FileNotFoundError:
                 raise Need(f"'{it.get('template')}' 템플릿이 없어요. list_thumb_templates로 이름을 확인하세요.") from None
             photo = self._thumb_pic(it.get("photo"), f"bg{k}")
@@ -764,10 +775,22 @@ class Server:
                     photo, person = photo or person, None
             if person is not None and not face:
                 raise Need("인물 사진(person)을 쓰려면 사진 안 얼굴 위치 face [x,y,w,h](0~1)가 필요해요. look_at_material로 사진을 보고 적어 주세요.")
+            # 고치기(adjust_thumb)에서 다시 쓰려고 재료를 썸네일 폴더에 둔다
+            mats.mkdir(parents=True, exist_ok=True)
+            keep = {}
+            for key, pth in (("photo", photo), ("person", person)):
+                if pth is not None and Path(pth).parent != mats:
+                    dst = mats / f"{k + 1}_{key}{Path(pth).suffix.lower()}"
+                    shutil.copyfile(pth, dst)
+                    pth = dst
+                keep[key] = str(pth) if pth is not None else None
+            photo = Path(keep["photo"]) if keep["photo"] else None
+            person = Path(keep["person"]) if keep["person"] else None
+            tpl = TT.apply_adjust(tpl0, it.get("adjust"))
             tags = []
             for j, g in enumerate(tpl.get("tags", [])):
                 mine = (it.get("tags") or [])[j] if j < len(it.get("tags") or []) else {}
-                if mine is None or mine == {} and not g.get("text"):
+                if g.get("_hide") or mine is None or mine == {} and not g.get("text"):
                     continue
                 tags.append(dict(g, **({"text": mine} if isinstance(mine, str) else mine)))
             name = TT.safe_name(f"{k + 1}_{it['template']}")
@@ -776,7 +799,8 @@ class Server:
             slides.append(r.pop("_layers"))
             files.append(Path(r["file"]))
             names.append(f"{k + 1}. {it['template']}" + (f" — {it['title']}" if it.get("title") else ""))
-            report.append({"template": it["template"], "file": r["file"], "warnings": r["warnings"]})
+            report.append({"no": k + 1, "template": it["template"], "file": r["file"], "warnings": r["warnings"]})
+            jobs.append({kk: vv for kk, vv in it.items() if kk not in ("photo", "person", "cutout")} | keep)
             md += [f"## {k + 1}. {it['template']}", f"- 제목: {it.get('title', '')}",
                    "- 문구: " + " / ".join(x if isinstance(x, str) else "".join(s[0] for s in x) for x in (it.get("texts") or [])),
                    f"- 완성본(최상 퀄리티): 썸네일/{name}.jpg"]
@@ -791,17 +815,77 @@ class Server:
             raise Need("만들 썸네일이 없어요. items를 확인하세요.")
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "썸네일안.md").write_text("\n".join(md), encoding="utf-8")
+        (out_dir / "작업.json").write_text(json.dumps({"video": a["video"], "items": jobs}, ensure_ascii=False, indent=1), encoding="utf-8")
         sheet = TT.contact(files, out_dir / "_모아보기.jpg", names)
         pptx = None
         try:  # 미리캔버스·캔바에서 'PPTX 가져오기'로 올리면 글자를 눌러 고칠 수 있는 파일
             pptx = str(TT.to_pptx(slides, out_dir / "썸네일_편집용.pptx"))
         except Exception as e:  # noqa: BLE001
             report.append({"note": f"편집용 파워포인트를 못 만들었어요({str(e)[:80]})."})
+        if only is not None:
+            return {"files": files, "report": report, "pptx": pptx}
         return {"folder": str(out_dir), "made": report, "_images": [str(sheet)], "editable_pptx": pptx,
-                "pptx_note": ("완성본은 콘봇 그림(jpg)이에요 — 이게 최상 퀄리티예요. 회원이 더 손보고 싶으면 썸네일_편집용.pptx를 미리캔버스 편집 화면 → 업로드 → "
-                              "'PDF·PPTX 가져오기'로 올려 글자를 고치게 안내하세요. 가져오기는 일부 굵기·글꼴을 미리캔버스 기본으로 바꾸니, 썸네일안.md의 "
+                "fix_note": "회원이 말로 고치고 싶어 하면(문구·위치·크기·색·굵기·인물 위치) adjust_thumb으로 그 썸네일만 고쳐 다시 그리세요. 같은 최상 퀄리티로 나와요.",
+                "pptx_note": ("완성본은 콘봇 그림(jpg)이에요 — 이게 최상 퀄리티예요. 회원이 미리캔버스에서 직접 더 손보고 싶어 하면 썸네일_편집용.pptx를 미리캔버스 편집 화면 → 업로드 → "
+                              "'PDF·PPTX 가져오기'로 올리게 안내하세요. 가져오기는 일부 굵기·글꼴을 미리캔버스 기본으로 바꾸니, 썸네일안.md의 "
                               "'원래 값'(글꼴·크기·색)을 보고 미리캔버스 글꼴 메뉴에서 맞추면 완성도가 올라간다고 알려 주세요. 다른 프로그램(키노트·파워포인트)으로 바로 열면 글꼴이 없어 어긋나 보여요."),
                 "check": "글씨가 인물과 겹치거나, 원본보다 작아졌다는 경고가 있으면 그 줄 글자 수를 원본에 맞춰 다시 만드세요. 사진이 없는 칸은 회원에게 어떤 사진이 필요한지 알려 주세요."}
+
+    def t_adjust_thumb(self, a):
+        """만든 썸네일 하나를 말로 고친다: 문구·위치·크기·색·굵기·인물 위치. 고치기 전 그림은 _이전 폴더에 남긴다."""
+        from .engine import HOME
+        from . import thumbtpl as TT
+        import shutil
+        v = self._video(a["video"])
+        root = HOME / "기획"
+        olds = sorted(root.glob(f"*_{v['id']}")) if root.exists() else []
+        job_p = olds[-1] / "썸네일" / "작업.json" if olds else None
+        if not job_p or not job_p.exists():
+            raise Need("이 영상으로 만든 썸네일이 없어요. 먼저 make_thumbs로 만드세요.")
+        job = json.loads(job_p.read_text(encoding="utf-8"))
+        n = int(a["number"]) - 1
+        if not 0 <= n < len(job["items"]):
+            raise Need(f"{a['number']}번 썸네일이 없어요(1~{len(job['items'])}).")
+        it = job["items"][n]
+        if a.get("reset"):
+            it["adjust"] = {}
+        if a.get("texts"):
+            it["texts"] = a["texts"]
+        if a.get("title"):
+            it["title"] = a["title"]
+        if a.get("tags") is not None:
+            it["tags"] = a["tags"]
+        adj = it.setdefault("adjust", {})
+        for part in ("lines", "tags"):  # 줄 번호별로 누적(같은 값은 더한다: '조금 더 위로'를 두 번 하면 두 번 올라감)
+            for k, ch in (a.get(part) or {}).items():
+                cur = adj.setdefault(part, {}).setdefault(str(k), {})
+                for key, val in ch.items():
+                    if key in ("dx", "dy"):
+                        cur[key] = round(float(cur.get(key, 0)) + float(val), 4)
+                    elif key == "scale":
+                        cur[key] = round(float(cur.get(key, 1)) * float(val), 4)
+                    elif key == "bolder":
+                        cur[key] = int(cur.get(key, 0)) + int(val)
+                    else:
+                        cur[key] = val
+        if a.get("person"):
+            cur = adj.setdefault("person", {})
+            for key, val in a["person"].items():
+                cur[key] = round(float(cur.get(key, 0)) + float(val), 4) if key in ("dx", "dy") else round(float(cur.get(key, 1)) * float(val), 4)
+        if a.get("background"):
+            adj.setdefault("background", {}).update(a["background"])
+        out_dir = job_p.parent
+        name = TT.safe_name(f"{n + 1}_{it['template']}")
+        before = out_dir / f"{name}.jpg"
+        prev = out_dir / "_이전" / f"{name}_{time.strftime('%H%M%S')}.jpg"
+        if before.exists():
+            prev.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(before, prev)
+        res = self.t_make_thumbs({"video": a["video"], "items": job["items"], "_only": n})
+        rep = res["report"][n] if n < len(res["report"]) else {}
+        comp = TT.compare_image(prev if prev.exists() else before, before, out_dir / "_이전" / "_비교.jpg", ("고치기 전", "고친 뒤"))
+        return {"file": str(before), "warnings": rep.get("warnings", []), "adjust_now": adj, "_images": [str(comp)],
+                "note": "회원에게 고친 뒤 모습을 보여 주고 더 고칠지 물어보세요. 되돌리려면 reset: true(템플릿 기본으로) — 고치기 전 그림은 썸네일/_이전 폴더에 있어요."}
 
     def t_list_plans(self, a):
         from .engine import HOME

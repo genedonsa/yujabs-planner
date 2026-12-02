@@ -1039,6 +1039,77 @@ def self_check(home: Path, name: str, tmp: Path) -> tuple[Path, dict]:
     return comp, rep
 
 
+def apply_adjust(tpl: dict, adj: dict | None) -> dict:
+    """'말로 고치기' 값을 템플릿 사본에 반영한다. 좌표는 0~1 비율(dx +면 오른쪽, dy +면 아래).
+    adj = {"lines": {"1": {dx, dy, scale, color, accent, hl, font, bolder, stroke, stroke_color, shadow}},
+           "person": {dx, dy, scale}, "background": {darken, blur, focus}, "tags": {"1": {dx, dy, hide, bg}}}"""
+    import copy
+    t = copy.deepcopy(tpl)
+    adj = adj or {}
+    weights = [w for _, w in GOTHIC]
+    for k, a in (adj.get("lines") or {}).items():
+        i = int(k) - 1
+        if not 0 <= i < len(t.get("texts", [])):
+            continue
+        x = t["texts"][i]
+        x["x"] = x.get("x", 0) + float(a.get("dx", 0))
+        x["top"] = x.get("top", 0) + float(a.get("dy", 0))
+        if a.get("scale"):
+            sc = float(a["scale"])
+            x["ink_h"] = x["ink_h"] * sc
+            if x.get("ink_w"):
+                x["ink_w"] = x["ink_w"] * sc
+            x["top"] -= x["ink_h"] * (1 - 1 / sc) / 2  # 가운데를 기준으로 키우고 줄이기
+        if a.get("font"):
+            x["font"] = a["font"]
+        if a.get("bolder") and re.fullmatch(r"gothic-\d{3}", x.get("font", "")):
+            w = int(x["font"][-3:])
+            j = min(range(len(weights)), key=lambda n: abs(weights[n] - w))
+            x["font"] = f"gothic-{weights[max(0, min(len(weights) - 1, j + int(a['bolder'])))]}"
+        if a.get("color"):
+            if x.get("segments"):
+                x["segments"] = [[sg[0], a["color"] if isinstance(sg[1], str) and n == 0 else sg[1]] for n, sg in enumerate(x["segments"])]
+            x["color"] = a["color"]
+        if a.get("accent") and x.get("segments"):
+            plain = [n for n, sg in enumerate(x["segments"]) if isinstance(sg[1], str)]
+            if len(plain) > 1:
+                x["segments"][plain[-1]][1] = a["accent"]
+        if a.get("hl"):
+            x["segments"] = [[sg[0], [sg[1][0], a["hl"]] if isinstance(sg[1], list) else sg[1]] for sg in x.get("segments", [])]
+            if x.get("hl"):
+                x["hl"]["color"] = a["hl"]
+        for key in ("stroke", "stroke_color", "shadow"):
+            if key in a:
+                x[key] = a[key]
+        if x.get("hl") and (a.get("dy") or a.get("scale")):  # 강조 상자도 글줄을 따라 움직인다
+            h0, h1 = x["hl"]["y0"], x["hl"]["y1"]
+            c = (h0 + h1) / 2 + float(a.get("dy", 0))
+            half = (h1 - h0) / 2 * float(a.get("scale") or 1)
+            x["hl"].update(y0=c - half, y1=c + half)
+    if t.get("block_right") and any(float(a.get("dx", 0)) for a in (adj.get("lines") or {}).values()):
+        t.pop("block_right")  # 회원이 직접 옮기면 오른쪽 맞춤을 풀고 옮긴 자리 그대로
+    pa = adj.get("person") or {}
+    if t.get("person") and pa:
+        sp = t["person"]
+        sp["face_cx"] += float(pa.get("dx", 0))
+        sp["face_cy"] += float(pa.get("dy", 0))
+        sp["face_h"] *= float(pa.get("scale") or 1)
+    if adj.get("background"):
+        t.setdefault("background", {}).update(adj["background"])
+    for k, a in (adj.get("tags") or {}).items():
+        i = int(k) - 1
+        if 0 <= i < len(t.get("tags", [])):
+            g = t["tags"][i]
+            if a.get("hide"):
+                g["_hide"] = True
+            b = list(g["box"])
+            b[0] += float(a.get("dx", 0)); b[1] += float(a.get("dy", 0)); b[3] += float(a.get("dy", 0))
+            g["box"] = b
+            if a.get("bg"):
+                g["bg"] = a["bg"]
+    return t
+
+
 def line_specs(tpl: dict, texts: list, lines: list) -> list[str]:
     """줄마다 '문구 — 글꼴 굵기 · 크기(pt, 1280×720 기준) · 색' (미리캔버스에서 원래대로 맞출 때 보는 표)."""
     out = []
