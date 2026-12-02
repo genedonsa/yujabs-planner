@@ -223,7 +223,10 @@ def choose(words: list[W], st: dict) -> list[W]:
                     continue
                 tail = [k for k in a[cut:] if not drop[k]]
                 first_b = next((_bare(words[k].t) for k in b if not drop[k]), "")
-                if tail and len(tail) <= 6 and len(_bare(words[tail[0]].t)) >= 2 and _bare(words[tail[0]].t) == first_b \
+                tt = "".join(_bare(words[k].t) for k in tail)
+                # 꺼낸 말이 길어도(대표 촬영본: '오늘은 전 세계 1위 유튜버 미스터비스트가 … 활용하는지도' 10낱말) 다시 말한 것과 비슷하면 같은 테이크
+                alike = len(tail) <= 15 and SequenceMatcher(None, tt, tb[:len(tt) + 4]).ratio() >= 0.6
+                if tail and (len(tail) <= 6 or alike) and len(_bare(words[tail[0]].t)) >= 2 and _bare(words[tail[0]].t) == first_b \
                         and not _SENT_END.search(words[tail[-1]].t):
                     for k in tail:
                         drop[k] = True
@@ -265,6 +268,9 @@ def _restart_at(words: list[W], i: int) -> int | None:
                         rj = rj[:len(cand) + 1]
                     ratio = SequenceMatcher(None, rj, cand).ratio()
                     start = prev[pi - 1] if shift and pi > 0 else m
+                    if shift and pi >= 2 and _bare(words[prev[pi - 2]].t) == after[0]:
+                        # 첫 낱말은 같고 그 뒤에 낱말 하나가 더 있었던 것('여기서 이제 핵심은' → '여기서 핵심은'): 같은 첫 낱말부터 지운다
+                        start = prev[pi - 2]
                     if ratio > best + 1e-6:
                         best, at = ratio, start
     if best < 0.8 and len(after) == 1 and len(after[0]) >= 2:  # 다시 말한 낱말이 하나뿐(바로 뒤가 또 '다시'): 같은 낱말이 바로 앞에 있으면
@@ -644,6 +650,32 @@ def _pcm16(wav: Path):
             return np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
     except (OSError, wave.Error):
         return None
+
+
+def drop_ghost_lines(its: list[dict], ivs: list) -> tuple[list[dict], list]:
+    """소리로 지운 곳(같은 말 두 번·추임새)에 걸린 자막 줄 정리: 줄의 소리가 거의 다(80% 넘게) 잘렸으면 그 줄은 빼고,
+    그 줄만을 위해 남은 짧은 조각(0.5초 미만)도 뺀다. (대표 촬영본: '어떻게 하면 안 사고 못백이지' 앞 테이크가
+    소리로 지워졌는데 0.2초 조각과 자막이 잠깐 번쩍 남았다)"""
+    def kept(a, b):
+        return sum(max(0.0, min(y, b) - max(x, a)) for x, y in ivs)
+    out, ghosts = [], []
+    for it in its:
+        L = max(1e-3, float(it["e"]) - float(it["s"]))
+        k = kept(float(it["s"]), float(it["e"]))
+        if L >= 0.8 and k / L < 0.2 and k < 0.5:
+            ghosts.append((float(it["s"]), float(it["e"])))
+        else:
+            out.append(it)
+    if not ghosts:
+        return its, ivs
+    keep_iv = []
+    for x, y in ivs:
+        inside = any(a - 0.05 <= x and y <= b + 0.05 for a, b in ghosts)
+        used = any(max(x, float(it["s"])) < min(y, float(it["e"])) for it in out)
+        if inside and not used and (y - x) < 0.5:
+            continue
+        keep_iv.append((x, y))
+    return out, keep_iv or ivs
 
 
 def quant(ivs: list[tuple[float, float]], fr: int) -> list[tuple[float, float]]:
@@ -1132,7 +1164,7 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     ivs = speech_intervals(words, kept, st, total, wav) \
         or intervals(kept, st, total, sil=sil, dropped=[w for w in words if id(w) not in kid])
     ivs = quant(ivs, out_fps(joined))
-    its = items(kept)
+    its, ivs = drop_ghost_lines(items(kept), ivs)
     (work / "edit.json").write_text(json.dumps({"source": str(joined), "style": style_name, "total": total,
                                                  "intervals": ivs, "items": its, "words": len(words),
                                                  "kept": len(kept)}, ensure_ascii=False, indent=1), encoding="utf-8")
