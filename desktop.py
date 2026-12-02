@@ -261,8 +261,9 @@ class Api:
         return {"ok": True, "channel": ch}
 
     # ---- 분석 ----
-    def start(self, only: str | None = None) -> bool:
-        """분석 시작. only=시리즈 이름이면 그 시리즈만 더 깊게 찾는다('이 시리즈 더 찾기')."""
+    def start(self, only: str | None = None, expand: bool = False) -> bool:
+        """분석 시작. only=시리즈 이름이면 그 시리즈만 더 깊게 찾는다('이 시리즈 더 찾기').
+        expand=True면 먼저 그 시리즈 검색어를 콘봇이 직접 10개 이상 늘려 저장하고(kwexpand) 바로 그 검색어로 찾는다."""
         if self.progress["running"]:
             return False
         s = R.load_settings()
@@ -270,11 +271,24 @@ class Api:
 
         def work():
             try:
-                res = E.analyze(s, log=self.progress["log"].append,
+                added = None
+                if expand and only:
+                    from planner import kwexpand
+                    r = kwexpand.expand(only, log=self.progress["log"].append)
+                    if not r.get("ok"):
+                        raise RuntimeError(r.get("error") or "검색어를 늘리지 못했어요.")
+                    added = r["added"]
+                    self.progress["kw_added"] = added
+                    s2 = R.load_settings()
+                else:
+                    s2 = s
+                res = E.analyze(s2, log=self.progress["log"].append,
                                 step=lambda k: self.progress.__setitem__("step", k), only=only or None)
                 st = R.load_settings()
                 st["subs"] = res["subs"]
                 R.save_settings(st)
+                if added is not None:
+                    res["kw_added"] = added
                 self.progress["result"] = res
             except Exception as e:  # 회원이 알아들을 말로 바꿔 화면에 보여 준다
                 self.progress["error"] = E._friendly(e)
