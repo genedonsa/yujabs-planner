@@ -324,6 +324,8 @@ class Api:
             f = Path(folder) if folder else self._plan_dir(video or {})
             f.mkdir(parents=True, exist_ok=True)
             p = f / "기획안.md"
+            from planner import planflow as PF
+            md, _ = PF.stamp_length(md)
             p.write_text(md, encoding="utf-8")
             ok = p.read_text(encoding="utf-8") == md
             try:  # 기획안의 '썸네일 시안용 문구'로 우리 썸네일 시안을 만든다
