@@ -174,7 +174,7 @@ TOOLS = [
                         "end": {"type": "number", "description": "원본에서 끝 초(시작+10초 이내)"}}, ["folder", "url", "start", "end"])},
     {"name": "get_video_lines", "description": "만든 영상의 자막 줄 목록(번호·시간·글·강조·챕터). folder는 촬영 폴더 또는 그 안 '콘봇_완성'.",
      "inputSchema": _o({"folder": S}, ["folder"])},
-    {"name": "edit_video", "description": "자막 줄 번호로 한꺼번에 고쳐 다시 만든다(받아쓰기는 다시 안 해서 빠름). drop: 뺄 줄 번호들, fix/emphasis/chapters: {\"줄번호\": \"글\"}. color: {\"줄번호\": \"#FFE14D\"} 그 줄 자막 글자색(레퍼런스에서 남의 말·속마음 인용 줄만 노란 자막일 때). style: 입힐 편집 스타일 이름. zoom: 순간 확대할 줄 번호들. inserts: 끼워 넣기 [{line: 시작 줄 번호, file: list_materials의 이름, kind: 'full'(화면 가득)|'popup'(작은 창), dur: 초, start: 자료 영상의 시작 초, label: '출처: 채널 · 제목'(남의 영상이면 꼭), subs: [[자료 안 시작 초, 길이, 한국어 번역]], crop: [x,y,w,h], pip: 말하는 사람 작은 창, frame: 'phone'(세로 영상이 휴대폰 목업 안에서 재생)|'white'|'none', hold: true — 말을 멈추고 그 자리에 자료 영상만 dur초 보여 줌(레퍼런스에서 '들어보시죠' 뒤 원본 발언이 나오는 장면. 자료 영상에 소리가 있으면 그 소리도 나옴, subs로 번역 자막. 줄 중간의 말 뒤에서 멈추려면 after: '보시죠'처럼 그 줄 안의 말을 주면 거기서 자막 줄도 나눠요), keywords: [[그래픽 안 시작 초, 길이, '풀 자동화']] — 화면 가득 그래픽·자료 위쪽에 말하는 핵심어를 노란 굵은 글씨로(모션그래픽 자막)}]. 모션그래픽은 파일 없이 {line, kind:'mg', mg: 틀 이름, data: 틀 데이터, dur} — 틀은 motion_kinds로 확인. 레퍼런스에 있는 요소는 같은 방식으로 넣고, 콘봇이 못 하는 요소를 다른 것으로 바꿔 넣지 말 것(바꿔야 하면 회원에게 먼저 말하기). render:false면 영상을 만들지 않고 저장만(compare_board 시안용).",
+    {"name": "edit_video", "description": "자막 줄 번호로 한꺼번에 고쳐 다시 만든다(받아쓰기는 다시 안 해서 빠름). drop: 뺄 줄 번호들, fix/emphasis/chapters: {\"줄번호\": \"글\"}. color: {\"줄번호\": \"#FFE14D\"} 그 줄 자막 글자색(레퍼런스에서 남의 말·속마음 인용 줄만 노란 자막일 때). style: 입힐 편집 스타일 이름. zoom: 순간 확대할 줄 번호들. inserts: 끼워 넣기 [{line: 시작 줄 번호, file: list_materials의 이름, kind: 'full'(화면 가득)|'popup'(작은 창), dur: 초, start: 자료 영상의 시작 초, label: '출처: 채널 · 제목'(남의 영상이면 꼭), subs: [[자료 안 시작 초, 길이, 한국어 번역]], crop: [x,y,w,h], pip: 말하는 사람 작은 창, frame: 'phone'(세로 영상이 휴대폰 목업 안에서 재생)|'white'|'none', hold: true — 말을 멈추고 그 자리에 자료 영상만 dur초 보여 줌(레퍼런스에서 '들어보시죠' 뒤 원본 발언이 나오는 장면. 자료 영상에 소리가 있으면 그 소리도 나옴, subs로 번역 자막. 줄 중간의 말 뒤에서 멈추려면 after: '보시죠'처럼 그 줄 안의 말을 주면 거기서 자막 줄도 나눠요. after를 안 주면 그 줄의 '들어보시죠·보시죠' 뒤로 자동으로 맞춰요. 소리 없는 자료는 hold로 못 넣어요 — 원본 장면 가져오기로 소리까지 받으세요), word: '금 시세' — 사진·자료가 그 줄에서 이 말을 시작하는 순간에 나오게(기본: 자료가 보여 주는 대상을 말하는 순간. 사진을 그 말보다 늦게 띄우지 말 것), keywords: [[그래픽 안 시작 초, 길이, '풀 자동화']] — 화면 가득 그래픽·자료 위쪽에 말하는 핵심어를 노란 굵은 글씨로(모션그래픽 자막)}]. 모션그래픽은 파일 없이 {line, kind:'mg', mg: 틀 이름, data: 틀 데이터, dur} — 틀은 motion_kinds로 확인. 레퍼런스에 있는 요소는 같은 방식으로 넣고, 콘봇이 못 하는 요소를 다른 것으로 바꿔 넣지 말 것(바꿔야 하면 회원에게 먼저 말하기). render:false면 영상을 만들지 않고 저장만(compare_board 시안용).",
      "inputSchema": _o({"folder": S, "drop": {"type": "array", "items": {"type": "integer"}},
                         "fix": {"type": "object", "additionalProperties": S},
                         "emphasis": {"type": "object", "additionalProperties": S},
@@ -182,6 +182,10 @@ TOOLS = [
                         "color": {"type": "object", "additionalProperties": S},
                         "emphasis_kind": {"type": "object", "additionalProperties": S,
                                           "description": "강조 줄의 글씨 종류 {\"줄번호\": \"brush\"}. 레퍼런스가 강조 줄마다 다른 글씨를 쓰면(예: 대표 편집본은 놀람·과장 반응 '말도 안 되죠'만 빨간 붓글씨, 핵심 결론은 흰 굵은 글씨) 그 대사의 성격에 맞춰 고른다. 종류는 스타일의 emphasis_kinds(없으면 brush 기본값)."},
+                        "export": {"type": "array", "items": S,
+                                   "description": "세부 편집용 파일도 만들기: 'fcp'(파이널컷 .fcpxml) · 'premiere'(프리미어 .xml) · 'capcut'(캡컷용 묶음). 회원이 원할 때만. 콘봇_완성/편집기용 폴더에 생겨요."},
+                        "cut_suspects": {"type": "array", "items": S,
+                                         "description": "get_video_lines의 heard_repeats 중 회원이 '지워 줘'라고 확인한 id(['R1'])만. 앞 테이크를 잘라 낸다."},
                         "style": S, "render": {"type": "boolean"}, "zoom": {"type": "array", "items": {"type": "integer"}},
                         "inserts": {"type": "array", "items": {"type": "object"}}}, ["folder"])},
 ]
@@ -1055,7 +1059,10 @@ class Server:
         if j["result"]:
             r = j["result"]
             return {"running": False, "done": True, **r,
-                    "next": "get_video_lines로 자막을 읽고 오타·강조·챕터를 edit_video로 반영하세요."}
+                    "next": ("get_video_lines로 자막을 읽고 오타·강조·챕터를 edit_video로 반영하세요. 편집 전에 회원에게 '편집 전 분석 보고'"
+                             "(쓰이는 기능·새 기준·못 하는 것·heard_repeats 확인)를 보여 주고 확인받으세요. "
+                             "결과의 pd_check(PD 검수)에 issues가 있으면 회원에게 넘기기 전에 고쳐 다시 만드세요. "
+                             "회원이 파이널컷·프리미어·캡컷에서 더 고치고 싶다고 하면 edit_video의 export로 편집기용 파일을 만드세요.")}
         return {"running": False, "note": "이번 대화에서 만든 영상이 없어요."}
 
     def _out(self, folder: str) -> Path:
@@ -1079,13 +1086,22 @@ class Server:
             lines.append(x)
         from . import fixdict
         sus = fixdict.repeat_suspects([x["text"] for x in lines])
+        try:  # 소리로 다시 확인한 '같은 말 두 번'(받아쓰기가 한 번만 적은 곳) — 회원에게 확인받고 cut_suspects로 자른다
+            heard = json.loads((Path(out) / "작업" / "repeat_suspects.json").read_text(encoding="utf-8"))
+            for h in heard:
+                h["line"] = next((i for i, it in enumerate(d["items"], 1) if it["s"] - 0.3 <= h["s"] <= it["e"] + 0.3), None)
+        except (OSError, ValueError):
+            heard = []
         return {"folder": str(out), "final": str(out / "최종.mp4"), "minutes_before": round(d["before"] / 60, 1),
                 "minutes_after": round(d["after"] / 60, 1), "lines": lines,
                 **({"repeat_suspects": sus} if sus else {}),
+                **({"heard_repeats": heard} if heard else {}),
                 "note": ("time은 원본 촬영 기준 시간이에요. 설명란 챕터 시간은 edit_video 결과의 chapters_at을 쓰세요. "
                          "모든 줄을 처음부터 끝까지 읽고 받아쓰기 오타(고유명사·외래어·전문용어, 예: 컴퍼넌스→컨퍼런스)는 fix로 고치세요 — "
                          "고친 말은 콘봇이 기억해 다음 영상부터 자동으로 고쳐요. repeat_suspects는 실수로 두 번 말한 것 같은 곳이에요: "
-                         "읽어 보고 강조를 위한 반복이 아니면 drop(줄 통째) 또는 fix(그 줄에서 반복만 빼기)로 정리하세요.")}
+                         "읽어 보고 강조를 위한 반복이 아니면 drop(줄 통째) 또는 fix(그 줄에서 반복만 빼기)로 정리하세요. "
+                         "heard_repeats는 받아쓰기는 한 번만 적었지만 소리로 다시 들어 보니 같은 말을 두 번 한 곳이에요(heard: 실제로 들린 말). "
+                         "자동으로 지우지 않으니 회원에게 줄 번호와 들린 말을 보여 주고 확인받은 것만 edit_video의 cut_suspects(['R1'…])로 자르세요.")}
 
     STYLE_HOW = ("사진을 직접 보고 아래를 정해 save_edit_style로 저장하세요. 숫자(measured)는 출발점이에요.\n"
                  "- 자막: 글꼴 느낌(굵은 고딕이면 'Pretendard Black', 둥근 글씨면 'Jua', 두꺼운 제목체면 'Black Han Sans'), 크기(size≈글자 높이×1.3), 색, 테두리·그림자, 위치 y(1080 기준 가운데).\n"
@@ -1109,6 +1125,10 @@ class Server:
                  "- 숫자로 못 재는 것(모션 그래픽 모양, 손글씨 강조 등)은 notes에 적어 두세요.\n"
                  "- 먼저 '전체 흐름' 사진을 모두(건너뛰지 말고) 보고 inventory를 만드세요: 시간 / 요소(자막·강조 자막·챕터 표시·자료 화면·작은 창·말하는 사람 작은 창·확대·컷·전환·글자 그래픽·효과음 자리) / 모양 / 위치 / 크기 / 움직임. 애매한 순간은 look_at_reference(start, end, every 0.1)로 확대해 보세요.\n"
                  "- inventory에서 콘봇이 아직 못 만드는 요소는 cannot_do에 적고 회원에게 솔직히 말하세요.\n"
+                 "- 편집 전 분석 보고(261203, 꼭): 스타일을 저장한 뒤 편집에 들어가기 전에 회원에게 장면 사진(look_at_reference)과 함께 네 칸으로 보여 주고 확인받으세요. "
+                 "① 콘봇에 원래 있는 기능 중 이 레퍼런스에 쓰이는 것 ② 이 레퍼런스에서 새로 잰 기준과 값(쉼 길이·컷 박자(cuts.shot_median)·확대 배율·사진 나오는 때·효과음 자리) "
+                 "③ 콘봇이 아직 못 하는 것(cannot_do) ④ 촬영본에서 애매한 곳(get_video_lines의 heard_repeats — 지울지 회원이 정함). 회원이 '좋아요'라고 한 뒤에 edit_video.\n"
+                 "- 사진·자료는 그 대상을 말하는 순간에(개선판 기본): edit_video inserts에 word로 그 낱말을 주세요(레퍼런스가 늦게 띄워도).\n"
                  "- 모션그래픽: 레퍼런스의 모션그래픽 장면마다 motion_kinds의 틀 중 같은 방식(막대 비교·벌어지는 그래프·카운트업·큰 글씨·아이콘 목록·점 판)을 골라 inventory에 적어 두고, 편집할 때 inserts kind 'mg'로 넣어요. 휴대폰 안에서 쇼츠가 재생되는 장면은 popup + frame 'phone'(세로 영상이 실제로 재생돼요).\n"
                  "저장한 뒤: edit_video로 회원 영상에 넣을 자리를 정하고(아직 만들지 않아도 돼요), storyboard(make)로 장면마다 '레퍼런스 방식·더 개선된 방식' 사진을 만들어 회원이 장면마다 고르게 하고(콘봇 앱 '스토리보드로 고르기'에서도 고를 수 있어요, 기존 방식은 보여 주지 않아요), compare_board로 레퍼런스(왼쪽)와 시안(오른쪽)을 요소마다 나란히 보여 주고(ref_box·our_box를 꼭 재서 넣기) '같음/비슷/다름/못 함'을 정직하게 표시해요. 회원이 줄마다 좋다고 하면 그때 영상을 만들어요. 콘봇이 못 하는 요소를 다른 것으로 몰래 바꾸지 마세요.")
 
@@ -1666,7 +1686,7 @@ class Server:
         if self.vjob["running"]:
             return "이미 영상을 만들고 있어요. video_status로 확인하세요."
         out = self._out(a["folder"])
-        args = {k: _jsonish(a.get(k)) for k in ("drop", "fix", "emphasis", "chapters", "color", "inserts", "zoom", "style", "emphasis_kind")}
+        args = {k: _jsonish(a.get(k)) for k in ("drop", "fix", "emphasis", "chapters", "color", "inserts", "zoom", "style", "emphasis_kind", "cut_suspects")}
         args["inserts"], qnotes, qsources = self._quote_rules(out, args.get("inserts"))
         if a.get("render") is False or str(a.get("render")).lower() == "false":  # 비교판용: 저장만
             from . import video as V
@@ -1678,6 +1698,16 @@ class Server:
             try:
                 r = V.edit_by_number(str(out), log=self.vjob["log"].append, **args)
                 r["chapters_at"] = chapter_times(str(out))
+                kinds = [k for k in (_jsonish(a.get("export")) or self._settings().get("export_nle") or []) if k in ("fcp", "premiere", "capcut")]
+                if kinds:  # 세부 편집용 파일(회원이 고른 편집기)
+                    from . import nle_export as NE
+                    try:
+                        r["export"] = NE.export(str(out), kinds, self.vjob["log"].append)
+                    except Exception as e:  # noqa: BLE001
+                        r["export"] = {"error": str(e)[:200]}
+                if r.get("pd_check") and r["pd_check"].get("issues"):
+                    r["pd_note"] = ("PD 검수에서 확인할 곳이 나왔어요. 회원에게 넘기기 전에 issues를 보고 고칠 수 있는 것은 고쳐 다시 만드세요 "
+                                    "(남은 말·말끝 잘림은 그 줄 앞뒤 확인, 같은 말 두 번은 회원 확인 후 cut_suspects, 자료 소리 없음은 소리 있는 파일로).")
                 if qnotes:
                     r["quote_notes"] = qnotes
                 if qsources:

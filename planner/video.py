@@ -443,6 +443,118 @@ def _quiet_at(db, t: float, lo: float, hi: float) -> float:
     return (a + int(np.argmin(db[a:b + 1]))) / 100.0
 
 
+def _edge_fix(db, voice, a: float, b: float, words=None) -> tuple[float, float]:
+    """자르는 구간 [a, b]의 양 끝을 실제 말소리로 다시 맞춘다(대표 점검 261203).
+    - 말끝 보호: a가 말소리 한가운데면 그 말이 끝나는 곳까지(0.35초 안) 남긴다('있죠'→'있', '좋겠습니다'→'좋겠습니').
+    - 남은 조각 지우기: b 뒤 짧은 말소리 덩어리(0.45초 미만) 다음에 쉼이 있고, 받아쓰기가 다음 낱말을 그 쉼 너머까지 늘여 적었으면
+      그 덩어리는 지울 말의 끝('다시', '…야')이라 쉼 끝까지 함께 자른다."""
+    n = len(voice)
+    i = int(a * 100)
+    if 0 <= i < n and voice[i]:
+        j = i
+        while j < n and j - i <= 35 and (voice[j] or voice[min(n - 1, j + 1)] or voice[min(n - 1, j + 2)]):
+            j += 1
+        if j - i <= 35 and j < b * 100 - 5:
+            a = j / 100.0
+    k = int(b * 100)
+    if 0 <= k < n and words is not None:
+        m = k
+        while m < n and m - k < 45 and not voice[m]:
+            m += 1
+        c0 = m
+        while m < n and m - k < 45 and voice[m]:
+            m += 1
+        g0 = m
+        while m < n and not voice[m] and m - g0 < 60:
+            m += 1
+        gap = m - g0
+        if c0 < g0 and g0 - c0 < 45 and gap >= 7 and m < n:
+            st = next((w for w in words if b - 0.15 <= float(w[0]) <= g0 / 100.0), None)
+            if st is not None and float(st[1]) > m / 100.0 - 0.02:
+                b = max(b, m / 100.0 - 0.04)
+    return a, b
+
+
+def _syl(t: str) -> int:
+    return max(1, len(_bare(t)))
+
+
+def hidden_repeats(words: list, wav: Path, model_size: str = "small", log: Callable[[str], None] = lambda m: None,
+                   limit: int = 80) -> list[dict]:
+    """받아쓰기가 '같은 말 두 번'을 한 낱말로 뭉쳐 적은 곳 찾기(대표 점검 261203: '사람의 쓴 글을 사람의 쓴 글의'가
+    '양을' 한 낱말 2.8초로 적혀 놓쳤다). 소리 길이에 비해 너무 긴 낱말이 있으면 그 앞뒤만 떼어 다시 받아쓰고,
+    거기서 같은 말이 되풀이되면 '확인할 곳'으로 돌려준다(자동으로 지우지 않음 — 강조 반복일 수도 있어서 회원에게 확인).
+    words: [(s, e, t), ...]. 돌려주는 것: [{id, s, e(지울 앞 테이크), heard, written}]"""
+    import numpy as np
+    import wave
+    sus = [i for i, w in enumerate(words) if (float(w[1]) - float(w[0])) >= 0.75 and (float(w[1]) - float(w[0])) / _syl(str(w[2])) > 0.45]
+    try:  # 낱말 안에 0.3초 넘는 쉼이 들어 있으면(머뭇거린 첫 말 뒤 쉼을 한 낱말로 적은 경우) 그것도 다시 듣는다
+        db = _db10(wav)
+        fl, ld = _levels(db)
+        vm = db > fl + 0.30 * max(ld - fl, 12.0)
+        for i, w in enumerate(words):
+            a, b = int(float(w[0]) * 100), int(float(w[1]) * 100)
+            run = best = 0
+            for v in vm[a:b]:
+                run = 0 if v else run + 1
+                best = max(best, run)
+            if best >= 30 and i not in sus:
+                sus.append(i)
+        sus.sort()
+    except Exception:  # noqa: BLE001
+        pass
+    if not sus:
+        return []
+    try:
+        from faster_whisper import WhisperModel
+        with wave.open(str(wav), "rb") as wf:
+            sr = wf.getframerate()
+            x = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+        model = WhisperModel(model_size, device="cpu", compute_type="int8", download_root=str(MODEL_DIR))
+    except Exception:  # noqa: BLE001
+        return []
+    out, seen = [], set()
+    for i in sus[:limit]:
+        a = max(0.0, float(words[max(0, i - 3)][0]) - 0.1)
+        b = float(words[i][1]) + 0.2
+        try:
+            segs, _ = model.transcribe(x[int(a * sr):int(b * sr)], language="ko", word_timestamps=True,
+                                       condition_on_previous_text=False, vad_filter=False)
+            nw = [(a + float(w.start), a + float(w.end), w.word.strip()) for sg in segs for w in (sg.words or []) if w.word.strip()]
+        except Exception:  # noqa: BLE001
+            continue
+        tok = [_bare(w[2]) for w in nw]
+        old = [_bare(str(w[2])) for w in words[max(0, i - 3):i + 1]]
+        hit = None
+        for k in (3, 2, 1):
+            for p in range(len(tok) - k):
+                q = p + k
+                for gap in (0, 1):
+                    r = q + gap
+                    if r + k > len(tok):
+                        continue
+                    A, B = tok[p:q], tok[r:r + k]
+                    same = sum(len(u) for u in A) >= 2 and all(u == v or (len(u) >= 2 and u[:-1] == v[:-1]) for u, v in zip(A, B))
+                    if same and "".join(A) not in "".join(old[:-1]):
+                        hit = (p, r)
+                        break
+                if hit:
+                    break
+            if hit:
+                break
+        if hit:
+            p, r = hit
+            s0, e0 = round(nw[p][0], 2), round(nw[r][0], 2)
+            key = (round(s0, 1), round(e0, 1))
+            if key in seen or e0 - s0 < 0.2:
+                continue
+            seen.add(key)
+            out.append({"id": f"R{len(out) + 1}", "s": s0, "e": e0, "heard": " ".join(w[2] for w in nw),
+                        "written": " ".join(str(w[2]) for w in words[max(0, i - 3):i + 1])})
+            log(f"같은 말 두 번 의심: {out[-1]['heard'][:40]}")
+    return out
+
+
 def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav: Path) -> list[tuple[float, float]] | None:
     """남길 구간을 '소리'로 정한다 (대표 촬영본 실측: 낱말 시간으로 자르면 컷 9%가 문장 끝 '다·요'를 먹었다).
     - 지울 것: choose()가 고른 추임새·NG·반복. 단 추임새는 앞뒤가 조용할 때만(붙어 있으면 자르면 앞뒤 말도 잘림)
@@ -498,6 +610,7 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
                 b = b2
         if all(id(w) in _SOFT_DROP for w in run) and (_is_voice(a) or _is_voice(b)):
             continue  # 받아쓰기 시간이 번져 경계를 못 찾음: 앞뒤 말을 먹느니 남긴다(소리 비교 단계가 다시 본다)
+        a, b = _edge_fix(db, voice, a, b, [(w.s, w.e, w.t) for w in words])
         if b > a:
             cuts.append([a, b])
     cuts.sort()
@@ -861,34 +974,86 @@ def spell(t: str) -> str:
     return re.sub(r"(?<=[가-힣])께(?=요|\b|\s|$)", lambda m: "게" if _has_rieul(t[m.start() - 1]) else "께", t)
 
 
-def items(kept: list[W], max_chars: int = 20) -> list[dict]:
-    """자막 한 줄 단위 묶음. s·e는 원본 영상 기준 시간 (편집 화면에서 줄을 빼면 이 구간을 잘라 낸다)."""
-    out, cur = [], []
+_DETS = {"그", "이", "저", "이런", "그런", "저런", "어떤", "무슨", "한", "두", "세", "몇", "모든", "각", "다른", "같은", "새", "첫", "이번", "저희", "우리", "제", "내", "너무", "정말", "진짜", "더", "아주", "매우", "가장", "제일", "막"}
+_ADN = ("하는", "되는", "있는", "없는", "같은", "라는", "다는", "이라는", "던", "할", "한", "된", "쓴", "본", "간", "온", "준", "만든")
+_GOOD = ("고", "서", "면", "는데", "지만", "요", "다", "죠", "까", "니까", "데", "은", "는", "이", "가", "을", "를", "에", "에서", "도", "만", "랑", "와", "과", "로", "으로", "까지", "부터")
 
-    def flush():
-        if cur:
-            t = _join([(0, 0, w.t, w.sp) for w in cur])
-            if t:
-                out.append({"s": round(float(cur[0].s), 3), "e": round(float(cur[-1].e), 3), "t": t})
+
+def _bad_end(w) -> bool:
+    t = _bare(w.t)
+    return t in _DETS or t.endswith("의") or any(t.endswith(x) for x in _ADN) and not any(t.endswith(g) for g in ("은", "는다", "한다"))
+
+
+def _phrase_break(cur: list, max_chars: int) -> int:
+    """줄을 넘길 때 어디서 끊을지(앞 줄에 남길 낱말 수). 끝 낱말이 뒤를 꾸미는 말이면 최대 3낱말 물러난다."""
+    if len(cur) < 2 or not _bad_end(cur[-1]):
+        return len(cur)
+    for k in range(len(cur) - 1, max(0, len(cur) - 4), -1):
+        prev = cur[k - 1]
+        gap_ok = (cur[k].s - prev.e) > 0.15
+        if not _bad_end(prev) and (gap_ok or any(_bare(prev.t).endswith(g) for g in _GOOD)):
+            if len(_join([(0, 0, x.t, x.sp) for x in cur[:k]])) >= max_chars * 0.4:
+                return k
+    return len(cur)
+
+
+def _break_cost(w, nxt) -> float:
+    """w 뒤에서 줄을 넘기는 값(작을수록 자연스러움)."""
+    t = _bare(w.t)
+    if nxt is not None and (nxt.sp is False or nxt.t.strip() in ("지", "죠", "요", "게", "네", "다")):
+        return 99.0  # '보셨을 | 지'처럼 붙은 조각은 떼지 않는다
+    gap = (nxt.s - w.e) if nxt is not None else 1.0
+    if re.search(r"[.?!]$", w.t) or gap > 0.45:
+        return 0.0
+    if _bad_end(w):
+        return 6.0  # '그 | 대본을', '사람이 쓴 글의 | 양을'처럼 꾸미는 말과 받는 말을 떼지 않는다
+    c = 3.0
+    if any(t.endswith(x) for x in ("고", "서", "면", "는데", "지만", "니까", "는데요", "어서", "해서", "요", "다", "죠")):
+        c = 0.5
+    elif any(t.endswith(x) for x in _GOOD):
+        c = 1.5
+    if nxt is not None and any(_bare(nxt.t).endswith(x) for x in _ADN) and _bare(nxt.t) not in _DETS:
+        c += 2.5  # 'AI가 | 쓴 글의'처럼 꾸미는 말 앞에서 끊으면 '누가 쓴'이 갈라진다
+    return c - min(1.0, gap * 3)
+
+
+def items(kept: list[W], max_chars: int = 20) -> list[dict]:
+    """자막 한 줄 단위 묶음. s·e는 원본 영상 기준 시간 (편집 화면에서 줄을 빼면 이 구간을 잘라 낸다).
+    한 줄 글자 수는 레퍼런스에서 잰 값 안에서, 뜻 덩어리가 끊기지 않는 자리를 골라 나눈다(대표 요청 261203)."""
+    out = []
+    # 문장(마침표·긴 쉼·받아쓰기 구간) 단위로 나눈 뒤, 문장마다 가장 자연스러운 줄 나눔을 고른다
+    sents, cur = [], []
     for i, w in enumerate(kept):
-        text = _join([(0, 0, x.t, x.sp) for x in cur])
-        long_pause = cur and (w.s - kept[i - 1].e) > 0.6
-        # 앞 낱말에 붙는 조각('보셨을'+'지')은 줄을 넘겨 떼지 않는다(대표 점검: '보셨을 | 지 모르겠는데')
-        # 받아쓰기가 띄어 적은 한 글자 어미('보셨을 지', '하는 거 죠')도 마찬가지
-        attached = w.sp is False or w.t.strip() in ("지", "죠", "요", "게", "네", "다")
-        if cur and not attached and (len(text) + 1 + len(w.t) > max_chars or long_pause):
-            # '거예요'·'합니다'처럼 문장 끝 짧은 꼬리만 다음 줄로 넘어가 0.5초 깜빡이는 걸 막는다: 조금 넘쳐도 붙인다
-            nxt = kept[i + 1] if i + 1 < len(kept) else None
-            tail = (not long_pause and len(w.t) <= 4 and len(text) + 1 + len(w.t) <= max_chars + 4
-                    and (nxt is None or (nxt.s - w.e) > 0.35 or nxt.seg != w.seg or re.search(r"[.?!]$", w.t)))
-            if not tail:
-                flush()
-                cur = []
-        cur.append(w)
-        if re.search(r"[.?!]$", w.t):
-            flush()
+        if cur and ((w.s - cur[-1].e) > 0.6 or re.search(r"[.?!]$", cur[-1].t)):
+            sents.append(cur)
             cur = []
-    flush()
+        cur.append(w)
+    if cur:
+        sents.append(cur)
+    for sen in sents:
+        n = len(sen)
+        best = [0.0] + [1e9] * n
+        back = [0] * (n + 1)
+        for j in range(1, n + 1):
+            for i in range(j - 1, -1, -1):
+                txt = _join([(0, 0, x.t, x.sp) for x in sen[i:j]])
+                L = len(txt)
+                if L > max_chars + (4 if j == n and j - i <= 2 else 0) and j - i > 1:
+                    break
+                bc = 0.0 if j == n else _break_cost(sen[j - 1], sen[j])
+                short = max(0.0, (max_chars * 0.45 - L)) * 0.35
+                cost = best[i] + bc + short + 0.8  # 줄 하나당 값: 줄이 너무 잘게 나뉘지 않게
+                if cost < best[j]:
+                    best[j], back[j] = cost, i
+        cuts, j = [], n
+        while j > 0:
+            cuts.append((back[j], j))
+            j = back[j]
+        for i, j in reversed(cuts):
+            seg = sen[i:j]
+            t = _join([(0, 0, w.t, w.sp) for w in seg])
+            if t:
+                out.append({"s": round(float(seg[0].s), 3), "e": round(float(seg[-1].e), 3), "t": t})
     return out
 
 
@@ -1346,6 +1511,12 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     # 자막 한 줄 글자 수는 스타일(레퍼런스에서 잰 값)을 따른다(전에는 늘 20자: 대표 편집본은 한 줄 평균 14자라 줄이 길었다)
     mc = int((((look or {}).get("subtitle") or {}).get("max_chars")) or 20)
     its, ivs = drop_ghost_lines(items(kept, max(8, min(30, mc))), ivs)
+    try:  # 받아쓰기가 뭉쳐 적은 '같은 말 두 번' 찾기(확인받을 곳, 자동으로 지우지 않음)
+        step("check"); log("같은 말을 두 번 한 곳이 있는지 소리로 다시 확인하는 중…")
+        sus = hidden_repeats([(w.s, w.e, w.t) for w in words], wav, model_size, log)
+        (work / "repeat_suspects.json").write_text(json.dumps(sus, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
     (work / "edit.json").write_text(json.dumps({"source": str(joined), "style": style_name, "total": total,
                                                  "intervals": ivs, "items": its, "words": len(words),
                                                  "kept": len(kept)}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1363,7 +1534,12 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     if bad:
         log(f"점검: 말이 잘린 자막 줄 {len(bad)}개 — " + ", ".join(f"{b['line']}번" for b in bad[:5]))
     step("done")
-    return {**res, "before": round(float(total), 1), "cut_check": {"lines_with_cut_speech": len(bad), "examples": bad[:8]}}
+    try:
+        pdc = pd_check(Path(res.get("final") or out / "최종.mp4"), its, ivs, [], [], [], work, log)
+    except Exception as e:  # noqa: BLE001
+        pdc = {"ok": None, "error": str(e)[:200]}
+    return {**res, "before": round(float(total), 1), "cut_check": {"lines_with_cut_speech": len(bad), "examples": bad[:8]},
+            "pd_check": pdc}
 
 
 def load_edit(out_folder: str) -> dict:
@@ -1371,6 +1547,22 @@ def load_edit(out_folder: str) -> dict:
     d = json.loads((Path(out_folder) / "작업" / "edit.json").read_text(encoding="utf-8"))
     return {"items": d["items"], "style": d["style"], "before": d["total"],
             "after": round(sum(b - a for a, b in d["intervals"]), 1)}
+
+
+def _word_time(out: Path, it: dict, word: str) -> float:
+    """자막 줄 안에서 이 낱말이 시작하는 촬영본 시간(받아쓴 낱말 기준). 못 찾으면 줄 시작."""
+    s0, e0 = float(it["s"]), float(it["e"])
+    key = _bare(word)
+    try:
+        ws = json.loads((out / "작업" / "words.json").read_text(encoding="utf-8"))
+        ws = [w for w in ws if s0 - 0.05 <= float(w[0]) <= e0 + 0.05]
+        for k in range(len(ws)):
+            cat = "".join(_bare(str(w[2])) for w in ws[k:k + 4])
+            if key and cat.startswith(key):
+                return round(max(s0, float(ws[k][0]) - 0.05), 3)
+    except Exception:  # noqa: BLE001
+        pass
+    return s0
 
 
 def _after_time(out: Path, it: dict, after: str) -> float:
@@ -1478,7 +1670,13 @@ def apply_holds(holds, subs, extras, inserts, zooms):
         if rest:
             split.append((T, b, rest, *r))
     subs = [(S(a), S(b, True), *r) for a, b, *r in split]  # 끝이 멈춤 자리와 같으면 멈춤 앞에서 끝난다
-    extras = [(S(a), S(b, True), *r) for a, b, *r in (extras or [])]
+    def _clip(a, b, r):  # 강조 문구는 멈춤을 넘어 이어지지 않게(멈춘 8.7초 내내 강조 자막이 남아 있었다 — 대표 점검 261203)
+        if r and r[-1] in ("emph", "emphkind"):
+            T = next((T for T, _ in holds if a + 0.01 < T < b - 0.01), None)
+            if T is not None:
+                return a, T
+        return a, b
+    extras = [(S(a2), S(b2, True), *r) for a, b, *r in (extras or []) for a2, b2 in [_clip(a, b, r)]]
     out = []
     for x in inserts:
         own = bool(x.get("hold")) and x.get("kind", "full") != "overlay"
@@ -1532,9 +1730,18 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
                 keep.append(k)
         else:
             cuts.append((float(it["s"]) - 0.04, float(it["e"]) + 0.04))
+    for a, b in d.get("extra_cuts") or []:  # 회원이 확인한 '같은 말 두 번'의 앞 테이크
+        cuts.append((float(a), float(b)))
     db = _db10(work / "voice.wav") if cuts and (work / "voice.wav").exists() else None
     if db is not None:  # 뺀 줄의 경계도 말소리가 아니라 조용한 자리에서
         cuts = [(_quiet_at(db, a + 0.04, -0.12, 0.05), _quiet_at(db, b - 0.04, -0.05, 0.15)) for a, b in cuts]
+        try:  # 뺀 줄 경계도 실제 말소리로(말끝 보호·남은 조각 지우기)
+            fl, ld = _levels(db)
+            vmask = db > fl + 0.30 * max(ld - fl, 12.0)
+            ws = json.loads((work / "words.json").read_text(encoding="utf-8"))
+            cuts = [_edge_fix(db, vmask, a, b, ws) for a, b in cuts]
+        except Exception:  # noqa: BLE001
+            pass
     ivs = quant(drop_ranges([tuple(x) for x in d["intervals"]], cuts), out_fps(Path(d["source"])))
     if not ivs:
         raise RuntimeError("남은 장면이 없어요. 한 줄 이상은 남겨 주세요.")
@@ -1543,6 +1750,12 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
     d2 = dict(d, intervals=ivs, items=keep)
     lost: list = []
     ins, zms = plan_inserts(d2, look, out.parent, lost)
+    from . import compose as _C
+    mute = [Path(x["file"]).name for x in ins if x.get("hold") and x.get("file") and not _C._has_audio(x["file"])]
+    if mute and not d.get("allow_mute_hold"):
+        # 말을 멈추고 보여 주는 자료인데 소리가 없으면 그 몇 초가 무음이 된다(대표 점검 261203: 컨퍼런스 녹화본에 소리 트랙이 없었다)
+        raise RuntimeError(f"말을 멈추고 보여 주는 자료에 소리가 없어요: {', '.join(mute[:3])}. 소리가 있는 파일로 바꾸거나"
+                           " (원본 장면 가져오기로 소리까지 받기) 그 자료를 말 위에 겹쳐 보여 주기(hold 없이)로 바꿔 주세요.")
     if lost:
         log(f"자료를 찾지 못해 건너뛰었어요: {', '.join(lost[:3])}")
     subs, ex = place(keep, ivs), overlays(keep, ivs)
@@ -1555,8 +1768,91 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
     (work / "edit.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     bad = cut_check(keep, ivs, silences(work / "voice.wav")) if (work / "voice.wav").exists() else []
     res["cut_check"] = {"lines_with_cut_speech": len(bad), "examples": bad[:8]}
+    try:
+        res["pd_check"] = pd_check(Path(res.get("final") or out / "최종.mp4"), keep, ivs, holds, ins, ex, work, log)
+    except Exception as e:  # noqa: BLE001
+        res["pd_check"] = {"ok": None, "error": str(e)[:200]}
     return {**res, "before": round(float(d["total"]), 1), "inserted": len(ins), "zooms": len(zms),
             **({"inserts_missing": lost} if lost else {})}
+
+
+FILLER_LEFT = {"다시", "아", "어", "음", "에", "그", "엄", "으"}
+
+
+def pd_check(final: Path, items_: list[dict], ivs, holds, ins, extras, work: Path,
+             log: Callable[[str], None] = lambda m: None, model_size: str = "small") -> dict:
+    """PD 검수(대표 요청 261203): 완성본을 다시 듣고(받아쓰기) 의도한 자막과 맞춰 본다.
+    - 남은 말: 자른 자리 근처에 '다시'·'어' 같은 조각이 들리는지
+    - 말끝 잘림: 자른 자리 바로 앞 낱말이 끝까지 들리는지
+    - 같은 말 두 번: 완성본에서 같은 말이 연달아 들리는지
+    - 멈추고 보여 주는 자료: 그동안 소리가 나는지
+    - 강조 자막이 멈춤을 넘어 남는지
+    문제가 없으면 ok True. 회원에게 넘기기 전에 Claude가 issues를 보고 고친다."""
+    import numpy as np
+    import wave
+    from difflib import SequenceMatcher
+    log("PD 검수: 완성본을 다시 들으며 점검하는 중…")
+    qa = work / "qa.wav"
+    _run([ffmpeg(), "-y", "-i", str(final), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(qa)])
+    with wave.open(str(qa), "rb") as wf:
+        x = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    from faster_whisper import WhisperModel
+    model = WhisperModel(model_size, device="cpu", compute_type="int8", download_root=str(MODEL_DIR))
+    segs, _ = model.transcribe(x, language="ko", word_timestamps=True, condition_on_previous_text=False, vad_filter=False)
+    heard = [(float(w.start), float(w.end), w.word.strip()) for sg in segs for w in (sg.words or []) if w.word.strip()]
+    issues: list[dict] = []
+    # 자른 자리(완성본 시간)
+    def shift(t):
+        return t + sum(D for T, D in (holds or []) if t > T + 1e-6)
+    joins, acc = [], 0.0
+    for a, b in ivs:
+        acc += b - a
+        joins.append(shift(acc))
+    ht = [_bare(w[2]) for w in heard]
+    want = [_bare(t) for it in items_ for t in str(it.get("t") or "").split()]
+    sm = SequenceMatcher(None, want, ht, autojunk=False)
+    def near_join(t, r=0.6):
+        return any(abs(t - j) <= r for j in joins)
+    def mmss(t):
+        return f"{int(t // 60)}:{int(t % 60):02d}"
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag in ("insert", "replace"):
+            for k in range(j1, j2):
+                w = heard[k]
+                if ht[k] in FILLER_LEFT and near_join(w[0]):
+                    issues.append({"kind": "남은 말", "at": mmss(w[0]), "t": round(w[0], 2), "heard": w[2],
+                                   "fix": "자른 자리 뒤에 지울 말 조각이 남았어요"})
+        if tag == "replace" and i2 - i1 == 1 and j2 - j1 == 1:
+            a, b = want[i1], ht[j1]
+            if len(a) >= 2 and len(b) < len(a) and a.startswith(b) and near_join(heard[j1][1], 0.5):
+                issues.append({"kind": "말끝 잘림", "at": mmss(heard[j1][0]), "t": round(heard[j1][0], 2),
+                               "heard": heard[j1][2], "want": a, "fix": "자른 자리 앞 말의 끝음이 잘렸어요"})
+    for k in range(len(ht) - 3):  # 같은 말 연달아(2낱말 이상, 사이에 한 낱말까지)
+        for g in (2, 3):
+            if ht[k] and ht[k:k + 2] == ht[k + g:k + g + 2] and len("".join(ht[k:k + 2])) >= 4:
+                issues.append({"kind": "같은 말 두 번", "at": mmss(heard[k][0]), "t": round(heard[k][0], 2),
+                               "heard": " ".join(w[2] for w in heard[k:k + g + 2])})
+                break
+    speech_rms = float(np.median([np.sqrt(np.mean(x[int(w[0] * 16000):int(w[1] * 16000)] ** 2) + 1e-12) for w in heard[:400] if w[1] - w[0] > 0.08] or [0.05]))
+    for it in ins or []:  # 멈추고 보여 주는 자료의 소리(말소리 크기의 15%도 안 되면 소리 없음)
+        if it.get("hold"):
+            a, b = int(float(it["at"]) * 16000), int((float(it["at"]) + float(it["dur"])) * 16000)
+            seg = x[a:b]
+            if len(seg) and float(np.sqrt(np.mean(seg ** 2))) < 0.15 * speech_rms:
+                issues.append({"kind": "자료 소리 없음", "at": mmss(float(it["at"])), "t": float(it["at"]),
+                               "fix": "말을 멈추고 보여 주는 동안 소리가 안 나요"})
+    for a, b, *r in extras or []:
+        if r and r[-1] == "emph" and any(a < T < b and b - a > 4 for T, _ in (holds or [])):
+            issues.append({"kind": "강조 자막이 멈춤을 넘음", "at": mmss(a), "t": a})
+    rep = {"ok": not issues, "issues": issues[:40], "heard_words": len(heard)}
+    try:
+        (work / "pd_heard.json").write_text(json.dumps([[round(a, 2), round(b, 2), t] for a, b, t in heard], ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    (work / "pd_check.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    log("PD 검수: " + ("문제 없음" if not issues else f"확인할 곳 {len(issues)}개"))
+    return rep
+
 
 
 def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
@@ -1888,7 +2184,7 @@ def _fc(ff: str, args_before: list[str], script: Path, args_after: list[str]) ->
 
 def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters=None,
                    log: Callable[[str], None] = print, inserts=None, zoom=None, style: str | None = None,
-                   render: bool = True, color=None, emphasis_kind=None) -> dict:
+                   render: bool = True, color=None, emphasis_kind=None, cut_suspects=None) -> dict:
     """자막 줄 번호(1부터)로 한꺼번에 고쳐 다시 만든다. drop: 뺄 줄, fix: {번호: 고친 글},
     emphasis: {번호: 위쪽 강조 문구}, chapters: {번호: 챕터 이름}. 없는 번호는 알려 주고 건너뛴다."""
     d = load_edit(out_folder)
@@ -1937,6 +2233,22 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
         if i is not None:
             c = str(v or "").strip()
             its[i]["color"] = {"yellow": "#FFE14D", "노랑": "#FFE14D", "red": "#FF4B4B", "빨강": "#FF4B4B"}.get(c, c)
+    if cut_suspects:  # 확인받은 '같은 말 두 번' → 앞 테이크를 잘라 낼 구간으로 저장
+        work = Path(out_folder) / "작업"
+        try:
+            sus = {x["id"]: x for x in json.loads((work / "repeat_suspects.json").read_text(encoding="utf-8"))}
+        except (OSError, ValueError):
+            sus = {}
+        dj = json.loads((work / "edit.json").read_text(encoding="utf-8"))
+        ex = [list(x) for x in dj.get("extra_cuts") or []]
+        for k in cut_suspects:
+            x = sus.get(str(k).strip().upper())
+            if x and [x["s"], x["e"]] not in ex:
+                ex.append([x["s"], x["e"]])
+            elif not x:
+                missing.append(str(k))
+        dj["extra_cuts"] = ex
+        (work / "edit.json").write_text(json.dumps(dj, ensure_ascii=False, indent=1), encoding="utf-8")
     if inserts is not None or zoom is not None or style:  # 끼워 넣기·확대·스타일은 edit.json에 남겨 다시 만들 때도 유지
         work = Path(out_folder) / "작업"
         dj = json.loads((work / "edit.json").read_text(encoding="utf-8"))
@@ -1950,6 +2262,16 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
                     se = at_line(x["line"])
                     if se:
                         s0 = se[0]
+                        li = its[idx(x["line"])]
+                        if x.get("hold") and not str(x.get("after") or "").strip():
+                            # 말 멈추고 보여 주기는 '들어보시죠·보시죠' 같은 말이 끝난 뒤에(대표 점검 261203: 줄 나눔이 바뀌자
+                            # '미스터비스트의 | 답변부터 들어보시죠' 줄 앞에 들어가 말이 끊기고 자료 뒤에 '들어보시죠'가 나왔다)
+                            cue = re.search(r"(들어\s*보시죠|보시죠|보실까요|보겠습니다|들어\s*볼게요|보세요|볼까요)", str(li.get("t") or ""))
+                            if cue:
+                                x = {**x, "after": cue.group(1)}
+                        if str(x.get("word") or "").strip() and not str(x.get("after") or "").strip():
+                            # 사진·자료가 그 낱말을 말하는 순간에(개선판 기본: '금 시세'라고 할 때 금 사진)
+                            s0 = _word_time(Path(out_folder), li, str(x["word"]))
                         if str(x.get("after") or "").strip():  # 그 줄 안의 이 말이 끝난 뒤에(줄 중간에서 멈출 때: '한 번 보시죠 | 미스터…')
                             s0 = _after_time(Path(out_folder), its[idx(x["line"])], str(x["after"]))
                         x2 = {**x, "s": s0}

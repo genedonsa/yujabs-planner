@@ -608,6 +608,22 @@ def pace(x: np.ndarray, segs: list[dict] | None = None, sr: int = 16000) -> dict
     return out
 
 
+def exact_cuts(src: Path) -> dict:
+    """컷을 프레임 하나도 건너뛰지 않고 찾는다(261203: 1초 2장으로는 0.5초보다 짧은 컷을 놓쳤다).
+    ffmpeg가 모든 프레임의 장면 변화 점수를 재서 0.3이 넘는 프레임 시간을 돌려준다. 컷 사이 장면 길이 분포도 함께."""
+    import re as _re
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(src), "-an", "-vf", "scale=480:-2,select='gt(scene,0.30)',showinfo",
+                        "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    ts = [float(m) for m in _re.findall(r"pts_time:([\d.]+)", r.stderr or "")]
+    ts = [t for k, t in enumerate(ts) if k == 0 or t - ts[k - 1] > 0.12]
+    info = probe(src)
+    shots = np.diff([0.0] + ts + [float(info["duration"])]) if info.get("duration") else np.array([])
+    return {"times": [round(t, 3) for t in ts[:3000]], "per_min": round(len(ts) / max(1e-6, info["duration"] / 60), 2),
+            "shot_median": round(float(np.median(shots)), 2) if len(shots) else 0,
+            "shot_p10": round(float(np.percentile(shots, 10)), 2) if len(shots) else 0,
+            "shot_p90": round(float(np.percentile(shots, 90)), 2) if len(shots) else 0}
+
+
 def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = print) -> dict:
     """레퍼런스 영상 하나를 재서 report.json + 대표 장면 사진을 남긴다."""
     src, out = Path(src), Path(out_dir)
@@ -679,6 +695,13 @@ def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = p
     log("처음부터 끝까지 전체 흐름 사진 만드는 중…")
     tl = timeline(src, out, info["duration"], log)
     ct = cuts(fs)
+    try:  # 모든 프레임으로 컷을 다시(더 정확한 값으로 바꾼다)
+        log("컷을 프레임 단위로 다시 찾는 중…")
+        ex = exact_cuts(src)
+        if ex.get("times") is not None:
+            ct = {**ct, **ex, "method": "all_frames"}
+    except Exception:  # noqa: BLE001
+        pass
     rep = {"source": str(src), "duration": round(info["duration"], 1), "size": [info["w"], info["h"]],
            "a_roll_share": round(kind.count("a") / len(kind), 2) if kind else 0,
            "broll": {"full_per_min": round(len(full) / mins, 2), "popup_per_min": round(len(pops) / mins, 2),
