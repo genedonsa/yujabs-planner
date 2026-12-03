@@ -2,6 +2,9 @@
 import wave
 from pathlib import Path
 
+import shutil
+import subprocess
+
 import numpy as np
 
 from planner import video as V
@@ -259,3 +262,28 @@ def test_ghost_line_and_blip_removed():
     assert [i["t"] for i in out] == ["남는 줄", "다음 줄"] and (3.05, 3.27) not in iv2
     its2 = [{"s": 0.0, "e": 6.5, "t": "앞 테이크는 지우고 다시 말한 것만"}]
     assert V.drop_ghost_lines(its2, [(4.4, 6.5)])[0] == its2  # 다시 말한 부분이 남았으면 줄은 그대로
+
+
+def test_hold_shifts_everything_after(tmp_path):
+    holds = V.hold_list([{"at": 10.0, "dur": 8.0, "hold": True, "kind": "full"}, {"at": 3.0, "dur": 2.0, "kind": "full"}])
+    assert holds == [(10.0, 8.0)]
+    subs, ex, ins, zm = V.apply_holds(holds, [(8.0, 10.0, "들어보시죠"), (10.0, 12.0, "다음 줄")], [(10.0, 12.0, "강조", "emph")],
+                                      [{"at": 10.0, "dur": 8.0, "hold": True, "kind": "full"}, {"at": 11.0, "dur": 3, "kind": "mg"}],
+                                      [(11.0, 11.5)])
+    assert subs == [(8.0, 10.0, "들어보시죠"), (18.0, 20.0, "다음 줄")] and ex[0][:2] == (18.0, 20.0)
+    assert ins[0]["at"] == 10.0 and ins[0]["pip"] is False and ins[1]["at"] == 19.0 and zm == [(19.0, 19.5)]
+    if not shutil.which("ffmpeg"):
+        return
+    src = tmp_path / "c.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=1920x1080:r=30:d=3", "-f", "lavfi", "-i",
+                    "sine=r=48000:d=3", "-shortest", "-c:v", "libx264", "-c:a", "aac", str(src)], check=True)
+    out = V._insert_holds(V.ffmpeg(), src, [(1.0, 2.0)], 30, tmp_path)
+    assert abs(V._duration(out) - 5.0) < 0.15
+
+
+def test_line_color_for_quotes(tmp_path):
+    its = [{"s": 0, "e": 2, "t": "보통 줄"}, {"s": 2, "e": 4, "t": "이거 AI로 딸깍해서", "color": "#FFE14D"}]
+    ex = V.overlays(its, [(0, 4)])
+    V.write_subs(V.place(its, [(0, 4)]), tmp_path, V.STYLES["유잡스 기본"], extras=ex, look={"subtitle": {"box": True}})
+    ds = [l for l in (tmp_path / "자막.ass").read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue")]
+    assert ds[0].endswith(",보통 줄") and "\\c&H004DE1FF&}이거 AI로" in ds[1] and len(ds) == 2
