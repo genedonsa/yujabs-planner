@@ -1264,6 +1264,28 @@ def load_edit(out_folder: str) -> dict:
             "after": round(sum(b - a for a, b in d["intervals"]), 1)}
 
 
+def _after_time(out: Path, it: dict, after: str) -> float:
+    """자막 줄 안에서 after 말이 끝나는 촬영본 시간. 받아쓴 낱말(words.json)이 있으면 그 낱말 사이, 없으면 글자 비율."""
+    s0, e0, txt = float(it["s"]), float(it["e"]), str(it.get("t") or "")
+    key = _bare(after)
+    try:
+        ws = json.loads((out / "작업" / "words.json").read_text(encoding="utf-8"))
+        ws = [w for w in ws if s0 - 0.05 <= float(w[0]) and float(w[1]) <= e0 + 0.3]
+        acc = ""
+        for k, w in enumerate(ws):
+            acc += _bare(str(w[2]))
+            if key and acc.endswith(key):
+                nxt = float(ws[k + 1][0]) if k + 1 < len(ws) else float(w[1])
+                return round((float(w[1]) + nxt) / 2, 3)
+    except Exception:  # noqa: BLE001
+        pass
+    bt = _bare(txt)
+    j = bt.find(key)
+    if j < 0 or not bt:
+        return s0
+    return round(s0 + (e0 - s0) * (j + len(key)) / len(bt), 3)
+
+
 def hold_list(ins: list[dict]) -> list[tuple[float, float]]:
     """말을 멈추고 자료만 보여 줄 곳(완성본 시간, 길이). 미루기 전 시간 기준."""
     return sorted((float(x["at"]), float(x["dur"])) for x in ins if x.get("hold") and x.get("kind", "full") != "overlay")
@@ -1280,7 +1302,27 @@ def hold_shift(holds: list[tuple[float, float]], t: float, own: bool = False) ->
 
 def apply_holds(holds, subs, extras, inserts, zooms):
     S = lambda t, own=False: round(hold_shift(holds, float(t), own), 3)  # noqa: E731
-    subs = [(S(a), S(b, True), *r) for a, b, *r in subs]  # 끝이 멈춤 자리와 같으면 멈춤 앞에서 끝난다
+    # 멈춤 자리가 자막 줄 한가운데면(after로 줄 중간에서 멈춘 경우) 그 말까지와 나머지로 나눈다
+    cut_txt = {round(float(x["at"]), 3): str(x.get("after") or "") for x in inserts if x.get("hold")}
+    split = []
+    for a, b, t, *r in subs:
+        T = next((T for T, _ in holds if a + 0.05 < T < b - 0.05), None)
+        if T is None:
+            split.append((a, b, t, *r))
+            continue
+        key = cut_txt.get(round(T, 3)) or ""
+        j = t.find(key) if key else -1
+        if j < 0:  # 글자 비율로
+            j, key = int(len(t) * (T - a) / max(b - a, 1e-3)), ""
+        k = j + len(key)
+        while k < len(t) and t[k] not in " ":
+            k += 1
+        first, rest = t[:k].strip(), t[k:].strip()
+        if first:
+            split.append((a, T, first, *r))
+        if rest:
+            split.append((T, b, rest, *r))
+    subs = [(S(a), S(b, True), *r) for a, b, *r in split]  # 끝이 멈춤 자리와 같으면 멈춤 앞에서 끝난다
     extras = [(S(a), S(b, True), *r) for a, b, *r in (extras or [])]
     out = []
     for x in inserts:
@@ -1405,7 +1447,7 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
         out.append({"kind": x.get("kind") or "full", "file": str(f), "at": round(at, 2),
                     "dur": float(x.get("dur") or avg), "start": float(x.get("start") or 0),
                     "label": x.get("label") or "", "subs": x.get("subs") or [],
-                    **{k: x[k] for k in ("x", "y", "frame", "scale", "pip", "crop", "keywords", "aspect", "focus_x", "tilt", "sfx", "variant", "hold") if k in x}})
+                    **{k: x[k] for k in ("x", "y", "frame", "scale", "pip", "crop", "keywords", "aspect", "focus_x", "tilt", "sfx", "variant", "hold", "after") if k in x}})
     for a, b in d.get("zooms") or []:
         zooms.append((round(_remap(float(a), ivs), 2), round(_remap(float(b), ivs), 2)))
     return sorted(out, key=lambda z: z["at"]), zooms
@@ -1718,7 +1760,10 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
                 if isinstance(x, dict) and (x.get("file") or x.get("kind") == "mg" or x.get("mg")) and x.get("line"):
                     se = at_line(x["line"])
                     if se:
-                        keep_ins.append({**x, "s": se[0]})
+                        s0 = se[0]
+                        if str(x.get("after") or "").strip():  # 그 줄 안의 이 말이 끝난 뒤에(줄 중간에서 멈출 때: '한 번 보시죠 | 미스터…')
+                            s0 = _after_time(Path(out_folder), its[idx(x["line"])], str(x["after"]))
+                        keep_ins.append({**x, "s": s0})
             dj["inserts"] = keep_ins
         if zoom is not None:
             dj["zooms"] = [list(se) for se in (at_line(z) for z in zoom) if se]
