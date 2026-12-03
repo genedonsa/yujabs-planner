@@ -227,7 +227,9 @@ def card_height(n: dict, w: int, tall: bool) -> int:
         h += 52
     if n.get("red"):
         h += 54
-    h += 40 * len(n.get("lines") or [])
+    h += sum(62 if str(ln if isinstance(ln, str) else ln.get("text", "")).startswith("▶") else 40 for ln in n.get("lines") or [])
+    if n.get("search"):
+        h += 84
     return max(h, 120)
 
 
@@ -302,10 +304,15 @@ def draw_card(cv: Canvas, n: dict, box, t: float, base_alpha: float = 1.0):
             d.rounded_rectangle(((x0 + x1) / 2 - pw / 2, y, (x0 + x1) / 2 + pw / 2, y + 56), 28, fill=BLACK)
             _text_c(d, ((x0 + x1) / 2, y + 28), str(n["pill"]), F(32, "b"), WHITE)
             y += 76
+        if n.get("search"):  # 검색창 모양(레퍼런스 'AI로 필요한 장면 찾기'의 세 번째 카드)
+            q = str(n["search"])
+            d.rounded_rectangle((x0 + 24, y, x1 - 24, y + 56), 28, outline=BLACK, width=4, fill=WHITE)
+            _text_c(d, ((x0 + x1) / 2, y + 28), q, _fit(d, q, 26, "b", w - 80), BLACK)
+            y += 84
         if n.get("text"):
             _text_c(d, ((x0 + x1) / 2, y + 24), str(n["text"]), _fit(d, str(n["text"]), int(n.get("text_size") or 42), "m", w - 40), tc)
             y += 56
-        if n.get("red"):
+        if n.get("red") and not n.get("red_last"):
             rc = WHITE if fill == RED else RED
             _text_c(d, ((x0 + x1) / 2, y + 24), str(n["red"]), _fit(d, str(n["red"]), int(n.get("red_size") or 46), "bhs", w - 40), rc)
             y += 58
@@ -314,8 +321,23 @@ def draw_card(cv: Canvas, n: dict, box, t: float, base_alpha: float = 1.0):
             la = 1.0 if isinstance(ln, str) else _a(t, ln.get("at"))
             if la > 0:
                 col = _rgb(None if isinstance(ln, str) else ln.get("color"), tc)
+                hl = (not isinstance(ln, str)) and ln.get("highlight") and (ln.get("highlight_at") is None or t >= float(ln["highlight_at"]))
+                if lt.startswith("▶"):  # 유튜브 아이콘 + 결과 한 줄(회색 띠)
+                    lt = lt.lstrip("▶ ").strip()
+                    d.rounded_rectangle((x0 + 24, y - 6, x1 - 24, y + 46), 8, fill=(238, 238, 238, int(255 * la)))
+                    icon(d, "youtube", x0 + 62, y + 20, 40)
+                    _text_c(d, ((x0 + x1) / 2 + 30, y + 20), lt, _fit(d, lt, 26, "b", w - 130), col + (int(255 * la),))
+                    y += 62
+                    continue
+                if hl:
+                    f_ = _fit(d, lt, 30, "sb", w - 40)
+                    tw = d.textlength(lt, font=f_)
+                    d.rectangle(((x0 + x1) / 2 - tw / 2 - 8, y + 2, (x0 + x1) / 2 + tw / 2 + 8, y + 36), fill=YEL + (int(255 * la),))
                 _text_c(d, ((x0 + x1) / 2, y + 18), lt, _fit(d, lt, 30, "sb", w - 40), col + (int(255 * la),))
             y += 40
+        if n.get("red") and n.get("red_last"):
+            rc = WHITE if fill == RED else RED
+            _text_c(d, ((x0 + x1) / 2, y + 30), str(n["red"]), _fit(d, str(n["red"]), int(n.get("red_size") or 40), "bhs", w - 40), rc)
 
     cv.layer(a, body, dy=14 * (1 - a))
     mk = n.get("mark")
@@ -493,7 +515,8 @@ def layout_flow(cv: Canvas, data: dict, t: float):
             b = boxes[int(k)]
             xy = ((b[0] + b[2]) / 2, b[3] + 38)
         else:
-            xy = (W / 2, max(bb[3] for bb in boxes.values()) + 40 if boxes else 820)
+            small = any(isinstance(x, dict) and x.get("under") is not None for x in data.get("notes") or [])
+            xy = (W / 2, max(bb[3] for bb in boxes.values()) + (100 if small else 40) if boxes else 820)
         big = k is None
         cv.layer(a, lambda d, l, xy=xy, s=str(nt.get("text", "")), c=_rgb(nt.get("color"), YEL), big=big:
                  _text_c(d, xy, s, F(int(nt.get("size", 44 if big else 30)), "bhs" if big else "b"), c, stroke=3 if big else 2))
@@ -541,6 +564,11 @@ def layout_panel(cv: Canvas, data: dict, t: float):
                 d.rounded_rectangle(box, 18, fill=(48, 48, 48))
                 draw_grid(d, n, box, t)
             cv.layer(a, gridbox)
+            if n.get("dim_at") is not None:  # 복제 불가 쪽이 나오면 AI 영상 판을 어둡게
+                cv.layer(_a(t, n["dim_at"], 0.3) * 0.65, lambda d, l, box=box: d.rounded_rectangle(box, 18, fill=(20, 20, 20, 255)))
+            if n.get("mark"):
+                ma = _a(t, n.get("mark_at", n.get("at")), 0.25)
+                cv.layer(ma, lambda d, l, box=box, mk=n["mark"]: icon(d, "x" if mk == "x" else "o", box[2] - 30, box[1] + 30, 58))
         else:
             nn = dict(n)
             if nn.get("small") and nn.get("red"):
@@ -579,11 +607,31 @@ def draw_panel_box(cv: Canvas, n: dict, box, t: float):
             d.rounded_rectangle(box, 18, outline=bcol, width=11)
         tc = WHITE if fill in (GREEN, RED) else BLACK
         cx = (x0 + x1) / 2
+        sw = n.get("swap") if isinstance(n.get("swap"), dict) else None
+        txt = str(sw.get("text")) if sw and sw.get("at") is not None and t >= float(sw["at"]) else str(n.get("text", ""))
         if n.get("small") and n.get("red"):
             _text_c(d, (cx, y0 + 62), str(n["small"]), F(34, "bhs"), tc)
             _text_c(d, (cx, y0 + 128), str(n["red"]), _fit(d, str(n["red"]), 62, "bhs", x1 - x0 - 50), RED)
+        elif n.get("icon"):  # 사람 아이콘 + 굵은 글 + 아래 빨간 글(레퍼런스 '진짜 크리에이터 / 가치가 더 빛난다')
+            ih = (y1 - y0) * 0.7
+            icon(d, str(n["icon"]), x0 + 40 + ih / 2, (y0 + y1) / 2, ih)
+            tx = x0 + 70 + ih + (x1 - x0 - 70 - ih) / 2 - 20
+            if n.get("red"):
+                _text_c(d, (tx, y0 + (y1 - y0) * 0.36), txt, _fit(d, txt, 46, "bhs", x1 - x0 - ih - 110), tc)
+                _text_c(d, (tx, y0 + (y1 - y0) * 0.7), str(n["red"]), _fit(d, str(n["red"]), 34, "b", x1 - x0 - ih - 110), RED)
+            else:
+                _text_c(d, (tx, (y0 + y1) / 2), txt, _fit(d, txt, 50, "bhs", x1 - x0 - ih - 110), tc)
+        elif n.get("red_part") and str(n["red_part"]) in txt:  # 'AI는 보조 도구'처럼 일부만 빨갛게
+            f_ = _fit(d, txt, int(n.get("size", 56)), "bhs", x1 - x0 - 50)
+            i = txt.index(str(n["red_part"]))
+            segs = [(txt[:i], tc), (str(n["red_part"]), RED), (txt[i + len(str(n["red_part"])):], tc)]
+            tw = sum(d.textlength(sg, font=f_) for sg, _ in segs)
+            xx = cx - tw / 2
+            for sg, col in segs:
+                if sg:
+                    d.text((xx, (y0 + y1) / 2), sg, font=f_, fill=col, anchor="lm")
+                    xx += d.textlength(sg, font=f_)
         else:
-            txt = str(n.get("text", ""))
             _text_c(d, (cx, (y0 + y1) / 2), txt, _fit(d, txt, int(n.get("size", 56)), "bhs", x1 - x0 - 50), tc)
     cv.layer(a, body, dy=12 * (1 - a))
     mk = n.get("mark")
@@ -638,9 +686,11 @@ def layout_count(cv: Canvas, data: dict, t: float):
         if bl.get("text"):
             ta = _a(t, ba + n * step + 0.2)
             cv.layer(ta, lambda d, l: _text_c(d, (W / 2, 640), str(bl["text"]), F(52), WHITE, stroke=3))
-    if data.get("side"):  # 왼쪽 작은 칩(예: '1년 = 8,760시간')
+    if data.get("side"):  # 왼쪽 작은 칩(예: '1년 = 8,760시간') — 연도 칸이 나오면 사라진다
         sd = data["side"]
-        cv.layer(_a(t, sd.get("at")), lambda d, l: (d.rounded_rectangle((300, 470, 370, 530), 8, fill=WHITE),
+        bl_at = float((data.get("blocks") or {}).get("at", 1e9)) if isinstance(data.get("blocks"), dict) else 1e9
+        sa = _a(t, sd.get("at")) * (1.0 - _a(t, bl_at - 0.4, 0.3))
+        cv.layer(sa, lambda d, l: (d.rounded_rectangle((300, 470, 370, 530), 8, fill=WHITE),
                                                     _text_c(d, (335, 500), str(sd.get("chip", "")), F(26, "b"), BLACK),
                                                     d.text((390, 500), str(sd.get("text", "")), font=F(30, "sb"), fill=WHITE, anchor="lm")))
 
