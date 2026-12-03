@@ -6,7 +6,7 @@ def test_short_tail_joins_previous_line():
     ws = [W(0, .5, "그리고", 0), W(.5, 1, "막상", 0), W(1, 1.4, "봤는데", 0), W(1.4, 1.8, "영상이", 0),
           W(1.8, 2.1, "너무", 0), W(2.1, 2.5, "구린", 0), W(2.5, 2.9, "거예요", 0), W(3.5, 4, "그래서", 1)]
     lines = [x["t"] for x in items(ws)]
-    assert lines[0].endswith("거예요") and "거예요" not in lines[1:]
+    assert "거예요" not in lines and any(l.endswith("거예요") for l in lines)  # 꼬리만 홀로 깜빡이지 않는다
 
 
 def test_no_overlapping_subtitles():

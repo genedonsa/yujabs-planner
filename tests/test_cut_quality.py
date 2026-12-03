@@ -398,3 +398,27 @@ def test_logo_only_on_talking_scenes(tmp_path):
     lg = [l for l in (tmp_path / "자막.ass").read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue") and ",Logo," in l]
     spans = [(l.split(",")[1], l.split(",")[2]) for l in lg]
     assert spans[0] == ("0:00:00.00", "0:00:02.00") and spans[1][0] == "0:00:05.00" and spans[1][1] == "0:00:07.00"
+
+
+def test_subtitle_lines_keep_meaning_chunks():
+    """261203: 꾸미는 말과 받는 말('AI가 쓴 글의 양이')을 줄 경계로 떼지 않는다."""
+    txt = "최근에 보니까 AI가 쓴 글의 양이 이미 사람이 쓴 글의 양을 넘어섰고 그 차이가 더 점점 벌어지고 있다고 하는데요."
+    ws, t = [], 0.0
+    for x in txt.split():
+        ws.append(V.W(t, t + 0.3, x, 0))
+        t += 0.32
+    lines = [x["t"] for x in V.items(ws, 16)]
+    assert not any(l.endswith(("쓴", "글의", " 그", " 더")) for l in lines), lines
+    assert not any(l.startswith("쓴") for l in lines), lines
+
+
+def test_edge_fix_protects_word_end_and_drops_leftover():
+    import numpy as np
+    db = np.full(1000, -70.0)
+    db[100:130] = -30  # 남길 말 끝('있죠')이 받아쓰기 시간(1.10) 뒤 1.30까지 이어짐
+    db[500:530] = -30  # 지울 말의 남은 조각('다시') 5.00~5.30, 쉼 5.30~5.75
+    db[575:700] = -30  # 다음 남길 말 5.75~
+    voice = db > -50
+    words = [(4.9, 6.6, "오늘은")]  # 받아쓰기가 '오늘은'을 쉼 너머까지 늘여 적음
+    a, b = V._edge_fix(db, voice, 1.10, 4.95, words)
+    assert a >= 1.29 and b >= 5.7
