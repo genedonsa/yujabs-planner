@@ -555,7 +555,8 @@ def _has_audio(f) -> bool:
     import subprocess
     try:
         from .video import ffmpeg
-        r = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(f)], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(f)], capture_output=True, text=True, timeout=30,
+                           encoding="utf-8", errors="replace")  # 윈도우: 한글 경로가 든 ffmpeg 출력을 cp949로 읽다 실패하던 것
         return "Audio:" in (r.stderr or "")
     except Exception:  # noqa: BLE001
         return False
