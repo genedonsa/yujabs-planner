@@ -768,6 +768,9 @@ class Api:
                 from planner import video as V
                 self.vprog["result"] = V.make(folder, style, log=self.vprog["log"].append,
                                               step=lambda k: self.vprog.__setitem__("step", k))
+                kinds = self.export_nle_get()
+                if kinds:  # 설정에서 고른 편집기용 파일도 함께
+                    self.vprog["result"]["export"] = self.export_nle_now(folder, kinds)
             except Exception as e:
                 self.vprog["error"] = str(e)[:300]
             finally:
@@ -830,6 +833,27 @@ class Api:
             return {"ok": True, "name": B.add_mine(res[0] if isinstance(res, (list, tuple)) else res)}
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": f"음악을 넣지 못했어요. ({str(e)[:80]})"}
+
+    def export_nle_get(self) -> list:
+        """세부 편집용 파일 설정(파이널컷·프리미어·캡컷 중 고른 것)."""
+        return [k for k in (R.load_settings().get("export_nle") or []) if k in ("fcp", "premiere", "capcut")]
+
+    def export_nle_set(self, kinds: list) -> dict:
+        s = R.load_settings()
+        s["export_nle"] = [k for k in (kinds or []) if k in ("fcp", "premiere", "capcut")]
+        R.save_settings(s)
+        return {"ok": True, "kinds": s["export_nle"]}
+
+    def export_nle_now(self, folder: str, kinds: list) -> dict:
+        """이미 만든 영상의 편집기용 파일을 지금 만들기(콘봇_완성/편집기용)."""
+        try:
+            from planner import nle_export as NE
+            out = Path(folder)
+            if out.name != "콘봇_완성":
+                out = out / "콘봇_완성"
+            return {"ok": True, **NE.export(str(out), [k for k in kinds if k in ("fcp", "premiere", "capcut")])}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"만들지 못했어요. ({str(e)[:120]})"}
 
     def my_assets(self) -> dict:
         """회원 고정 요소 목록(로고 그림·끝 화면 영상·내 효과음)."""
