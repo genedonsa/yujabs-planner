@@ -166,11 +166,12 @@ TOOLS = [
      "inputSchema": _o({"folder": S}, ["folder"])},
     {"name": "get_video_lines", "description": "만든 영상의 자막 줄 목록(번호·시간·글·강조·챕터). folder는 촬영 폴더 또는 그 안 '콘봇_완성'.",
      "inputSchema": _o({"folder": S}, ["folder"])},
-    {"name": "edit_video", "description": "자막 줄 번호로 한꺼번에 고쳐 다시 만든다(받아쓰기는 다시 안 해서 빠름). drop: 뺄 줄 번호들, fix/emphasis/chapters: {\"줄번호\": \"글\"}. style: 입힐 편집 스타일 이름. zoom: 순간 확대할 줄 번호들. inserts: 끼워 넣기 [{line: 시작 줄 번호, file: list_materials의 이름, kind: 'full'(화면 가득)|'popup'(작은 창), dur: 초, start: 자료 영상의 시작 초, label: '출처: 채널 · 제목'(남의 영상이면 꼭), subs: [[자료 안 시작 초, 길이, 한국어 번역]], crop: [x,y,w,h], pip: 말하는 사람 작은 창, frame: 'phone'(세로 영상이 휴대폰 목업 안에서 재생)|'white'|'none', keywords: [[그래픽 안 시작 초, 길이, '풀 자동화']] — 화면 가득 그래픽·자료 위쪽에 말하는 핵심어를 노란 굵은 글씨로(모션그래픽 자막)}]. 모션그래픽은 파일 없이 {line, kind:'mg', mg: 틀 이름, data: 틀 데이터, dur} — 틀은 motion_kinds로 확인. 레퍼런스에 있는 요소는 같은 방식으로 넣고, 콘봇이 못 하는 요소를 다른 것으로 바꿔 넣지 말 것(바꿔야 하면 회원에게 먼저 말하기). render:false면 영상을 만들지 않고 저장만(compare_board 시안용).",
+    {"name": "edit_video", "description": "자막 줄 번호로 한꺼번에 고쳐 다시 만든다(받아쓰기는 다시 안 해서 빠름). drop: 뺄 줄 번호들, fix/emphasis/chapters: {\"줄번호\": \"글\"}. color: {\"줄번호\": \"#FFE14D\"} 그 줄 자막 글자색(레퍼런스에서 남의 말·속마음 인용 줄만 노란 자막일 때). style: 입힐 편집 스타일 이름. zoom: 순간 확대할 줄 번호들. inserts: 끼워 넣기 [{line: 시작 줄 번호, file: list_materials의 이름, kind: 'full'(화면 가득)|'popup'(작은 창), dur: 초, start: 자료 영상의 시작 초, label: '출처: 채널 · 제목'(남의 영상이면 꼭), subs: [[자료 안 시작 초, 길이, 한국어 번역]], crop: [x,y,w,h], pip: 말하는 사람 작은 창, frame: 'phone'(세로 영상이 휴대폰 목업 안에서 재생)|'white'|'none', hold: true — 말을 멈추고 그 자리에 자료 영상만 dur초 보여 줌(레퍼런스에서 '들어보시죠' 뒤 원본 발언이 나오는 장면. 자료 영상에 소리가 있으면 그 소리도 나옴, subs로 번역 자막), keywords: [[그래픽 안 시작 초, 길이, '풀 자동화']] — 화면 가득 그래픽·자료 위쪽에 말하는 핵심어를 노란 굵은 글씨로(모션그래픽 자막)}]. 모션그래픽은 파일 없이 {line, kind:'mg', mg: 틀 이름, data: 틀 데이터, dur} — 틀은 motion_kinds로 확인. 레퍼런스에 있는 요소는 같은 방식으로 넣고, 콘봇이 못 하는 요소를 다른 것으로 바꿔 넣지 말 것(바꿔야 하면 회원에게 먼저 말하기). render:false면 영상을 만들지 않고 저장만(compare_board 시안용).",
      "inputSchema": _o({"folder": S, "drop": {"type": "array", "items": {"type": "integer"}},
                         "fix": {"type": "object", "additionalProperties": S},
                         "emphasis": {"type": "object", "additionalProperties": S},
                         "chapters": {"type": "object", "additionalProperties": S},
+                        "color": {"type": "object", "additionalProperties": S},
                         "style": S, "render": {"type": "boolean"}, "zoom": {"type": "array", "items": {"type": "integer"}},
                         "inserts": {"type": "array", "items": {"type": "object"}}}, ["folder"])},
 ]
@@ -1061,7 +1062,7 @@ class Server:
         lines = []
         for i, it in enumerate(d["items"], 1):
             x = {"no": i, "time": f"{int(it['s'] // 60)}:{int(it['s'] % 60):02d}", "text": it["t"]}
-            for k, name in (("emph", "emphasis"), ("chapter", "chapter")):
+            for k, name in (("emph", "emphasis"), ("chapter", "chapter"), ("color", "color")):
                 if it.get(k):
                     x[name] = it[k]
             lines.append(x)
@@ -1544,7 +1545,7 @@ class Server:
         if self.vjob["running"]:
             return "이미 영상을 만들고 있어요. video_status로 확인하세요."
         out = self._out(a["folder"])
-        args = {k: _jsonish(a.get(k)) for k in ("drop", "fix", "emphasis", "chapters", "inserts", "zoom", "style")}
+        args = {k: _jsonish(a.get(k)) for k in ("drop", "fix", "emphasis", "chapters", "color", "inserts", "zoom", "style")}
         if a.get("render") is False or str(a.get("render")).lower() == "false":  # 비교판용: 저장만
             from . import video as V
             return V.edit_by_number(str(out), log=lambda m: None, render=False, **args)
@@ -1572,7 +1573,7 @@ def chapter_times(out_folder: str) -> list[dict]:
     res = []
     for it in d["items"]:
         if it.get("chapter"):
-            t = V._remap(float(it["s"]), ivs)
+            t = V.hold_shift([tuple(h) for h in d.get("holds") or []], V._remap(float(it["s"]), ivs))
             res.append({"time": f"{int(t // 60):02d}:{int(t % 60):02d}", "chapter": it["chapter"]})
     if res and res[0]["time"] != "00:00":
         res.insert(0, {"time": "00:00", "chapter": "인트로"})
