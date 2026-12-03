@@ -45,3 +45,23 @@ def test_sfx_are_made_locally(tmp_path):
         p = compose.sfx(k, tmp_path)
         assert p.exists() and p.stat().st_size > 2000
     assert compose.sfx("없는소리", tmp_path) is None
+
+
+def test_line_chars_from_reference_widths():
+    """대표 편집본 실측(글자 높이 56px, 한 줄 너비 중앙값 728px·상위 10% 914px) → 한 줄 16자."""
+    from planner import style as S
+    lc = S._line_chars([728] * 20 + [914] * 3 + [524, 581], [56] * 25, 56.0)
+    assert lc["max_chars"] == 16 and 13 <= lc["chars_med"] <= 14
+
+
+def test_draft_style_takes_measured_line_length():
+    from planner import style as S
+    rep = {"subtitle": {"found": True, "size": 81, "y": 948, "outline": 0, "color": "#FFFFFF", "max_chars": 16}}
+    assert S.draft_style(rep, "x")["subtitle"]["max_chars"] == 16
+
+
+def test_items_respect_max_chars():
+    from planner import video as V
+    ws = [V.W(i * 0.5, i * 0.5 + 0.4, t, 0) for i, t in enumerate("한국에는 아직 거의 알려지지 않았더라고요 그래서 오늘은".split())]
+    assert all(len(x["t"]) <= 16 + 4 for x in V.items(ws, 16))
+    assert len(V.items(ws, 16)) > len(V.items(ws, 30))
