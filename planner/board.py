@@ -396,22 +396,24 @@ def draw_grid(d: ImageDraw.ImageDraw, n: dict, box, t: float):
     cols = int(n.get("cols", 5))
     total = int(n.get("count", 15))
     shown = total if n.get("at") is None else int(total * ease((t - float(n["at"])) / float(n.get("grow", 2.5))) + 0.999)
-    cw, ch = 70, 46
-    gx = (x1 - x0 - cols * cw) / (cols + 1)
+    cw, ch = float(n.get("icon_w", 100)), float(n.get("icon_w", 100)) * 0.68
+    gx = (x1 - x0 - 60 - cols * cw) / max(1, cols - 1)
     top = y0 + 30
     if n.get("label"):
-        d.text((x0 + 26, y0 + 28), str(n["label"]), font=F(30, "bhs"), fill=WHITE)
-        top += 50
+        d.text((x0 + 30, y0 + 34), str(n["label"]), font=F(36, "bhs"), fill=WHITE, anchor="lm")
+        cnt = "∞" if shown >= total else f"{shown}개"
+        d.text((x1 - 30, y0 + 34), cnt, font=F(36 if cnt == "∞" else 26, "b"), fill=(200, 200, 200), anchor="rm")
+        top += 60
     for k in range(min(shown, total)):
         r, c = divmod(k, cols)
-        x = x0 + gx + c * (cw + gx)
-        y = top + r * (ch + 22)
+        x = x0 + 30 + c * (cw + gx)
+        y = top + r * (ch + 14)
         col = (230, 33, 23) if k == 0 else (150, 150, 150)
-        d.rounded_rectangle((x, y, x + cw, y + ch), 10, fill=col)
-        d.polygon([(x + cw * 0.4, y + ch * 0.28), (x + cw * 0.4, y + ch * 0.72), (x + cw * 0.66, y + ch * 0.5)], fill=WHITE)
+        d.rounded_rectangle((x, y, x + cw, y + ch), 12, fill=col)
+        d.polygon([(x + cw * 0.4, y + ch * 0.26), (x + cw * 0.4, y + ch * 0.74), (x + cw * 0.68, y + ch * 0.5)], fill=WHITE)
     if n.get("caption") and shown >= total:
         rows_ = (total + cols - 1) // cols
-        _text_c(d, ((x0 + x1) / 2, top + rows_ * (ch + 22) + 18), str(n["caption"]), F(28, "bhs"), RED)
+        _text_c(d, ((x0 + x1) / 2, top + rows_ * (ch + 14) + 26), str(n["caption"]), F(40, "bhs"), RED)
 
 
 # ---------- 판 ----------
@@ -529,12 +531,12 @@ def layout_panel(cv: Canvas, data: dict, t: float):
     hs = []
     for n in nodes:
         if n.get("kind") == "grid":
-            hs.append(int(n.get("h", 300)))
+            hs.append(int(n.get("h", 350)))
         else:
             hs.append(int(n.get("h") or (190 if (n.get("small") and n.get("red")) else 128)))
     seps = [64 if n.get("sep") else 34 for n in nodes]
     chips = [70 if n.get("chips") else 0 for n in nodes]
-    ph = 150 + sum(hs) + sum(seps[1:]) + sum(chips) + 60
+    ph = 150 + sum(hs) + sum(seps[1:]) + sum(chips) + 30
     ph = max(ph, int(data.get("min_h", 500)))
     pa = _a(t, data.get("panel_at", 0), 0.35)
 
@@ -555,13 +557,12 @@ def layout_panel(cv: Canvas, data: dict, t: float):
         elif i:
             y += seps[i]
         fill = _rgb(n.get("fill"), WHITE)
-        bw = int(n.get("w") or (780 if fill == GREEN else 670))
+        bw = int(n.get("w") or (780 if fill == GREEN else 820 if (n.get("icon") or n.get("kind") == "grid") else 670))
         box = (int(cx - bw / 2), int(y), int(cx + bw / 2), int(y + hs[i]))
         if n.get("kind") == "grid":
             a = _a(t, n.get("at"))
 
             def gridbox(d, l, n=n, box=box):
-                d.rounded_rectangle(box, 18, fill=(48, 48, 48))
                 draw_grid(d, n, box, t)
             cv.layer(a, gridbox)
             if n.get("dim_at") is not None:  # 복제 불가 쪽이 나오면 AI 영상 판을 어둡게
@@ -613,12 +614,12 @@ def draw_panel_box(cv: Canvas, n: dict, box, t: float):
             _text_c(d, (cx, y0 + 62), str(n["small"]), F(34, "bhs"), tc)
             _text_c(d, (cx, y0 + 128), str(n["red"]), _fit(d, str(n["red"]), 62, "bhs", x1 - x0 - 50), RED)
         elif n.get("icon"):  # 사람 아이콘 + 굵은 글 + 아래 빨간 글(레퍼런스 '진짜 크리에이터 / 가치가 더 빛난다')
-            ih = (y1 - y0) * 0.7
+            ih = (y1 - y0) * 0.85
             icon(d, str(n["icon"]), x0 + 40 + ih / 2, (y0 + y1) / 2, ih)
             tx = x0 + 70 + ih + (x1 - x0 - 70 - ih) / 2 - 20
             if n.get("red"):
-                _text_c(d, (tx, y0 + (y1 - y0) * 0.36), txt, _fit(d, txt, 46, "bhs", x1 - x0 - ih - 110), tc)
-                _text_c(d, (tx, y0 + (y1 - y0) * 0.7), str(n["red"]), _fit(d, str(n["red"]), 34, "b", x1 - x0 - ih - 110), RED)
+                _text_c(d, (tx, y0 + (y1 - y0) * 0.36), txt, _fit(d, txt, 54, "bhs", x1 - x0 - ih - 110), tc)
+                _text_c(d, (tx, y0 + (y1 - y0) * 0.7), str(n["red"]), _fit(d, str(n["red"]), 40, "b", x1 - x0 - ih - 110), RED)
             else:
                 _text_c(d, (tx, (y0 + y1) / 2), txt, _fit(d, txt, 50, "bhs", x1 - x0 - ih - 110), tc)
         elif n.get("red_part") and str(n["red_part"]) in txt:  # 'AI는 보조 도구'처럼 일부만 빨갛게
@@ -696,38 +697,45 @@ def layout_count(cv: Canvas, data: dict, t: float):
 
 
 def layout_supply(cv: Canvas, data: dict, t: float):
+    """공급과 수요 판(레퍼런스 '조회수가 왜 줄었을까?'): 위에 영상 아이콘(내 영상은 노랑)이 늘어나고, 아이콘마다 곧장 아래로
+    빛줄기가 수요 상자에 닿는다. 영상이 늘수록 내 빛줄기는 좁아진다(자리·크기는 레퍼런스 1920×1080에서 잰 값)."""
     stages = sorted([s for s in (data.get("stages") or []) if isinstance(s, dict)], key=lambda s: float(s.get("at", 0)))
     cur = None
     for s in stages:
         if t >= float(s.get("at", 0)):
             cur = s
-    n = int((cur or {}).get("n", 1))
-    people = int(data.get("people", 13))
-    bx0, bx1, by0, by1 = 150, 1770, 560, 700
+    n = max(1, int((cur or {}).get("n", 1)))
+    people = int(data.get("people", 12))
+    bx0, bx1, by0, by1 = 90, 1830, 630, 850
+    spacing = min(0.235, 0.6 / max(1, n - 1)) * W
+    xs = [W * 0.55 + (k - (n - 1) / 2) * spacing for k in range(n)]
+    iw = min(100.0, spacing * 0.5) if n > 1 else 100.0
+    ih = iw * 0.7
+    iy = 300
+    red = (230, 33, 23)
 
     def base(d, l):
         d.rounded_rectangle((bx0, by0, bx1, by1), 14, fill=(0, 0, 0, 110), outline=YEL, width=6)
-        _text_c(d, (bx0 + 90, (by0 + by1) / 2 - 10), str(data.get("demand", "수요")), F(52), YEL)
-        sx = bx0 + 220
+        _text_c(d, (230, 735), str(data.get("demand", "수요")), F(60), YEL)
+        sx, ex = 420, 1690
         for k in range(people):
-            cx = sx + k * ((bx1 - 80 - sx) / max(1, people - 1))
-            d.ellipse((cx - 16, by0 + 32, cx + 16, by0 + 64), fill=YEL)
-            d.pieslice((cx - 30, by0 + 66, cx + 30, by0 + 126), 180, 360, fill=YEL)
+            cx = sx + k * (ex - sx) / max(1, people - 1)
+            d.ellipse((cx - 17, 700, cx + 17, 734), fill=YEL)
+            d.pieslice((cx - 33, 738, cx + 33, 804), 180, 360, fill=YEL)
         if data.get("demand_note"):
-            _text_c(d, ((bx0 + bx1) / 2, by1 + 30), str(data["demand_note"]), F(26, "sb"), WHITE)
-        _text_c(d, (180, 330), str(data.get("supply", "공급")), F(52), RED)
-        _text_c(d, (180, 390), f"영상 {n}{'+' if (cur or {}).get('plus') else ''}개", F(30, "b"), WHITE)
+            _text_c(d, ((bx0 + bx1) / 2, 826), str(data["demand_note"]), F(28, "sb"), WHITE)
+        _text_c(d, (230, 305), str(data.get("supply", "공급")), F(66), RED)
+        _text_c(d, (230, 390), f"영상 {n}{'+' if (cur or {}).get('plus') or n >= 12 else ''}개", F(40, "b"), WHITE)
     cv.layer(_a(t, 0, 0.3), base)
-    ix0, ix1, iy = 330, 1760, 300
-    step = (ix1 - ix0) / max(1, max(int(s.get("n", 1)) for s in stages) if stages else 1)
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
-    share = (bx1 - bx0 - 240) / max(1, n)
-    for k in range(n):
-        cx = ix0 + 30 + k * min(step, 140)
-        col = YEL if k == 0 else (230, 33, 23)
-        x_l = bx0 + 220 + k * share
-        d.polygon([(cx, iy + 30), (x_l, by0 - 6), (x_l + share, by0 - 6)], fill=col + (90 if k else 150,))
+    bw = (bx1 - bx0) * (0.8 if n == 1 else 0.85 / n)
+    for k in reversed(range(n)):  # 빛줄기: 아이콘 아래에서 곧장 아래로
+        cx = xs[k]
+        col = YEL if k == 0 else red
+        top = iy + ih / 2 + 6
+        d.polygon([(cx - 8, top), (cx + 8, top), (min(bx1, cx + bw / 2), by0 - 4), (max(bx0, cx - bw / 2), by0 - 4)],
+                  fill=col + (175 if k == 0 else 80,))
     a = _a(t, 0, 0.3)
     if a > 0:
         lay.putalpha(lay.getchannel("A").point(lambda v: int(v * a)))
@@ -735,18 +743,23 @@ def layout_supply(cv: Canvas, data: dict, t: float):
 
     def icons(d, l):
         for k in range(n):
-            cx = ix0 + 30 + k * min(step, 140)
-            col = YEL if k == 0 else (230, 33, 23)
-            d.rounded_rectangle((cx - 28, iy, cx + 28, iy + 38), 8, fill=col)
-            d.polygon([(cx - 7, iy + 9), (cx - 7, iy + 29), (cx + 10, iy + 19)], fill=WHITE)
-        d.text((ix0 + 30, iy - 26), str(data.get("mine", "내 영상")), font=F(22, "b"), fill=WHITE, anchor="mm")
+            cx = xs[k]
+            col = YEL if k == 0 else red
+            d.rounded_rectangle((cx - iw / 2, iy - ih / 2, cx + iw / 2, iy + ih / 2), max(4, int(iw * 0.16)), fill=col)
+            p = ih * 0.28
+            d.polygon([(cx - p * 0.8, iy - p), (cx - p * 0.8, iy + p), (cx + p, iy)], fill=WHITE)
+        if n >= 12:  # 끝없이 늘어나는 느낌
+            for j in range(3):
+                d.ellipse((xs[-1] + iw * 0.9 + j * 22 - 5, iy - 5, xs[-1] + iw * 0.9 + j * 22 + 5, iy + 5), fill=red)
+        _text_c(d, (xs[0], iy - ih / 2 - 34), str(data.get("mine", "내 영상")), F(36 if n <= 6 else 28, "b"), YEL)
     cv.layer(1.0, icons)
     if cur and cur.get("text"):
-        cv.layer(_a(t, cur.get("at"), 0.25), lambda d, l: (d.rounded_rectangle((W / 2 - 330, 470, W / 2 + 330, 520), 6, fill=(0, 0, 0, 170)),
-                                                           _text_c(d, (W / 2, 495), str(cur["text"]), F(30, "bhs"), YEL if not cur.get("white") else WHITE)))
+        cv.layer(_a(t, cur.get("at"), 0.25), lambda d, l: _text_c(d, (W / 2, 572), str(cur["text"]), F(44), WHITE if not cur.get("yellow") else YEL,
+                                                                  stroke=4))
     q = data.get("question")
     if isinstance(q, dict) and t >= float(q.get("at", 1e9)) and t < float(q.get("until", 1e9)):
-        cv.layer(1.0, lambda d, l: _text_c(d, (ix0 + 30 + 3 * min(step, 140), iy + 20), "?", F(110), YEL, stroke=4))
+        k = min(len(xs) - 1, int(q.get("index", 3)))
+        cv.layer(1.0, lambda d, l: _text_c(d, (xs[k], iy + 10), "?", F(130), YEL, stroke=5))
 
 
 LAYOUTS = {"flow": layout_flow, "panel": layout_panel, "photo": layout_photo, "count": layout_count, "supply": layout_supply}
@@ -792,6 +805,9 @@ def board_key(t: float, dur: float, data: dict) -> tuple | None:
     walk(data)
     if data.get("layout") == "supply":
         return None
+    if data.get("layout") == "count":  # 숫자가 올라가는 동안(기본 0.2초부터 1.2초)은 매번 그린다
+        cs = float(data.get("count_at", 0.2))
+        ts.extend([cs, cs + 0.5, cs + float(data.get("count_dur", 1.2)) - 0.4])
     # 움직이는 구간(어떤 시점 직후 0.45초 안)이면 매번 그린다
     ts.sort()
     for a in ts:
