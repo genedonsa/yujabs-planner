@@ -382,37 +382,33 @@ def zoom_events(src: Path, kind: list[str], fps: float = FPS) -> dict:
     step = 0.25
     # 프레임은 ffmpeg로 한 번에(유튜브 영상은 AV1·VP9이 많아 OpenCV가 못 읽는다): 초당 4장, 960×540 흑백, 자막 위 380줄
     import subprocess
+    # 메모리를 아끼려고 프레임을 쌓아 두지 않고 하나씩 비교한다(22분 영상에서 2GB 가까이 써서 멈췄다 — 가상 원본 점검 261203)
+    a_set = set(idx)
+    cand = sorted(i / fps for i in idx)
+    base_t = cand[len(cand) // 3]
+    rb = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{base_t:.3f}", "-i", str(src), "-frames:v", "1",
+                         "-vf", "scale=960:540,format=gray", "-f", "rawvideo", "-"], capture_output=True)
+    if len(rb.stdout) < 960 * 540:
+        return {}
+    base = np.frombuffer(rb.stdout[:960 * 540], np.uint8).reshape(540, 960)[:380].copy()
+    orb = cv2.ORB_create(2500)
+    bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+    k0, d0 = orb.detectAndCompute(base, None)
+    if d0 is None:
+        return {}
     p = subprocess.Popen([ffmpeg(), "-v", "error", "-i", str(src), "-vf", f"fps={1 / step:g},scale=960:540,format=gray",
                           "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
-    a_set = set(idx)
-    grays: dict[float, np.ndarray] = {}
+    rows = []
     k = 0
     while True:
         buf = p.stdout.read(960 * 540)
         if len(buf) < 960 * 540:
             break
         t = k * step
+        k += 1
         # 확대된 말하는 장면은 장면 가르기에서 'B롤'로 잘못 잡히므로(대표 편집본 실측) 모든 프레임을 본다:
         # 기준 장면과 특징점이 많이 맞으면 말하는 장면이다
-        grays[t] = np.frombuffer(buf, np.uint8).reshape(540, 960)[:380].copy()
-        k += 1
-    p.wait()
-    times = sorted(grays)
-    orb = cv2.ORB_create(2500)
-    bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
-
-    def gray(t):
-        return grays.get(t)
-    a_times = [t for t in times if int(t * fps) in a_set]
-    base = gray(a_times[len(a_times) // 3]) if a_times else None
-    if base is None:
-        return {}
-    k0, d0 = orb.detectAndCompute(base, None)
-    rows = []
-    for t in times:
-        g = gray(t)
-        if g is None:
-            continue
+        g = np.frombuffer(buf, np.uint8).reshape(540, 960)[:380]
         k1, d1 = orb.detectAndCompute(g, None)
         if d1 is None or len(k1) < 50:
             continue
@@ -426,6 +422,7 @@ def zoom_events(src: Path, kind: list[str], fps: float = FPS) -> dict:
         sc = float(np.hypot(A[0, 0], A[1, 0]))
         ox, oy = -A[0, 2] / sc, -A[1, 2] / sc
         rows.append((t, sc, ox, oy))
+    p.wait()
     ev, cur = [], []
     for r in rows:
         if r[1] > 1.12:
@@ -624,6 +621,25 @@ def exact_cuts(src: Path) -> dict:
             "shot_p90": round(float(np.percentile(shots, 90)), 2) if len(shots) else 0}
 
 
+def silent_by_vad(x: np.ndarray, sr: int = 16000) -> dict:
+    """말소리 감지(VAD, 배경음악에 덜 속음)로 레퍼런스의 '말 없이 보여 주는 장면'을 잰다.
+    speech_share: 영상에서 말하는 시간 비율(브이로그·요리처럼 낮으면 무음 장면을 일부러 살린 편집)."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    ts = get_speech_timestamps(x, VadOptions(min_silence_duration_ms=400, speech_pad_ms=100))
+    dur = len(x) / sr
+    sp = [(t["start"] / sr, t["end"] / sr) for t in ts]
+    gaps = [b0 - a1 for (_, a1), (b0, _) in zip(sp, sp[1:])]
+    if sp:
+        gaps = [sp[0][0]] + gaps + [dur - sp[-1][1]]
+    long_ = [g for g in gaps if g >= 1.5]
+    share = sum(b - a for a, b in sp) / max(dur, 1e-6)
+    out = {"speech_share": round(share, 2)}
+    if long_ and share < 0.8:
+        out.update({"silent_scenes": len(long_), "silent_max": round(float(np.percentile(long_, 90)), 1),
+                    "silent_median": round(float(np.median(long_)), 1)})
+    return out
+
+
 def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = print) -> dict:
     """레퍼런스 영상 하나를 재서 report.json + 대표 장면 사진을 남긴다."""
     src, out = Path(src), Path(out_dir)
@@ -666,6 +682,10 @@ def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = p
         sx = {"checked": 0, "with_sound": 0}
     try:
         pc = pace(xa, segs) if xa is not None else {}
+        try:  # 배경음악이 깔려도 '말 없는 장면'을 찾도록 말소리 감지(VAD)로 다시 잰다(가상 원본 점검 261203: 캠핑 브이로그에서 0개로 잘못 잼)
+            pc.update(silent_by_vad(xa))
+        except Exception:  # noqa: BLE001
+            pass
     except Exception:  # noqa: BLE001
         pc = {}
     # 대표 장면 사진: A롤(자막) 2장, 화면 가득 B롤 최대 6장, 작은 창 최대 4장, 로고 확대
@@ -757,7 +777,10 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
         cut["pause"] = float(max(0.06, min(0.5, pc["pause"])))
     if pc.get("silent_scenes"):
         cut["keep_silent_scenes"] = True
-        cut["silent_max"] = float(max(2.0, min(15.0, pc.get("silent_max") or 6.0)))
+        # 말 비율이 낮은 영상(브이로그·요리: 캠핑 브이로그 실측 32%)은 말 없는 장면이 수십 초씩 이어진다
+        hi = 90.0 if float(pc.get("speech_share") or 1) < 0.5 else 15.0
+        cut["silent_max"] = float(max(2.0, min(hi, pc.get("silent_max") or 6.0)))
+        cut["speech_share"] = pc.get("speech_share")
     if cut:
         st["cut"] = cut
     # 챕터 표시는 숫자로 재지 못한다. 기본으로 켜 두면 레퍼런스에 없는 챕터 카드가 들어가니 꺼 두고, Claude가 전체 흐름을 보고 켠다

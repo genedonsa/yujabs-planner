@@ -232,7 +232,13 @@ def choose(words: list[W], st: dict) -> list[W]:
                     same = len(ta) >= 2 and ta not in REDUP_OK and (ta == tb or (len(tb) > len(ta) and tb.startswith(ta)))
                     same = same and (len(ta) >= 3 or tb.startswith(ta) and ta != tb)
                 else:
-                    same = len(ta) >= 4 and ta == tb
+                    # 받아쓰기가 두 번째를 조금 다르게 적어도('높이에 재방을 싹해 | 터높이에 재방을 싹해', '세계 사람들이 온 | 세계 사람들이 올')
+                    # 낱말이 거의 다 같으면 같은 말 두 번으로 본다(가상 원본 점검 261203)
+                    def _eq(u, v):
+                        return u == v or (min(len(u), len(v)) >= 2 and (u.endswith(v) or v.endswith(u)))
+                    m = sum(1 for x, y in zip(A, B) if _eq(_bare(words[x].t), _bare(words[y].t)))
+                    from difflib import SequenceMatcher as _SM
+                    same = len(ta) >= 4 and (ta == tb or (m == L if L == 2 else (m >= L - 1 and _SM(None, ta, tb).ratio() >= 0.75)))
                 if gap_ok and same and not any(drop[k] for k in A):
                     for k in A:
                         drop[k] = True
@@ -609,7 +615,16 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
             if not _is_voice(b2):
                 b = b2
         if all(id(w) in _SOFT_DROP for w in run) and (_is_voice(a) or _is_voice(b)):
-            continue  # 받아쓰기 시간이 번져 경계를 못 찾음: 앞뒤 말을 먹느니 남긴다(소리 비교 단계가 다시 본다)
+            # 쉬지 않고 바로 다시 말한 같은 말: 경계를 조금 넓게(±0.15초) 찾아 소리가 가장 작아지는 곳에서 자른다.
+            # 그래도 말소리 한가운데(소리가 절반 넘게 큼)면 앞뒤 말을 먹느니 남긴다(가상 원본 점검 261203: 그냥 남겨서
+            # '신발장인데 어차피 비오거나 신발장인데 어차피'가 그대로 나갔다 — PD 검수가 다시 알려 준다)
+            a2 = _quiet_at(db, w0.s, -0.15, 0.15) if _is_voice(a) else a
+            b2 = _quiet_at(db, w1.e, -0.15, 0.15) if _is_voice(b) else b
+            mid = floor + 0.5 * rng
+            if db[min(n - 1, int(a2 * 100))] < mid and db[min(n - 1, int(b2 * 100))] < mid:
+                a, b = a2, b2
+            else:
+                continue
         a, b = _edge_fix(db, voice, a, b, [(w.s, w.e, w.t) for w in words])
         if b > a:
             cuts.append([a, b])
@@ -671,6 +686,44 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
         else:
             i += 1
     return out or None
+
+
+def keep_silent_motion(ivs, video: Path, words: list, silent_max: float, total: float,
+                       min_gap: float = 1.2, thr: float = 2.0) -> list[tuple[float, float]]:
+    """말이 없는 틈 중 화면이 움직이는 곳(요리 과정·걷는 장면·풍경)을 silent_max초까지 살린다.
+    가상 원본 점검 261203: 캠핑 브이로그에서 편집자가 살린 무음 장면(말 비율 32%)을 모두 잘라 22분이 15분이 됐다.
+    받아쓴 낱말이 하나라도 들어 있는 틈(지운 NG·군말)은 건드리지 않는다. 화면이 거의 안 움직이면(말 고르는 정적) 자른다."""
+    import numpy as np
+    w, h, fps = 64, 36, 4
+    p = subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-vf", f"fps={fps},scale={w}:{h},format=gray", "-f", "rawvideo", "-"],
+                       capture_output=True)
+    fr = np.frombuffer(p.stdout, np.uint8)
+    n = len(fr) // (w * h)
+    if n < 4:
+        return ivs
+    fr = fr[: n * w * h].reshape(n, h, w).astype(np.int16)
+    mot = np.concatenate([[0.0], np.abs(np.diff(fr, axis=0)).mean(axis=(1, 2))])
+    ws = sorted((float(x.s), float(x.e)) for x in words)
+    add = []
+    edges = [(0.0, 0.0)] + [tuple(x) for x in ivs] + [(total, total)]
+    for (a0, a1), (b0, b1) in zip(edges, edges[1:]):
+        g0, g1 = a1, b0
+        if g1 - g0 < min_gap or any(g0 < s < g1 or g0 < e < g1 for s, e in ws):
+            continue
+        k0, k1 = int(g0 * fps), int(g1 * fps)
+        if k1 - k0 < 2 or float(np.mean(mot[k0:k1])) < thr:
+            continue
+        s0 = g0 + 0.05
+        add.append((round(s0, 3), round(min(g1 - 0.05, s0 + silent_max), 3)))
+    if not add:
+        return ivs
+    out: list[list[float]] = []
+    for a, b in sorted([*ivs, *add]):
+        if out and a <= out[-1][1] + 1e-3:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(a, b) for a, b in out]
 
 
 def keep_broll_clips(ivs: list[tuple[float, float]], durs: list[float], words: list, silent_max: float = 6.0,
@@ -1503,6 +1556,11 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     sil = silences(wav)
     ivs = speech_intervals(words, kept, st, total, wav) \
         or intervals(kept, st, total, sil=sil, dropped=[w for w in words if id(w) not in kid])
+    if cut_look.get("keep_silent_scenes"):  # 촬영 파일 안의 '말 없이 움직이는 장면'도 살린다(레퍼런스가 그렇게 편집했을 때)
+        try:
+            ivs = keep_silent_motion(ivs, joined, words, float(cut_look.get("silent_max") or 6.0), total)
+        except Exception:  # noqa: BLE001
+            pass
     if len(clips) > 1:  # 말 없는 장면 영상(쇼핑·먹방 등)은 '무음'이라고 통째로 지우지 않는다
         ivs = keep_broll_clips(ivs, [_duration(c) for c in clips], words,
                                silent_max=float(cut_look.get("silent_max") or 6.0)
