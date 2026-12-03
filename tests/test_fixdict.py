@@ -21,3 +21,13 @@ def test_repeat_suspects():
     s = F.repeat_suspects(["그리고 저의 실제 기획안과", "저의 실제 기획안과 저의 생각", "가치가 계속 높아질 거라고요"])
     assert s and s[0]["repeated"].startswith("저의 실제")
     assert not F.repeat_suspects(["진짜 진짜 맛있어요"])
+
+
+def test_pairs_skip_particle_only_and_line_split_fixes():
+    from planner import fixdict
+    assert fixdict.pairs("양이 이미 사람의 쓴 그레", "양이 이미 사람이 쓴 글의") == [("그레", "글의")] or \
+        all(x != "사람의" for x, _ in fixdict.pairs("양이 이미 사람의 쓴 그레", "양이 이미 사람이 쓴 글의"))
+    assert all(x != "시행이" for x, _ in fixdict.pairs("궁금하신 분들은 제가 시행이", "궁금하신 분들은 제가 시행착오"))
+    assert ("미스터비스", "미스터비스트") in fixdict.pairs("미스터비스는 자기", "미스터비스트는 자기") or \
+        ("미스터비스는", "미스터비스트는") in fixdict.pairs("미스터비스는 자기", "미스터비스트는 자기")
+    assert ("컴퍼넌스", "컨퍼런스") in fixdict.pairs("컴퍼넌스에 미스터비스트가", "컨퍼런스에 미스터비스트가")
