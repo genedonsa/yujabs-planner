@@ -137,20 +137,10 @@ def transcribe(audio: Path, model_size: str, log: Callable[[str], None], languag
     import numpy as np
     with wave.open(str(audio), "rb") as wf:
         pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-    kw = {}
-    try:  # 한 번 고친 말·채널 고유명사를 받아쓰기 모델에 미리 알려 준다('컴퍼넌스' 대신 처음부터 '컨퍼런스')
-        from . import fixdict
-        h = fixdict.hints(HINT_WORDS)
-        if h:
-            kw["hotwords"] = h
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        segs, info = model.transcribe(pcm, language=language, word_timestamps=True, vad_filter=False,
-                                      condition_on_previous_text=False, **kw)
-    except TypeError:  # hotwords를 모르는 옛 받아쓰기 라이브러리
-        segs, info = model.transcribe(pcm, language=language, word_timestamps=True, vad_filter=False,
-                                      condition_on_previous_text=False)
+    # 고친 말을 받아쓰기 모델에 미리 알려 주는 방식(hotwords)은 쓰지 않는다: 대표 촬영본으로 재 보니
+    # 없는 말을 되풀이해 적었다('영상을 상을 올렸던', '사람이 쓴 글을 사람이 쓴 글의'). 받아쓴 뒤 사전으로만 고친다.
+    segs, info = model.transcribe(pcm, language=language, word_timestamps=True, vad_filter=False,
+                                  condition_on_previous_text=False)
     words: list[W] = []
     try:
         from . import fixdict

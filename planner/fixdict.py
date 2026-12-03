@@ -37,6 +37,17 @@ def _stem(a: str, b: str) -> tuple[str, str]:
     return a, b
 
 
+def _grammar_or_split(x: str, y: str) -> bool:
+    """사전에 넣으면 안 되는 짝: 조사만 바뀜('사람의'→'사람이', 문맥 따라 맞는 말) 또는
+    줄 경계에 걸친 말을 한쪽 줄에 몰아 고친 것('시행이'→'시행착오'). 둘 다 다른 영상에서 멀쩡한 말을 망친다."""
+    for p in PARTICLES:
+        if x.endswith(p) and len(x) > len(p):
+            root = x[: -len(p)]
+            if y.startswith(root):
+                return True
+    return False
+
+
 def pairs(old: str, new: str) -> list[tuple[str, str]]:
     """고치기 전·후 줄에서 바뀐 낱말 짝. 말투·띄어쓰기만 바뀐 것, 통째로 다시 쓴 줄은 빼고 '한두 낱말 오타 고침'만."""
     a, b = old.split(), new.split()
@@ -54,6 +65,8 @@ def pairs(old: str, new: str) -> list[tuple[str, str]]:
             if len(bx) < 2 or bx == by or SequenceMatcher(None, bx, by).ratio() < 0.4:
                 continue
             sx, sy = _stem(bx, by)
+            if _grammar_or_split(sx, sy):
+                continue
             if len(sx) >= 2 and sx != sy:
                 out.append((sx, sy))
     return out
