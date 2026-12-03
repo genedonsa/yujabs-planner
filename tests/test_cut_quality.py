@@ -177,11 +177,40 @@ def test_long_abandoned_sentence_restarted():
     assert "1위" not in kept and kept.count("오늘은") == 1 and "텐데요" in kept and kept.count("바라보고") == 1
 
 
+def test_abandoned_sentence_after_pause_restarted():
+    """맥 받아쓰기: 앞 문장 끝('텐데요')과 꺼낸 말 사이에 쉼이 있어 꺼낸 말이 한 문장으로 떨어진 경우도 지움."""
+    ws = _words_gap([("고민도 많으실 텐데요", 0.9),
+                     ("오늘은 전 세계 1위 유튜버 미스터 비스트가 AI를 어떻게 바라보고 활용하는지도", 2.0),
+                     ("오늘은 미스터 비스트가 AI를 어떻게 바라보고 또 활용하는지", 1.0)])
+    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
+    assert "1위" not in kept and kept.count("오늘은") == 1 and "텐데요" in kept
+    ws = _words_gap([("오늘은 날씨가 좋네", 1.0), ("오늘은 산책을 갑니다", 1.0)])
+    assert [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])].count("오늘은") == 2
+
+
+def test_restart_rephrased_clause_keeps_clause_before():
+    """'상품력을 강화해서 안 팔리고는 못백이게 만들 다시 어떻게 하면…': '강화해서'까지는 남기고 고친 뒷부분만 지움.
+    이어서 같은 물음을 또 다시 말한 앞 테이크('어떻게 하면 안 사고 못백이지?')도 지움(대표 촬영본 사람 편집과 같게)."""
+    ws = _words_gap([("그게 팔리지 않는다면 상품력을 강화해서 안 팔리고는 못백이게 만들", 0.6),
+                     ("다시 어떻게 하면 안 사고 못백이지?", 5.0),
+                     ("어떻게 하면 다시 어떻게 하면 안 사고 못백이는 같이 있는 상품 만들 수 있을까?", 4.5),
+                     ("다시 어떻게 하면 안 사고 못 백이는 교육 상품 만들 수 있을까에 대해서", 1.0)])
+    kept = " ".join(w.t for w in V.choose(ws, V.STYLES["유잡스 기본"]))
+    assert kept == "그게 팔리지 않는다면 상품력을 강화해서 어떻게 하면 안 사고 못 백이는 교육 상품 만들 수 있을까에 대해서"
+
+
 def test_restart_extra_word_keeps_no_lone_first_word():
     """'여기서 이제 핵심은 이겁니다 AI가 다시 여기서 핵심은 이겁니다' → 앞의 '여기서'도 남지 않는다."""
     ws = _words("합니다. 여기서 이제 핵심은 이겁니다 AI가 다시 여기서 핵심은 이겁니다 미스터비스트는 AI로")
     kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
     assert kept.count("여기서") == 1 and "이제" not in kept and kept[0] == "합니다."
+
+
+def test_immediate_repeat_drops_first_copy():
+    ws = _words("사우디에서 열린 행사에 미스터 비스트가 미스터 비스트가 나왔어요 본질 본질적인 가치 진짜 진짜 중요해요")
+    kept = [w.t for w in V.choose(ws, V.STYLES["유잡스 기본"])]
+    assert kept.count("미스터") == 1 and "본질" not in kept and "본질적인" in kept
+    assert kept.count("진짜") == 2  # 강조로 두 번 말한 것은 남김
 
 
 def test_normal_sentence_same_first_word_kept():
