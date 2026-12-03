@@ -287,12 +287,27 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
         return {"found": False}
     h = float(np.median(heights))
     big = [x for x in heights if x > h * 1.25]  # 강조 줄은 보통 1.3~1.5배
+    lc = _line_chars([b - a for a, b in rows], heights, h)
     return {"found": True, "y": int(np.median(ys)), "text_height": int(h), "size": int(round(h * 1.45)),  # 한글 글자 높이 ≈ 0.69em (Pretendard·본고딕 계열, v9 실측으로 맞춤)
             "outline": int(np.median(strokes)) if strokes else 0,
             "color": "#%02X%02X%02X" % tuple(int(c) for c in np.median(np.array(colors), axis=0)),
             "width_ratio": round(float(np.median([b - a for a, b in rows])) / 1920, 2) if rows else None,
-            "big_share": round(len(big) / len(heights), 2), "samples": len(heights),
+            "big_share": round(len(big) / len(heights), 2), "samples": len(heights), **lc,
             **_box_and_font(boxes, fills)}
+
+
+def _line_chars(widths: list[int], heights: list[int], h: float) -> dict:
+    """자막 한 줄 글자 수(빈칸 포함)를 글줄 너비로 어림한다. 한글 한 글자 폭 ≈ 글자 높이의 0.96배
+    (대표 편집본 실측: 글자 높이 56~57px, '영상이 올라왔는데요' 10자 524px, '알려지지 않았더라고요' 11자 581px).
+    콘봇은 한 줄을 max_chars까지 채우므로, 보통 줄(중앙값)과 긴 줄(상위 10%) 사이 + 1자로 둔다
+    (대표 편집본: 중앙값 14자·상위 10% 17.6자 → 17자. 전에는 늘 20자라 줄이 길고 한 줄에 두 마디가 들어갔다)."""
+    ws = [w for w, x in zip(widths, heights) if x <= h * 1.25 and w > 0]  # 강조(큰 글씨) 줄은 뺀다
+    if len(ws) < 5 or h <= 0:
+        return {}
+    per = 0.96 * h
+    med, p90 = float(np.median(ws)) / per, float(np.percentile(ws, 90)) / per
+    return {"chars_med": round(med, 1), "chars_p90": round(p90, 1),
+            "max_chars": int(min(24, max(10, round((med + p90) / 2) + 1)))}
 
 
 def _box_and_font(boxes: list[float], fills: list[float]) -> dict:
@@ -491,6 +506,8 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
     sub = rep.get("subtitle") or {}
     if sub.get("found"):
         st["subtitle"].update({"size": sub["size"], "y": sub["y"], "outline": max(2, sub["outline"]), "color": sub["color"]})
+        if sub.get("max_chars"):
+            st["subtitle"]["max_chars"] = sub["max_chars"]
         if sub.get("font"):
             st["subtitle"]["font"] = sub["font"]
         if sub.get("box"):  # 상자 자막이면 테두리 대신 반투명 검은 상자
