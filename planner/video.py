@@ -892,6 +892,8 @@ def overlays(its: list[dict], ivs: list[tuple[float, float]]) -> list[tuple[floa
             out.append((a, a + 2.6, f"{{\\c&H0000D2FF&}}{n:02d}{{\\c&H00FFFFFF&}}  {name}", "chapter"))
         if it.get("emph"):
             out.append((a, max(b, a + 1.8), clean(it["emph"]), "emph"))
+        if it.get("color") and re.fullmatch(r"#?[0-9A-Fa-f]{6}", str(it["color"]).strip()):
+            out.append((a, b, "#" + str(it["color"]).strip().lstrip("#"), "color"))
     return out
 
 
@@ -995,7 +997,7 @@ Style: Big,{em_font},{em_size},{em_col},&H000000FF,&H00000000,&H80000000,0,0,0,0
 Style: Emph,{st['font']},92,&H0000D2FF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,7,0,8,80,80,150,1
 Style: Chapter,{st['font']},120,&H00FFFFFF,&H000000FF,&H00000000,&HB4000000,0,0,0,0,100,100,0,0,3,24,0,5,80,80,0,1
 Style: Label,{lg.get('font') or font},{int(((((look or {}).get('broll') or {}).get('label') or {}) if isinstance((look or {}).get('broll'), dict) else {}).get('size') or 24)},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,0,2,7,0,0,0,1
-Style: Trans,{font},40,&H00FFFFFF,&H000000FF,&H00000000,&H99000000,0,0,0,0,100,100,0,0,3,10,0,2,60,60,{max(10, margin_v)},1
+Style: Trans,{font},{size if look else 40},{prim if look else '&H00FFFFFF'},&H000000FF,{oc if look and box else '&H00000000'},{back if look and box else '&H99000000'},0,0,0,0,100,100,0,0,3,{outl if look and box else 10},0,2,60,60,{max(10, margin_v)},1
 Style: MgTitle,{em_font},{int((((look or {}).get('mg') or {}).get('title_size')) or 64)},{ass_color((((look or {}).get('mg') or {}).get('title_color')) or ((look or {}).get('emphasis') or {}).get('highlight') or '#F5B82E')},&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,0,2,8,0,0,0,1
 Style: Logo,{lg.get('font') or font},{int(lg.get('size') or 28)},{ass_color(lg.get('color') or '#FFFFFF', int(255 * (1 - float(lg.get('opacity', 1)))))},&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,{int(lg.get('outline', 0))},{int(lg.get('shadow', 2))},7,0,0,0,1
 
@@ -1022,6 +1024,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         hit = [et for ea, eb, et in big_at if a < eb and b > ea]
         over_mg = bool(hit) and any(a < y and b > x for x, y in mg_win)
         txt = em(t)
+        tint = next((ct for ca, cb, ct, ck in (extras or []) if ck == "color" and ca - 0.05 <= (a + b) / 2 <= cb + 0.05), None)
+        if tint:  # 인용·속마음 줄: 글자색만 바꿈(숫자 강조색은 쓰지 않음 — 중간에 색이 돌아가지 않게)
+            txt = "{\\c" + ass_color(tint) + "&}" + t.replace("{", "(").replace("}", ")")
         if hit and em_hl:  # 강조 문구가 그 줄 안에 있으면 그 말만 강조색(애드 스타일: 노란 핵심어)
             for et in hit:
                 key = str(et).strip()
@@ -1041,6 +1046,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             continue  # 챕터 카드를 안 띄우거나, 위쪽 탭·검은 제목 화면으로 따로 그린다(compose)
         if kind == "chapter":  # 화면 가운데 위쪽 챕터 카드 (자막 자리 y 820 아래는 피함)
             lines_.append(f"Dialogue: 1,{_ts_ass(a)},{_ts_ass(b)},Chapter,,0,0,0,,{{\\fad(200,200)\\pos({w // 2},{int(h * 0.36)})}}{t}")
+        elif kind == "color":
+            continue
         elif not big_sub:  # 위쪽 강조 문구 (노란 글씨 + 검은 테두리)
             lines_.append(f"Dialogue: 1,{_ts_ass(a)},{_ts_ass(b)},Emph,,0,0,0,,{{\\fad(120,120)}}{t}")
     full = [x for x in inserts or [] if x.get("kind") != "popup"]
@@ -1257,6 +1264,58 @@ def load_edit(out_folder: str) -> dict:
             "after": round(sum(b - a for a, b in d["intervals"]), 1)}
 
 
+def hold_list(ins: list[dict]) -> list[tuple[float, float]]:
+    """말을 멈추고 자료만 보여 줄 곳(완성본 시간, 길이). 미루기 전 시간 기준."""
+    return sorted((float(x["at"]), float(x["dur"])) for x in ins if x.get("hold") and x.get("kind", "full") != "overlay")
+
+
+def hold_shift(holds: list[tuple[float, float]], t: float, own: bool = False) -> float:
+    """미루기 전 시간 t → 멈춤을 넣은 뒤 시간. 멈춤 자리(T)에서 시작하는 것은 멈춤 뒤로(own=True면 그 멈춤 자체라 앞에 둔다)."""
+    add = 0.0
+    for T, D in holds:
+        if t > T + 1e-6 or (abs(t - T) <= 1e-6 and not own):
+            add += D
+    return t + add
+
+
+def apply_holds(holds, subs, extras, inserts, zooms):
+    S = lambda t, own=False: round(hold_shift(holds, float(t), own), 3)  # noqa: E731
+    subs = [(S(a), S(b, True), *r) for a, b, *r in subs]  # 끝이 멈춤 자리와 같으면 멈춤 앞에서 끝난다
+    extras = [(S(a), S(b, True), *r) for a, b, *r in (extras or [])]
+    out = []
+    for x in inserts:
+        own = bool(x.get("hold")) and x.get("kind", "full") != "overlay"
+        out.append({**x, "at": S(x["at"], own), **({"pip": False} if own else {})})  # 멈춘 동안은 말하는 사람이 없다
+    zooms = [(S(a), S(b, True)) for a, b in (zooms or [])]
+    return subs, extras, out, zooms
+
+
+def _insert_holds(ff: str, cut: Path, holds: list[tuple[float, float]], fr: int, work: Path) -> Path:
+    """잘린 영상의 멈춤 자리마다 D초짜리 빈 화면·무음을 끼워 넣는다(그 위에 자료 영상이 덮인다)."""
+    total = _duration(cut)
+    pts = [0.0] + [min(max(0.0, T), total) for T, _ in holds] + [total]
+    chains, cat = [], []
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]
+        if b - a > 0.01:
+            chains.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
+            chains.append(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}]")
+            cat += [f"[v{i}]", f"[a{i}]"]
+        if i < len(holds):
+            D = holds[i][1]
+            chains.append(f"color=c=black:s=1920x1080:r={fr}:d={D:.3f},format=yuv420p[hv{i}]")
+            chains.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{D:.3f},asetpts=PTS-STARTPTS[ha{i}]")
+            cat += [f"[hv{i}]", f"[ha{i}]"]
+    chains.append(f"{''.join(cat)}concat=n={len(cat) // 2}:v=1:a=1[v][a]")
+    script = work / "hold_filter.txt"
+    script.write_text(";\n".join(chains), encoding="utf-8")
+    out = work / "잘린영상_멈춤.mp4"
+    _fc(ff, ["-y", "-i", str(cut)], script,
+        ["-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+         "-c:a", "aac", "-b:a", "256k", "-ar", "48000", str(out)])
+    return out
+
+
 def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = print) -> dict:
     """편집 화면에서 고친 자막으로 다시 만든다. keep=False인 줄은 그 구간을 영상에서도 잘라 낸다.
     받아쓰기는 다시 하지 않아서 빠르다."""
@@ -1270,7 +1329,7 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
             t = re.sub(r"\s+", " ", str(it.get("t", ""))).strip()
             if t:
                 k = {"s": float(it["s"]), "e": float(it["e"]), "t": t}
-                for key in ("emph", "chapter"):
+                for key in ("emph", "chapter", "color"):
                     if str(it.get(key) or "").strip():
                         k[key] = str(it[key]).strip()[:40]
                 keep.append(k)
@@ -1289,9 +1348,13 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
     ins, zms = plan_inserts(d2, look, out.parent, lost)
     if lost:
         log(f"자료를 찾지 못해 건너뛰었어요: {', '.join(lost[:3])}")
-    res = _render(Path(d["source"]), ivs, place(keep, ivs), st, out, work, log, extras=overlays(keep, ivs), look=look,
-                  inserts=ins, zooms=zms)
-    d["intervals"], d["items"] = ivs, keep
+    subs, ex = place(keep, ivs), overlays(keep, ivs)
+    holds = hold_list(ins)
+    if holds:  # 말을 멈추고 자료 영상만 보여 주는 곳(레퍼런스: '들어보시죠' 뒤 원본 발언 8초): 그 뒤를 모두 미룬다
+        subs, ex, ins, zms = apply_holds(holds, subs, ex, ins, zms)
+    res = _render(Path(d["source"]), ivs, subs, st, out, work, log, extras=ex, look=look,
+                  inserts=ins, zooms=zms, holds=holds)
+    d["intervals"], d["items"], d["holds"] = ivs, keep, holds
     (work / "edit.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     bad = cut_check(keep, ivs, silences(work / "voice.wav")) if (work / "voice.wav").exists() else []
     res["cut_check"] = {"lines_with_cut_speech": len(bad), "examples": bad[:8]}
@@ -1342,7 +1405,7 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
         out.append({"kind": x.get("kind") or "full", "file": str(f), "at": round(at, 2),
                     "dur": float(x.get("dur") or avg), "start": float(x.get("start") or 0),
                     "label": x.get("label") or "", "subs": x.get("subs") or [],
-                    **{k: x[k] for k in ("x", "y", "frame", "scale", "pip", "crop", "keywords", "aspect", "focus_x", "tilt", "sfx", "variant") if k in x}})
+                    **{k: x[k] for k in ("x", "y", "frame", "scale", "pip", "crop", "keywords", "aspect", "focus_x", "tilt", "sfx", "variant", "hold") if k in x}})
     for a, b in d.get("zooms") or []:
         zooms.append((round(_remap(float(a), ivs), 2), round(_remap(float(b), ivs), 2)))
     return sorted(out, key=lambda z: z["at"]), zooms
@@ -1605,7 +1668,7 @@ def _fc(ff: str, args_before: list[str], script: Path, args_after: list[str]) ->
 
 def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters=None,
                    log: Callable[[str], None] = print, inserts=None, zoom=None, style: str | None = None,
-                   render: bool = True) -> dict:
+                   render: bool = True, color=None) -> dict:
     """자막 줄 번호(1부터)로 한꺼번에 고쳐 다시 만든다. drop: 뺄 줄, fix: {번호: 고친 글},
     emphasis: {번호: 위쪽 강조 문구}, chapters: {번호: 챕터 이름}. 없는 번호는 알려 주고 건너뛴다."""
     d = load_edit(out_folder)
@@ -1638,6 +1701,11 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
         i = idx(k)
         if i is not None:
             its[i]["chapter"] = str(v).strip()
+    for k, v in (color or {}).items():  # 그 줄 자막 글자색(인용·속마음 줄을 노랗게)
+        i = idx(k)
+        if i is not None:
+            c = str(v or "").strip()
+            its[i]["color"] = {"yellow": "#FFE14D", "노랑": "#FFE14D", "red": "#FF4B4B", "빨강": "#FF4B4B"}.get(c, c)
     if inserts is not None or zoom is not None or style:  # 끼워 넣기·확대·스타일은 edit.json에 남겨 다시 만들 때도 유지
         work = Path(out_folder) / "작업"
         dj = json.loads((work / "edit.json").read_text(encoding="utf-8"))
@@ -1709,7 +1777,8 @@ def bgm_cfg(look: dict | None) -> dict | None:
 
 def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: Path, work: Path,
             log: Callable[[str], None] = lambda m: None, extras=None, look: dict | None = None,
-            inserts: list[dict] | None = None, zooms: list[tuple[float, float]] | None = None) -> dict:
+            inserts: list[dict] | None = None, zooms: list[tuple[float, float]] | None = None,
+            holds: list[tuple[float, float]] | None = None) -> dict:
     """1) 남길 구간을 CHUNK개씩 잘라 조각 파일로 2) 조각을 이어 붙이고 3) 자막·음량을 넣어 최종본.
     look: 회원이 고른 편집 스타일(자막 모양·로고·색감 등, planner/style.py)."""
     ff = ffmpeg()
@@ -1747,6 +1816,10 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
                        encoding="utf-8")
     cut = work / "잘린영상.mp4"
     _run([ff, "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(cut)])
+    if holds:
+        log("자료 영상 자리 만드는 중…")
+        cut = _insert_holds(ff, cut, holds, fr, work)
+    held = float(sum(D for _, D in (holds or [])))
 
     log("자막 넣고 음량 맞추는 중…")
     fonts = net.BASE / "ui" / "fonts"
@@ -1772,7 +1845,7 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
         chs = [(a, re.sub(r"^\s*\d{1,2}\s*", "", re.sub(r"\{[^}]*\}", "", t)).strip()) for a, b, t, k in (extras or []) if k == "chapter"]
         ems = [(a, b) for a, b, t, k in (extras or []) if k == "emph"]
         compose.build(cut, ass, fonts, final, work, look, inserts or [], zooms or [], st["loudness"], grade_filter(look), run,
-                      fps=fr, chapters=chs, total=float(sum(b - a for a, b in ivs)), emph=ems)
+                      fps=fr, chapters=chs, total=float(sum(b - a for a, b in ivs)) + held, emph=ems)
     else:
         script = work / "filter.txt"
         script.write_text(f"[0:v]ass='{ass_arg}':fontsdir='{fonts_arg}'[v];"
@@ -1783,7 +1856,7 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
     for p in parts:
         p.unlink(missing_ok=True)
     return {"final": str(final), "srt": str(srt), "folder": str(out),
-            "after": round(float(sum(b - a for a, b in ivs)), 1), "cuts": len(ivs), "lines": len(subs)}
+            "after": round(float(sum(b - a for a, b in ivs)) + held, 1), "cuts": len(ivs), "lines": len(subs)}
 
 
 # ---------- 스토리보드: 컷마다 '레퍼런스 방식'과 '더 개선된 방식' 사진을 나란히, 회원이 골라서 만든다 ----------
