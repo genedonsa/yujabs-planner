@@ -238,6 +238,20 @@ def _big_text(n: dict) -> bool:
     return bool(n.get("text")) and not any(n.get(k) for k in ("head", "image", "icon", "pill", "red", "lines", "kind"))
 
 
+def _card_scaled(cv: Canvas, n: dict, box, t: float):
+    """카드 안 글·아이콘까지 통째로 키우기(scale). 레퍼런스 'AI로 필요한 장면 찾기'는 카드가 크고 글씨도 1.2배쯤 크다:
+    카드 크기만 키우면 글씨는 그대로라 빈 카드가 된다 → 작은 크기로 그린 뒤 확대해 붙인다."""
+    s = float(n.get("scale") or 1.0)
+    if abs(s - 1.0) < 0.02:
+        draw_card(cv, n, box, t)
+        return
+    x0, y0, x1, y1 = box
+    sub = Canvas()
+    draw_card(sub, n, (x0 / s, y0 / s, x0 / s + (x1 - x0) / s, y0 / s + (y1 - y0) / s), t)
+    big = sub.im.resize((int(W * s), int(H * s)), Image.BICUBIC).crop((0, 0, W, H))
+    cv.im = Image.alpha_composite(cv.im, big)
+
+
 def draw_card(cv: Canvas, n: dict, box, t: float, base_alpha: float = 1.0):
     x0, y0, x1, y1 = box
     w, h = x1 - x0, y1 - y0
@@ -487,7 +501,7 @@ def layout_flow(cv: Canvas, data: dict, t: float):
             ac = _rgb(data.get("arrow_color"), YEL)
             cv.layer(a, lambda d, l, b0=b0, b1=b1, my=my, ac=ac: _arrow(d, b0[2] + 14, my, b1[0] - 18, my, ac))
     for i, n in enumerate(nodes):
-        draw_card(cv, n, boxes[i], t)
+        _card_scaled(cv, n, boxes[i], t)
     lp = data.get("loop")
     if isinstance(lp, dict) and nodes:
         first, last = boxes[0], boxes[len(nodes) - 1]
@@ -535,16 +549,17 @@ def layout_panel(cv: Canvas, data: dict, t: float):
         else:
             hs.append(int(n.get("h") or (190 if (n.get("small") and n.get("red")) else 128)))
     seps = [64 if n.get("sep") else 34 for n in nodes]
-    chips = [70 if n.get("chips") else 0 for n in nodes]
+    # 아래 칩(레퍼런스 'AI는 보조 도구' 아래 '인력 효율↑·진정성 유지·퀄리티↑'): 260×120, 상자에서 57px 아래, 노란 가지선으로 이음
+    chips = [int(n.get("chip_h", 120)) + 57 if n.get("chips") else 0 for n in nodes]
     ph = 150 + sum(hs) + sum(seps[1:]) + sum(chips) + 30
-    ph = max(ph, int(data.get("min_h", 500)))
+    ph = max(ph, int(data.get("min_h", 750)))  # 레퍼런스 오른쪽 판은 내용이 적어도 높이 750(35~785)
     pa = _a(t, data.get("panel_at", 0), 0.35)
 
     def panel(d, l):
         _shadow(l, (px0, py0, px1, py0 + ph), 40, 140)
         d.rounded_rectangle((px0, py0, px1, py0 + ph), 40, fill=(34, 34, 34, 242))
         if data.get("title"):
-            _text_c(d, ((px0 + px1) / 2, py0 + 75), str(data["title"]), _fit(d, str(data["title"]), 52, "bhs", px1 - px0 - 80), WHITE)
+            _text_c(d, ((px0 + px1) / 2, py0 + 75), str(data["title"]), _fit(d, str(data["title"]), 58, "bhs", px1 - px0 - 80), WHITE)
     cv.layer(pa, panel, dy=0)
     y = py0 + 140
     cx = (px0 + px1) / 2
@@ -569,7 +584,7 @@ def layout_panel(cv: Canvas, data: dict, t: float):
                 cv.layer(_a(t, n["dim_at"], 0.3) * 0.65, lambda d, l, box=box: d.rounded_rectangle(box, 18, fill=(20, 20, 20, 255)))
             if n.get("mark"):
                 ma = _a(t, n.get("mark_at", n.get("at")), 0.25)
-                cv.layer(ma, lambda d, l, box=box, mk=n["mark"]: icon(d, "x" if mk == "x" else "o", box[2] - 30, box[1] + 30, 58))
+                cv.layer(ma, lambda d, l, box=box, mk=n["mark"]: icon(d, "x" if mk == "x" else "o", box[2] - 40, box[1] + 30, 100 if mk == "x" else 115))
         else:
             nn = dict(n)
             if nn.get("small") and nn.get("red"):
@@ -579,14 +594,17 @@ def layout_panel(cv: Canvas, data: dict, t: float):
                 draw_panel_box(cv, nn, box, t)
         y += hs[i]
         if n.get("chips"):
-            cxs = cx - (len(n["chips"]) - 1) * 105
+            cw, chh, gap = int(n.get("chip_w", 260)), int(n.get("chip_h", 120)), 15
+            cxs = cx - (len(n["chips"]) - 1) * (cw + gap) / 2
+            yy = y + 57
             for k, ch in enumerate(n["chips"]):
                 c = ch if isinstance(ch, dict) else {"text": str(ch)}
                 ca = _a(t, c.get("at", n.get("at")), 0.25)
-                xx = cxs + k * 210
-                cv.layer(ca, lambda d, l, xx=xx, yy=y + 22, s=str(c.get("text", "")):
-                         (d.rounded_rectangle((xx - 95, yy, xx + 95, yy + 50), 10, fill=WHITE),
-                          _text_c(d, (xx, yy + 25), s, _fit(d, s, 26, "b", 175), BLACK)))
+                xx = cxs + k * (cw + gap)
+                cv.layer(ca, lambda d, l, xx=xx, yy=yy, s=str(c.get("text", "")), y0=y: (
+                    d.line([(cx, y0), (xx, yy)], fill=YEL, width=7) if n.get("chip_lines", True) else None,
+                    d.rounded_rectangle((xx - cw / 2, yy, xx + cw / 2, yy + chh), 16, fill=WHITE),
+                    _text_c(d, (xx, yy + chh / 2), s, _fit(d, s, 38, "bhs", cw - 30), BLACK)))
             y += chips[i]
 
 
@@ -638,7 +656,9 @@ def draw_panel_box(cv: Canvas, n: dict, box, t: float):
     mk = n.get("mark")
     if mk:
         ma = _a(t, n.get("mark_at", n.get("at")), 0.25)
-        cv.layer(ma, lambda d, l: icon(d, "x" if mk == "x" else "o", x1, y0 + (0 if mk == "x" else (y1 - y0) / 2), 58))
+        # 레퍼런스: 상자 오른쪽 위 모서리에 걸친 큰 빨간 X(약 100px)·초록 O(지름 약 115px)
+        cv.layer(ma, lambda d, l: icon(d, "x" if mk == "x" else "o", x1 - 20 if mk == "x" else x1 - 25, y0 + 15 if mk == "x" else y0 + 20,
+                                       100 if mk == "x" else 115))
 
 
 def layout_photo(cv: Canvas, data: dict, t: float):
@@ -661,39 +681,46 @@ def layout_photo(cv: Canvas, data: dict, t: float):
 
 
 def layout_count(cv: Canvas, data: dict, t: float):
+    """숫자 세기 판(레퍼런스 '10만 시간은 얼마나 될까?', 1920×1080에서 잰 자리·크기):
+    가운데 큰 노란 숫자(y 320, 높이 약 165px) → 아래 설명(y 500) → 왼쪽 흰 칩 '1년 = 8,760시간'(y 636) →
+    검은 상자(140~1790, 560~880) 안 빨간 연도 칸(114×140, 130 간격)이 하나씩, 마지막 칸은 흐리게(넘는 분량) → 결론(y 816)."""
     a0, a1 = float(data.get("from", 0)), float(data.get("to", 100))
     cs = float(data.get("count_at", 0.2))
     v = a0 + (a1 - a0) * ease((t - cs) / float(data.get("count_dur", 1.2)))
     num = f"{v:,.0f}{data.get('unit', '')}"
-    cv.layer(_a(t, cs, 0.2), lambda d, l: _text_c(d, (W / 2, 280), num, F(150), YEL, stroke=6, stroke_fill=(0, 0, 0)))
+    cv.layer(_a(t, cs, 0.2), lambda d, l: _text_c(d, (W / 2, 320), num, F(230), YEL, stroke=7, stroke_fill=(0, 0, 0)))
     if data.get("sub"):
-        cv.layer(_a(t, data.get("sub_at", cs + 0.6)), lambda d, l: _text_c(d, (W / 2, 400), str(data["sub"]), F(38, "sb"), WHITE, stroke=2))
+        cv.layer(_a(t, data.get("sub_at", cs + 0.6)), lambda d, l: _text_c(d, (W / 2, 500), str(data["sub"]), F(56, "sb"), WHITE, stroke=2))
     bl = data.get("blocks")
     if isinstance(bl, dict):
         n = int(bl.get("n", 10))
         ba = float(bl.get("at", cs + 1.5))
         step = float(bl.get("step", 0.25))
-        bw, gap = 64, 14
-        tot = n * bw + (n - 1) * gap
-        x0 = W / 2 - tot / 2
+        bw, bh, pitch = 114, 140, 130
+        x0 = W / 2 - (n * pitch - (pitch - bw)) / 2
         ya = _a(t, ba - 0.2, 0.3)
-        cv.layer(ya, lambda d, l: d.rounded_rectangle((x0 - 30, 470, x0 + tot + 30, 590), 12, fill=(0, 0, 0, 150)))
+        cv.layer(ya, lambda d, l: d.rounded_rectangle((140, 560, W - 130, 880), 14, fill=(0, 0, 0, 170)))
+        dim_last = bl.get("dim_last", True) and n >= 3
         for k in range(n):
             ka = _a(t, ba + k * step, 0.15)
-            xx = x0 + k * (bw + gap)
+            xx = x0 + k * pitch
             lab = str(bl.get("label", "{i}년")).replace("{i}", str(k + 1))
-            cv.layer(ka, lambda d, l, xx=xx, lab=lab: (d.rounded_rectangle((xx, 498, xx + bw, 562), 8, fill=RED),
-                                                       _text_c(d, (xx + bw / 2, 530), lab, F(24, "b"), WHITE)))
+            if dim_last and k == n - 1:  # 마지막 칸은 '넘는 분량'이라 작고 흐리게(레퍼런스)
+                cv.layer(ka * 0.45, lambda d, l, xx=xx, lab=lab: (d.rounded_rectangle((xx + 20, 630, xx + 70, 700), 6, fill=RED),
+                                                                  _text_c(d, (xx + 45, 665), lab, F(22, "sb"), WHITE)))
+                continue
+            cv.layer(ka, lambda d, l, xx=xx, lab=lab: (d.rounded_rectangle((xx, 600, xx + bw, 740), 8, fill=RED),
+                                                       _text_c(d, (xx + bw / 2, 670), lab, F(32, "sb"), WHITE)))
         if bl.get("text"):
             ta = _a(t, ba + n * step + 0.2)
-            cv.layer(ta, lambda d, l: _text_c(d, (W / 2, 640), str(bl["text"]), F(52), WHITE, stroke=3))
-    if data.get("side"):  # 왼쪽 작은 칩(예: '1년 = 8,760시간') — 연도 칸이 나오면 사라진다
+            cv.layer(ta, lambda d, l: _text_c(d, (W / 2, 816), str(bl["text"]), F(54), WHITE, stroke=3))
+    if data.get("side"):  # 왼쪽 흰 칩(예: '1년 = 8,760시간') — 연도 칸이 나오면 사라진다
         sd = data["side"]
         bl_at = float((data.get("blocks") or {}).get("at", 1e9)) if isinstance(data.get("blocks"), dict) else 1e9
         sa = _a(t, sd.get("at")) * (1.0 - _a(t, bl_at - 0.4, 0.3))
-        cv.layer(sa, lambda d, l: (d.rounded_rectangle((300, 470, 370, 530), 8, fill=WHITE),
-                                                    _text_c(d, (335, 500), str(sd.get("chip", "")), F(26, "b"), BLACK),
-                                                    d.text((390, 500), str(sd.get("text", "")), font=F(30, "sb"), fill=WHITE, anchor="lm")))
+        cv.layer(sa, lambda d, l: (d.rounded_rectangle((150, 580, 280, 690), 16, fill=WHITE),
+                                   _text_c(d, (215, 635), str(sd.get("chip", "")), F(40), BLACK),
+                                   d.text((330, 636), str(sd.get("text", "")), font=F(40, "sb"), fill=WHITE, anchor="lm")))
 
 
 def layout_supply(cv: Canvas, data: dict, t: float):
@@ -741,8 +768,14 @@ def layout_supply(cv: Canvas, data: dict, t: float):
         lay.putalpha(lay.getchannel("A").point(lambda v: int(v * a)))
         cv.im = Image.alpha_composite(cv.im, lay)
 
+    q = data.get("question")
+    q_on = isinstance(q, dict) and t >= float(q.get("at", 1e9)) and t < float(q.get("until", q.get("until_at", 1e9)))
+    qk = min(len(xs) - 1, int(q.get("index", 3))) if q_on else -1
+
     def icons(d, l):
         for k in range(n):
+            if k == qk:  # 레퍼런스: 그 자리 영상 아이콘 대신 노란 '?'
+                continue
             cx = xs[k]
             col = YEL if k == 0 else red
             d.rounded_rectangle((cx - iw / 2, iy - ih / 2, cx + iw / 2, iy + ih / 2), max(4, int(iw * 0.16)), fill=col)
@@ -756,10 +789,8 @@ def layout_supply(cv: Canvas, data: dict, t: float):
     if cur and cur.get("text"):
         cv.layer(_a(t, cur.get("at"), 0.25), lambda d, l: _text_c(d, (W / 2, 572), str(cur["text"]), F(44), WHITE if not cur.get("yellow") else YEL,
                                                                   stroke=4))
-    q = data.get("question")
-    if isinstance(q, dict) and t >= float(q.get("at", 1e9)) and t < float(q.get("until", 1e9)):
-        k = min(len(xs) - 1, int(q.get("index", 3)))
-        cv.layer(1.0, lambda d, l: _text_c(d, (xs[k], iy + 10), "?", F(130), YEL, stroke=5))
+    if q_on:
+        cv.layer(1.0, lambda d, l: _text_c(d, (xs[qk], iy + 10), "?", F(130), YEL, stroke=5))
 
 
 LAYOUTS = {"flow": layout_flow, "panel": layout_panel, "photo": layout_photo, "count": layout_count, "supply": layout_supply}
@@ -771,7 +802,7 @@ def frame_board(t: float, dur: float, data: dict) -> Image.Image:
     dim = float(data.get("dim", 0.0 if lay == "panel" else 0.62))
     _dim(cv, t, dur, dim)
     if lay not in ("photo", "panel"):
-        _header(cv, data, t, y=int(data.get("title_y", 105)), size=int(data.get("title_size", 62)),
+        _header(cv, data, t, y=int(data.get("title_y", 100 if lay == "count" else 105)), size=int(data.get("title_size", 72 if lay == "count" else 62)),
                 cx=int(data.get("title_x", W // 2)))
     LAYOUTS.get(lay, layout_flow)(cv, data, t)
     out = ease((dur - t) / FADE)  # 끝날 때 다 같이 서서히(레퍼런스: 0.3초)
