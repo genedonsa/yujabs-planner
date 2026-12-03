@@ -689,7 +689,7 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
 
 
 def keep_silent_motion(ivs, video: Path, words: list, silent_max: float, total: float,
-                       min_gap: float = 1.2, thr: float = 2.0) -> list[tuple[float, float]]:
+                       min_gap: float = 1.2, thr: float = 2.0, wav: Path | None = None) -> list[tuple[float, float]]:
     """말이 없는 틈 중 화면이 움직이는 곳(요리 과정·걷는 장면·풍경)을 silent_max초까지 살린다.
     가상 원본 점검 261203: 캠핑 브이로그에서 편집자가 살린 무음 장면(말 비율 32%)을 모두 잘라 22분이 15분이 됐다.
     받아쓴 낱말이 하나라도 들어 있는 틈(지운 NG·군말)은 건드리지 않는다. 화면이 거의 안 움직이면(말 고르는 정적) 자른다."""
@@ -704,6 +704,18 @@ def keep_silent_motion(ivs, video: Path, words: list, silent_max: float, total: 
     fr = fr[: n * w * h].reshape(n, h, w).astype(np.int16)
     mot = np.concatenate([[0.0], np.abs(np.diff(fr, axis=0)).mean(axis=(1, 2))])
     ws = sorted((float(x.s), float(x.e)) for x in words)
+    try:  # 받아쓰기가 못 적은 말소리(머뭇거린 첫 말·군말)가 든 틈은 살리지 않는다(가상 원본 점검 261203: 실수가 되살아남)
+        if wav is not None:
+            import wave
+            from faster_whisper.vad import VadOptions, get_speech_timestamps
+            with wave.open(str(wav), "rb") as wf:
+                sr = wf.getframerate()
+                xa = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+            ws += [(t["start"] / sr, t["end"] / sr) for t in get_speech_timestamps(xa, VadOptions(min_silence_duration_ms=300))
+                   if t["end"] - t["start"] > 0.12 * sr]
+            ws.sort()
+    except Exception:  # noqa: BLE001
+        pass
     add = []
     edges = [(0.0, 0.0)] + [tuple(x) for x in ivs] + [(total, total)]
     for (a0, a1), (b0, b1) in zip(edges, edges[1:]):
@@ -1558,7 +1570,7 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
         or intervals(kept, st, total, sil=sil, dropped=[w for w in words if id(w) not in kid])
     if cut_look.get("keep_silent_scenes"):  # 촬영 파일 안의 '말 없이 움직이는 장면'도 살린다(레퍼런스가 그렇게 편집했을 때)
         try:
-            ivs = keep_silent_motion(ivs, joined, words, float(cut_look.get("silent_max") or 6.0), total)
+            ivs = keep_silent_motion(ivs, joined, words, float(cut_look.get("silent_max") or 6.0), total, wav=wav)
         except Exception:  # noqa: BLE001
             pass
     if len(clips) > 1:  # 말 없는 장면 영상(쇼핑·먹방 등)은 '무음'이라고 통째로 지우지 않는다
