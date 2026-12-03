@@ -562,8 +562,9 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
     <img class="mw" src="cony_work.webp" alt="" style="width:110px">
     <div><h1 class="disp" style="font-size:28px">촬영본 편집하기</h1>
       <p class="hint">촬영한 원본 영상(롱폼)을 한 폴더에 넣고 고르세요. 여러 개면 파일 이름 순서대로 이어 붙여요.</p></div>
-    <ul class="hint" style="margin:0;padding-left:18px;line-height:1.7"><li>말 없는 구간과 '어·음' 같은 추임새를 잘라요</li><li>찍다가 "다시"라고 말하면 틀린 부분을 지우고 다시 말한 부분만 남겨요</li><li>자막(한 줄 20자, 숫자는 노란색)을 넣고 목소리 크기를 맞춰요</li></ul>
-    <div class="vstep"><span class="num">1</span><button class="btn primary" id="vPick">촬영 폴더 고르기</button><span id="vFolder" class="hint">아직 고르지 않았어요</span></div>
+    <ul class="hint" style="margin:0;padding-left:18px;line-height:1.7"><li>말 없는 구간과 '어·음' 같은 추임새를 잘라요</li><li>찍다가 "다시"라고 말하면 틀린 부분을 지우고 다시 말한 부분만 남겨요</li><li>자막(숫자는 노란색)을 넣고 목소리 크기를 맞춰요. 한 줄 길이는 고른 편집 스타일을 따라요</li></ul>
+    <div class="vstep"><span class="num">1</span><button class="btn primary" id="vPick">촬영 폴더 고르기</button><button class="btn sm" id="vNewDir">+ 새 작업 폴더</button><span id="vFolder" class="hint">아직 고르지 않았어요</span></div>
+    <p class="hint" style="margin:-4px 0 4px 34px">'새 작업 폴더'를 누르면 '유잡스 기획/영상작업' 안에 폴더가 생기고 열려요. 촬영 원본은 그 폴더에, 끼워 넣을 영상·사진은 안의 '자료' 폴더에 넣고 '촬영 폴더 고르기'로 고르세요. 여기 두면 콘봇을 업데이트해도 맥이 폴더 허락을 다시 묻지 않아요.</p>
     <div class="vstep"><span class="num">2</span><label for="vStyle" style="font-weight:800">편집 스타일</label><select id="vStyle"></select><button class="lnk" id="vStyMg">이름 바꾸기·지우기</button></div>
     <p class="hint" style="margin:-4px 0 4px 34px">닮고 싶은 편집이 있으면 Claude 앱에 <b>"이 영상처럼 편집 스타일 만들어 줘" + 유튜브 링크</b>를 보내 주세요. 자막·로고 자리·색감·확대·끼워 넣기를 재서 시안을 보여 주고, 내 스타일로 저장해 여기서 고를 수 있어요.</p>
     <div class="vstep" style="align-items:flex-start"><span class="num">3</span><div class="stack" style="gap:8px;flex:1">
@@ -731,6 +732,8 @@ $("vBgAdd").onclick=async()=>{const r=await api.bgm_add();if(!r.ok){if(!r.cancel
   const b=await api.bgm_list();const opts=sel=>`<option value="">음악 없음</option>`+b.list.map(x=>`<option value="${esc(x.name)}"${x.name===sel?" selected":""}>${esc(x.name)} · ${esc(x.use)}</option>`).join("");
   const iv=$("vIntro").value||r.name, ov=$("vOutro").value||r.name;$("vIntro").innerHTML=opts(iv);$("vOutro").innerHTML=opts(ov);
   await api.bgm_save($("vIntro").value,$("vOutro").value);toast("넣었어요: "+r.name.replace("내 음악: ",""));};
+$("vNewDir").onclick=async()=>{const r=await api.new_work_folder();if(!r.ok){toast(r.error);return;}
+  vFolder=r.folder;$("vFolder").innerHTML=`<b>${esc(r.name)}</b> 폴더를 만들고 열었어요. 촬영 원본을 넣은 뒤 '촬영 폴더 고르기'로 다시 골라 주세요.`;};
 $("vPick").onclick=async()=>{const f=await api.pick_folder();if(!f)return;vFolder=f;$("vErr").hidden=true;
   let r=null;try{r=await api.folder_info(f);}catch(e){}
   if(!r||!r.ok){$("vFolder").textContent=f;return;}
