@@ -628,6 +628,8 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
     <p class="hint" style="margin:0;padding:4px 16px 14px">연결하면 Claude 앱(회원 본인 계정)에서 "이번 주 급상승 영상으로 기획해 줘", "바탕화면 촬영 폴더 편집해 줘"처럼 말로 시킬 수 있어요. 연결한 뒤 Claude 앱을 완전히 끄고(맥 ⌘Q, 윈도우는 오른쪽 아래 트레이에서 종료) 다시 열어 주세요.</p></div>
   <div class="setg"><h3>저장 위치·버전</h3>
     <div class="setr"><b>자료 폴더</b><span>홈 폴더의 '유잡스 기획'</span><button class="btn sm" id="openHome">열기</button></div>
+    <div class="setr" style="flex-wrap:wrap"><b>내 고정 요소</b><span id="maList" class="hint">한 번 올려 두면 모든 영상에 자동으로 들어가요</span>
+      <span class="row" style="gap:6px"><button class="btn sm" id="maLogo">로고 그림</button><button class="btn sm" id="maEnd">끝 화면 영상</button><button class="btn sm" id="maSfx">내 효과음</button></span></div>
     <div class="setr"><b>버전</b><span id="verLine"></span><button class="btn sm" id="checkUpd">업데이트 확인</button></div></div>
   <div class="setg"><h3>처음 상태로</h3>
     <div class="setr"><b>초기화</b><span>회원 코드·내 채널·롤모델·구독 리스트를 지우고 처음 화면부터 다시 해요</span><button class="btn sm danger" id="resetBtn">초기화</button></div></div>
@@ -732,6 +734,12 @@ $("vBgAdd").onclick=async()=>{const r=await api.bgm_add();if(!r.ok){if(!r.cancel
   const b=await api.bgm_list();const opts=sel=>`<option value="">음악 없음</option>`+b.list.map(x=>`<option value="${esc(x.name)}"${x.name===sel?" selected":""}>${esc(x.name)} · ${esc(x.use)}</option>`).join("");
   const iv=$("vIntro").value||r.name, ov=$("vOutro").value||r.name;$("vIntro").innerHTML=opts(iv);$("vOutro").innerHTML=opts(ov);
   await api.bgm_save($("vIntro").value,$("vOutro").value);toast("넣었어요: "+r.name.replace("내 음악: ",""));};
+async function maShow(){let r=null;try{r=await api.my_assets();}catch(e){}if(!r)return;const p=[];
+  if(r.logo)p.push("로고 그림 ✓");if(r.endcard)p.push("끝 화면 영상 ✓");const n=Object.keys(r.sfx||{});if(n.length)p.push("내 효과음 "+n.length+"개");
+  $("maList").textContent=p.length?p.join(" · "):"한 번 올려 두면 모든 영상에 자동으로 들어가요";}
+async function maAdd(kind){const r=await api.my_asset_add(kind);if(!r.ok){if(!r.cancel)toast(r.error);return;}
+  toast(kind==="logo"?"로고 그림을 넣었어요. 다음 영상부터 들어가요":kind==="endcard"?"끝 화면 영상을 넣었어요. 영상 끝에 붙어요":"효과음을 넣었어요: "+r.name);maShow();}
+$("maLogo").onclick=()=>maAdd("logo");$("maEnd").onclick=()=>maAdd("endcard");$("maSfx").onclick=()=>maAdd("sfx");maShow();
 $("vNewDir").onclick=async()=>{const r=await api.new_work_folder();if(!r.ok){toast(r.error);return;}
   vFolder=r.folder;$("vFolder").innerHTML=`<b>${esc(r.name)}</b> 폴더를 만들고 열었어요. 촬영 원본을 넣은 뒤 '촬영 폴더 고르기'로 다시 골라 주세요.`;};
 $("vPick").onclick=async()=>{const f=await api.pick_folder();if(!f)return;vFolder=f;$("vErr").hidden=true;
