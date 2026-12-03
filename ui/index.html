@@ -630,6 +630,8 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
     <div class="setr"><b>자료 폴더</b><span>홈 폴더의 '유잡스 기획'</span><button class="btn sm" id="openHome">열기</button></div>
     <div class="setr" style="flex-wrap:wrap"><b>내 고정 요소</b><span id="maList" class="hint">한 번 올려 두면 모든 영상에 자동으로 들어가요</span>
       <span class="row" style="gap:6px"><button class="btn sm" id="maLogo">로고 그림</button><button class="btn sm" id="maEnd">끝 화면 영상</button><button class="btn sm" id="maSfx">내 효과음</button></span></div>
+    <div class="setr" style="flex-wrap:wrap"><b>세부 편집용 파일</b><span class="hint">완성본과 함께, 직접 더 고치고 싶을 때 쓸 편집기 파일도 만들어요(안 고르면 완성본만)</span>
+      <span class="row" style="gap:10px"><label><input type="checkbox" class="nleK" value="fcp"> 파이널컷</label><label><input type="checkbox" class="nleK" value="premiere"> 프리미어</label><label><input type="checkbox" class="nleK" value="capcut"> 캡컷</label></span></div>
     <div class="setr"><b>버전</b><span id="verLine"></span><button class="btn sm" id="checkUpd">업데이트 확인</button></div></div>
   <div class="setg"><h3>처음 상태로</h3>
     <div class="setr"><b>초기화</b><span>회원 코드·내 채널·롤모델·구독 리스트를 지우고 처음 화면부터 다시 해요</span><button class="btn sm danger" id="resetBtn">초기화</button></div></div>
@@ -739,6 +741,7 @@ async function maShow(){let r=null;try{r=await api.my_assets();}catch(e){}if(!r)
   $("maList").textContent=p.length?p.join(" · "):"한 번 올려 두면 모든 영상에 자동으로 들어가요";}
 async function maAdd(kind){const r=await api.my_asset_add(kind);if(!r.ok){if(!r.cancel)toast(r.error);return;}
   toast(kind==="logo"?"로고 그림을 넣었어요. 다음 영상부터 들어가요":kind==="endcard"?"끝 화면 영상을 넣었어요. 영상 끝에 붙어요":"효과음을 넣었어요: "+r.name);maShow();}
+(async()=>{let k=[];try{k=await api.export_nle_get();}catch(e){}document.querySelectorAll(".nleK").forEach(c=>{c.checked=k.includes(c.value);c.onchange=async()=>{const v=[...document.querySelectorAll(".nleK")].filter(x=>x.checked).map(x=>x.value);try{await api.export_nle_set(v);toast(v.length?"다음 영상부터 편집기용 파일도 함께 만들어요":"완성본만 만들어요");}catch(e){}};});})();
 $("maLogo").onclick=()=>maAdd("logo");$("maEnd").onclick=()=>maAdd("endcard");$("maSfx").onclick=()=>maAdd("sfx");maShow();
 $("vNewDir").onclick=async()=>{const r=await api.new_work_folder();if(!r.ok){toast(r.error);return;}
   vFolder=r.folder;$("vFolder").innerHTML=`<b>${esc(r.name)}</b> 폴더를 만들고 열었어요. 촬영 원본을 넣은 뒤 '촬영 폴더 고르기'로 다시 골라 주세요.`;};
