@@ -298,3 +298,34 @@ def test_hold_after_word_splits_line(tmp_path):
     holds = [(11.6, 6.0)]
     subs, *_ = V.apply_holds(holds, [(10.0, 12.3, "한 번 보시죠 미스터")], [], [{"at": 11.6, "dur": 6, "hold": True, "after": "보시죠"}], [])
     assert subs == [(10.0, 11.6, "한 번 보시죠"), (17.6, 18.3, "미스터")]
+
+
+def test_hold_line_starting_a_bit_early_moves_after_hold():
+    subs, *_ = V.apply_holds([(10.0, 8.0)], [(9.8, 12.0, "다음 줄"), (8.0, 9.8, "앞 줄")], [], [{"at": 10.0, "dur": 8, "hold": True}], [])
+    assert (18.0, 20.0, "다음 줄") in subs and (8.0, 9.8, "앞 줄") in subs
+
+
+def test_board_line_numbers_survive_dropped_lines(tmp_path):
+    """앞 줄을 빼도 도식의 등장 시점(at_line)·끝(end_line)이 원래 줄에 맞는다."""
+    import json
+    out = tmp_path / "콘봇_완성"
+    (out / "작업").mkdir(parents=True)
+    items = [{"s": float(i), "e": float(i) + 0.9, "t": f"줄{i}"} for i in range(10)]
+    (out / "작업" / "edit.json").write_text(json.dumps({"source": "x.mp4", "style": "유잡스 기본", "total": 10,
+                                                        "intervals": [[0, 10]], "items": items}), encoding="utf-8")
+    V.edit_by_number(str(out), drop=[2, 3], render=False, inserts=[
+        {"line": 6, "kind": "mg", "mg": "board", "end_line": 8, "data": {"layout": "flow", "nodes": [{"text": "가", "at_line": 7}]}}])
+    d = json.loads((out / "작업" / "edit.json").read_text(encoding="utf-8"))
+    keep = [x for i, x in enumerate(d["items"]) if i not in (1, 2)]
+    ivs = [(0.0, 1.0), (3.0, 10.0)]
+    ins, _ = V.plan_inserts(dict(d, items=keep, intervals=ivs), None, tmp_path)
+    assert ins[0]["at"] == 3.0 and ins[0]["data"]["nodes"][0]["at"] == 1.0 and abs(ins[0]["dur"] - 3.15) < 0.01
+
+
+def test_emphasis_phrase_spanning_two_lines_is_shown_whole(tmp_path):
+    its = [{"s": 0, "e": 2, "t": "끝이 아닙니다", "emph": "끝이 아닙니다"}, {"s": 2, "e": 3, "t": "다음 줄"},
+           {"s": 3, "e": 5, "t": "익숙해졌는데 10만 시간은 정말 말도", "emph": "10만 시간은 정말 말도 안 되죠"}, {"s": 5, "e": 5.6, "t": "안 되죠"}]
+    V.write_subs(V.place(its, [(0, 6)]), tmp_path, V.STYLES["유잡스 기본"], extras=V.overlays(its, [(0, 6)]),
+                 look={"subtitle": {"box": True}, "emphasis": {"mode": "big_sub"}})
+    ds = [l.split(",", 9)[3] + "|" + l.split(",", 9)[9] for l in (tmp_path / "자막.ass").read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue")]
+    assert ds == ["Big|끝이 아닙니다", "Default|다음 줄", "Big|10만 시간은 정말 말도 안 되죠"]
