@@ -694,12 +694,36 @@ class Api:
 
     # ---- 영상 만들기 ----
     def pick_folder(self) -> str:
+        """촬영 폴더 고르기. 처음 열리는 곳은 콘봇 작업 폴더(유잡스 기획/영상작업)."""
+        try:
+            from planner import workdir as WD
+            start = str(WD.root(self._work_settings()))
+        except Exception:  # noqa: BLE001
+            start = ""
         try:
             win = webview.windows[0]
-            res = win.create_file_dialog(webview.FOLDER_DIALOG)
+            res = win.create_file_dialog(webview.FOLDER_DIALOG, directory=start)
         except Exception:
             return ""
         return res[0] if res else ""
+
+    @staticmethod
+    def _work_settings() -> dict:
+        try:
+            from planner import run as R
+            return R.load_settings()
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def new_work_folder(self) -> dict:
+        """새 작업 폴더(유잡스 기획/영상작업/오늘 날짜 영상)를 만들고 열어 준다. 여기 넣으면 업데이트해도 맥이 허락을 다시 묻지 않는다."""
+        try:
+            from planner import workdir as WD
+            d = WD.new_folder("", self._work_settings())
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"작업 폴더를 만들지 못했어요 ({str(e)[:80]})"}
+        self.open_folder(str(d))
+        return {"ok": True, "folder": str(d), "name": d.name}
 
     def folder_info(self, folder: str) -> dict:
         """고른 촬영 폴더에서 이어 붙일 원본 영상과, 이미 편집한 것 같아 뺄 영상."""
