@@ -500,7 +500,8 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
     # 그 뒤 0.06초 + 다음 말 앞 0.08초만 남긴다(쉼 전체 최소 0.16초). 숨소리·입소리는 쉼으로 보고 지운다.
     # (1차 개선안은 약한 소리까지 말로 보고 쉼을 비례로 남겨 영상이 30~60초 길어졌다 — 대표 지적으로 고침:
     #  대표 촬영본 12분 → 8분 0초, 20분 → 12분 39초, 말끝 잘림 1곳·0곳)
-    post, pre, tailcap, mingap = 0.06, 0.08, 0.30, max(0.16, st["max_gap"] * 0.64)
+    post, pre, tailcap = PAUSE_POST, PAUSE_PRE, PAUSE_TAILCAP
+    mingap = max(PAUSE_MIN, st["max_gap"] * 0.64)
     i = 0
     while i < n:
         if voice[i]:
@@ -544,6 +545,7 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
 
 
 ORPHAN_MAX, ORPHAN_QUIET = 0.7, 0.35
+PAUSE_POST, PAUSE_PRE, PAUSE_TAILCAP, PAUSE_MIN = 0.04, 0.06, 0.30, 0.12
 REPEAT_COST = 17.0  # 대표 촬영본 실측(전체 평균 뺀 MFCC): 진짜 다시 말한 곳 11.7~14.4, 다른 말끼리는 20.9 이상
 
 
@@ -1254,7 +1256,9 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     ivs = speech_intervals(words, kept, st, total, wav) \
         or intervals(kept, st, total, sil=sil, dropped=[w for w in words if id(w) not in kid])
     ivs = quant(ivs, out_fps(joined))
-    its, ivs = drop_ghost_lines(items(kept), ivs)
+    # 자막 한 줄 글자 수는 스타일(레퍼런스에서 잰 값)을 따른다(전에는 늘 20자: 대표 편집본은 한 줄 평균 14자라 줄이 길었다)
+    mc = int((((look or {}).get("subtitle") or {}).get("max_chars")) or 20)
+    its, ivs = drop_ghost_lines(items(kept, max(8, min(30, mc))), ivs)
     (work / "edit.json").write_text(json.dumps({"source": str(joined), "style": style_name, "total": total,
                                                  "intervals": ivs, "items": its, "words": len(words),
                                                  "kept": len(kept)}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1326,7 +1330,10 @@ def apply_holds(holds, subs, extras, inserts, zooms):
     for a, b, t, *r in subs:
         T = next((T for T, _ in holds if a + 0.05 < T < b - 0.05), None)
         if T is None:
-            split.append((a, b, t, *r))
+            # 줄 시작이 멈춤 자리와 거의 같은데 아주 조금 앞이면(반올림 차이) 멈춤을 넘어 이어져 그 위에 번역 자막과 겹쳤다
+            # (대표 점검: 멈춤 8.7초 내내 '미스터비스트는 자기 같은…'이 번역 자막 밑에 깔림) → 멈춤 자리에서 시작
+            T0 = next((T for T, _ in holds if a - 1e-6 <= T <= a + 0.05 and b > T + 0.05), None)
+            split.append((T0 if T0 is not None else a, b, t, *r))
             continue
         key = cut_txt.get(round(T, 3)) or ""
         j = t.find(key) if key else -1
