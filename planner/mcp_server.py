@@ -1160,7 +1160,7 @@ class Server:
             self._sjob = None
             shots = [str(d / x["file"]) for x in rep.get("shots", [])][:4]
             tl = [str(d / x) for x in rep.get("timeline") or []]
-            return {"status": "다 쟀어요", "measured": {k: rep.get(k) for k in ("duration", "a_roll_share", "subtitle", "logo", "grade", "zoom", "sfx", "cuts")},
+            return {"status": "다 쟀어요", "measured": {k: rep.get(k) for k in ("duration", "format", "a_roll_share", "subtitle", "logo", "grade", "zoom", "sfx", "cuts", "pace")},
                     "broll": rep.get("broll"),
                     "draft_style": draft, "photos": [Path(p).name for p in shots], "timeline_pages": len(tl),
                     "how_to_use": self.STYLE_HOW, "_images": tl[:9] + shots}

@@ -959,6 +959,9 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
     elif fmt:
         st["format"] = fmt
     st["zoom"] = {"per_min": z.get("per_min", 0), "scale": z.get("scale", 1.0)}
+    if fmt in ("vlog", "footage"):  # 같은 이름으로 다시 재도 옛 확대 값이 남지 않게 명시적으로 끈다
+        st["zoom"].update({"breath": None, "emphasis": None, "anchor": None})
+        st["emphasis"]["zoom"] = False
     if z.get("anchor"):  # 정밀 측정값: 기준점·컷으로 들어가기·길이
         ease = 0.001 if z.get("cut_in") else 0.12
         st["zoom"].update({"anchor": z["anchor"], "ease": ease, "hold_sec": z.get("hold_sec"),
