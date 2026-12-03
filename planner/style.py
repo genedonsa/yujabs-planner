@@ -332,8 +332,10 @@ def grade(fs: list[np.ndarray], kind: list[str]) -> dict:
     y = 0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]
     mx, mn = x.max(axis=-1), x.min(axis=-1)
     sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1), 0)
+    g = y[..., 1:, :] - y[..., :-1, :]  # 질감(세밀함): 이웃 픽셀 밝기 차이의 크기
     return {"luma": round(float(y.mean()), 1), "contrast": round(float(y.std()), 1), "saturation": round(float(sat.mean()), 3),
-            "warmth": round(float((x[..., 0] - x[..., 2]).mean()), 1)}
+            "warmth": round(float((x[..., 0] - x[..., 2]).mean()), 1),
+            "rgb": [round(float(x[..., c].mean()), 1) for c in range(3)], "detail": round(float(np.abs(g).mean()), 2)}
 
 
 def zooms(fs: list[np.ndarray], kind: list[str]) -> dict:
@@ -363,6 +365,138 @@ def zooms(fs: list[np.ndarray], kind: list[str]) -> dict:
     mins = len(fs) / FPS / 60
     return {"per_min": round(starts / mins, 2) if mins else 0.0, "share": round(float(hit.mean()), 2),
             "scale": float(np.median(scales)) if scales else 1.0}
+
+
+def zoom_events(src: Path, kind: list[str], fps: float = FPS) -> dict:
+    """말하는 장면의 '순간 확대'를 정확히 잰다(배율·기준점·길이·들어가는 방식).
+    A롤 프레임을 기준 장면과 특징점(ORB)으로 맞춰 배율 s와 이동 t를 구한다. 잘라 낸 창의 왼쪽 위 = -t/s,
+    기준점(0~1) = 왼쪽 위 / (원래 폭 - 원래 폭/s). 대표 편집본 실측: 1.40~1.43배, 기준점 왼쪽 위(0,0), 컷으로 들어가 2.6~3.2초.
+    전에 쓰던 방법(1.08·1.15·1.22·1.3배 후보와 비교)은 배율을 대충만 맞혔다."""
+    try:
+        import cv2
+    except ImportError:
+        return {}
+    idx = [i for i, k in enumerate(kind) if k == "a"]
+    if len(idx) < 20:
+        return {}
+    step = 0.25
+    # 프레임은 ffmpeg로 한 번에(유튜브 영상은 AV1·VP9이 많아 OpenCV가 못 읽는다): 초당 4장, 960×540 흑백, 자막 위 380줄
+    import subprocess
+    p = subprocess.Popen([ffmpeg(), "-v", "error", "-i", str(src), "-vf", f"fps={1 / step:g},scale=960:540,format=gray",
+                          "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
+    a_set = set(idx)
+    grays: dict[float, np.ndarray] = {}
+    k = 0
+    while True:
+        buf = p.stdout.read(960 * 540)
+        if len(buf) < 960 * 540:
+            break
+        t = k * step
+        # 확대된 말하는 장면은 장면 가르기에서 'B롤'로 잘못 잡히므로(대표 편집본 실측) 모든 프레임을 본다:
+        # 기준 장면과 특징점이 많이 맞으면 말하는 장면이다
+        grays[t] = np.frombuffer(buf, np.uint8).reshape(540, 960)[:380].copy()
+        k += 1
+    p.wait()
+    times = sorted(grays)
+    orb = cv2.ORB_create(2500)
+    bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+
+    def gray(t):
+        return grays.get(t)
+    a_times = [t for t in times if int(t * fps) in a_set]
+    base = gray(a_times[len(a_times) // 3]) if a_times else None
+    if base is None:
+        return {}
+    k0, d0 = orb.detectAndCompute(base, None)
+    rows = []
+    for t in times:
+        g = gray(t)
+        if g is None:
+            continue
+        k1, d1 = orb.detectAndCompute(g, None)
+        if d1 is None or len(k1) < 50:
+            continue
+        m = bf.match(d0, d1)
+        if len(m) < 30:
+            continue
+        A, inl = cv2.estimateAffinePartial2D(np.float32([k0[x.queryIdx].pt for x in m]), np.float32([k1[x.trainIdx].pt for x in m]),
+                                             ransacReprojThreshold=3)
+        if A is None or inl is None or int(inl.sum()) < 40:
+            continue
+        sc = float(np.hypot(A[0, 0], A[1, 0]))
+        ox, oy = -A[0, 2] / sc, -A[1, 2] / sc
+        rows.append((t, sc, ox, oy))
+    ev, cur = [], []
+    for r in rows:
+        if r[1] > 1.12:
+            if cur and r[0] - cur[-1][0] > step * 2.5:
+                ev.append(cur)
+                cur = []
+            cur.append(r)
+        elif cur:
+            ev.append(cur)
+            cur = []
+    if cur:
+        ev.append(cur)
+    ev = [e for e in ev if e[-1][0] - e[0][0] >= 0.5]
+    if not ev:
+        return {"events": 0}
+    scales = [float(np.median([r[1] for r in e])) for e in ev]
+    anc = []
+    for e in ev:
+        s_ = float(np.median([r[1] for r in e]))
+        room_x, room_y = 960 - 960 / s_, 380 - 380 / s_
+        ax = float(np.median([r[2] for r in e])) / room_x if room_x > 1 else 0.5
+        ay = float(np.median([r[3] for r in e])) / room_y if room_y > 1 else 0.5
+        anc.append((min(1, max(0, ax)), min(1, max(0, ay))))
+    # 확대 전 마지막 보통 프레임과 첫 확대 프레임 사이가 한 칸(0.25초) 이하면 '컷'으로 들어간 것
+    first_s = [e[0][1] / float(np.median([r[1] for r in e])) for e in ev]
+    mins = len(kind) / fps / 60 or 1
+    return {"events": len(ev), "per_min": round(len(ev) / mins, 2), "scale": round(float(np.median(scales)), 3),
+            "anchor": [round(float(np.median([a[0] for a in anc])), 2), round(float(np.median([a[1] for a in anc])), 2)],
+            "hold_sec": round(float(np.median([e[-1][0] - e[0][0] + step for e in ev])), 1),
+            "cut_in": bool(np.median(first_s) > 0.95), "at": [round(e[0][0], 1) for e in ev]}
+
+
+def broll_drift(src: Path, segs: list[dict]) -> dict:
+    """화면 가득 자료(사진)가 천천히 다가가는지(켄번스)와 그 속도. 장면 가운데 두 순간(0.8초 간격)을 특징점으로 맞춰
+    배율 변화/초를 잰다. 대표 편집본 실측: 사진 5장 모두 초당 약 2.4%씩 가운데로 다가감."""
+    try:
+        import cv2
+    except ImportError:
+        return {}
+    import subprocess
+    rates = []
+    orb = cv2.ORB_create(2000)
+    bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+    for sg in [x for x in segs if x.get("kind") == "full" and x["end"] - x["start"] >= 2.0][:12]:
+        m = (sg["start"] + sg["end"]) / 2
+        ims = []
+        for t in (m - 0.4, m + 0.4):
+            out = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{t:.2f}", "-i", str(src), "-frames:v", "1", "-vf",
+                                  "scale=960:540,format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
+            if len(out) < 960 * 540:
+                break
+            ims.append(np.frombuffer(out[:960 * 540], np.uint8).reshape(540, 960)[:400])
+        if len(ims) < 2:
+            continue
+        k0, d0 = orb.detectAndCompute(ims[0], None)
+        k1, d1 = orb.detectAndCompute(ims[1], None)
+        if d0 is None or d1 is None:
+            continue
+        mt = bf.match(d0, d1)
+        if len(mt) < 40:
+            continue
+        A, inl = cv2.estimateAffinePartial2D(np.float32([k0[x.queryIdx].pt for x in mt]), np.float32([k1[x.trainIdx].pt for x in mt]))
+        if A is None or inl is None or int(inl.sum()) < 60:
+            continue
+        rates.append((float(np.hypot(A[0, 0], A[1, 0])) - 1) / 0.8)
+    if not rates:
+        return {}
+    # 도식·클립·확대된 말하는 장면도 '화면 가득'으로 잡히니, 다가가는 장면들만 모아 그 속도를 쓴다
+    drifting = [r for r in rates if r > 0.008]
+    r = float(np.median(drifting)) if len(drifting) >= 2 else 0.0
+    return {"photo_zoom": round(r, 4), "samples": len(rates), "drifting": len(drifting)}
 
 
 def sfx(wav: np.ndarray, events: list[float], sr: int = 16000) -> dict:
@@ -433,6 +567,47 @@ def cuts(fs: list[np.ndarray], fps: float = FPS) -> dict:
     return {"per_min": round(len(ts) / (len(fs) / fps / 60), 2), "times": ts[:400]}
 
 
+def pace(x: np.ndarray, segs: list[dict] | None = None, sr: int = 16000) -> dict:
+    """레퍼런스의 '말 사이 쉼'과 '말 없이 보여 주는 장면'을 잰다(공통 규칙이 아니라 레퍼런스마다 다른 값).
+    - pause: 말과 말 사이(0.04~0.8초) 쉼의 중앙값. 사람이 편집한 영상이라 이 값이 그 편집자의 '컷 박자'다
+    - silent_max: 화면 가득 장면 중 말 없이 1.5초 넘게 이어진 가장 긴 길이(쇼핑·먹방 장면처럼 일부러 살린 무음)"""
+    hop = sr // 100
+    n = len(x) // hop
+    if n < 200:
+        return {}
+    e = (x[: n * hop].reshape(n, hop) ** 2).mean(axis=1)
+    db = 10 * np.log10(e + 1e-10)
+    floor, loud = np.percentile(db, 10), np.percentile(db, 95)
+    sp = db > floor + 0.35 * max(loud - floor, 12.0)
+    gaps, i = [], 0
+    while i < n:
+        if sp[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and not sp[j]:
+            j += 1
+        if i > 0 and j < n:
+            gaps.append((i / 100.0, j / 100.0))
+        i = j
+    mids = [b - a for a, b in gaps if 0.04 <= b - a <= 0.8]
+    out: dict = {}
+    if len(mids) >= 20:
+        out["pause"] = round(float(np.median(mids)), 3)
+    long_ = [(a, b) for a, b in gaps if b - a >= 1.5]
+    sil = []
+    for s in segs or []:
+        if s.get("kind") != "full":
+            continue
+        for a, b in long_:
+            ov = min(b, s["end"]) - max(a, s["start"])
+            if ov >= 1.5:
+                sil.append(ov)
+    out["silent_scenes"] = len(sil)
+    out["silent_max"] = round(max(sil), 1) if sil else 0.0
+    return out
+
+
 def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = print) -> dict:
     """레퍼런스 영상 하나를 재서 report.json + 대표 장면 사진을 남긴다."""
     src, out = Path(src), Path(out_dir)
@@ -454,11 +629,29 @@ def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = p
     lg = logo_full(full_ims) or logo(fs, kind)  # 사진은 모두 가로 1920으로 뽑아서 1920x1080 기준 값
     gr = grade(fs, kind)
     zm = zooms(fs, kind)
+    try:
+        zx = zoom_events(src, kind)
+        if zx.get("events"):
+            zm = {**zm, **zx, "per_min": zx["per_min"]}
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        drift = broll_drift(src, segs)
+    except Exception:  # noqa: BLE001
+        drift = {}
     log("효과음 찾는 중…")
     try:
-        sx = sfx(audio(src), [s["start"] for s in segs])
+        xa = audio(src)
+    except Exception:  # noqa: BLE001
+        xa = None
+    try:
+        sx = sfx(xa, [s["start"] for s in segs])
     except Exception:  # noqa: BLE001
         sx = {"checked": 0, "with_sound": 0}
+    try:
+        pc = pace(xa, segs) if xa is not None else {}
+    except Exception:  # noqa: BLE001
+        pc = {}
     # 대표 장면 사진: A롤(자막) 2장, 화면 가득 B롤 최대 6장, 작은 창 최대 4장, 로고 확대
     shots = []
 
@@ -491,9 +684,9 @@ def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = p
            "broll": {"full_per_min": round(len(full) / mins, 2), "popup_per_min": round(len(pops) / mins, 2),
                      "full_avg_sec": round(float(np.mean([s["end"] - s["start"] for s in full])), 1) if full else 0,
                      "popup_avg_sec": round(float(np.mean([s["end"] - s["start"] for s in pops])), 1) if pops else 0,
-                     "segments": segs[:200]},
+                     "segments": segs[:200], **drift},
            "subtitle": sub, "logo": lg, "grade": gr, "zoom": zm, "sfx": sx, "shots": shots,
-           "timeline": tl, "cuts": ct}
+           "timeline": tl, "cuts": ct, "pace": pc}
     (out / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
     log("다 쟀어요.")
     return rep
@@ -522,8 +715,28 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
     tot = (b.get("full_per_min") or 0) + (b.get("popup_per_min") or 0)
     st["broll"].update({"per_min": round(tot, 2), "full_ratio": round((b.get("full_per_min") or 0) / tot, 2) if tot else 1.0,
                         "avg_sec": b.get("full_avg_sec") or 4.0})
+    if b.get("photo_zoom"):  # 사진이 천천히 다가감(초당 배율 증가)
+        st["broll"]["photo_zoom"] = b["photo_zoom"]
     z = rep.get("zoom") or {}
     st["zoom"] = {"per_min": z.get("per_min", 0), "scale": z.get("scale", 1.0)}
+    if z.get("anchor"):  # 정밀 측정값: 기준점·컷으로 들어가기·길이
+        ease = 0.001 if z.get("cut_in") else 0.12
+        st["zoom"].update({"anchor": z["anchor"], "ease": ease, "hold_sec": z.get("hold_sec"),
+                           # 강조 줄도 같은 확대(대표 편집본: 큰 강조 줄마다 1.39배 컷 확대), 나머지는 사이사이 같은 빈도로
+                           "emphasis": "punch", "emph_scale": z.get("scale", 1.0), "emph_ease": ease,
+                           "breath": {"per_min": round(float(z.get("per_min", 0)) * 0.7, 2), "scale": z.get("scale", 1.0),
+                                      "hold": z.get("hold_sec") or 2.5}})
+        st["emphasis"]["zoom"] = True
+    # 컷 박자(레퍼런스마다 다름): 말할 때 쉼 길이, 말 없이 보여 준 장면을 살릴지·얼마나 길게
+    pc = rep.get("pace") or {}
+    cut = {}
+    if pc.get("pause"):
+        cut["pause"] = float(max(0.06, min(0.5, pc["pause"])))
+    if pc.get("silent_scenes"):
+        cut["keep_silent_scenes"] = True
+        cut["silent_max"] = float(max(2.0, min(15.0, pc.get("silent_max") or 6.0)))
+    if cut:
+        st["cut"] = cut
     # 챕터 표시는 숫자로 재지 못한다. 기본으로 켜 두면 레퍼런스에 없는 챕터 카드가 들어가니 꺼 두고, Claude가 전체 흐름을 보고 켠다
     st["chapter"] = {"enabled": False, "mode": "card"}
     if my_grade and rep.get("grade"):
@@ -536,7 +749,13 @@ def match_grade(mine: dict, ref: dict) -> dict:
     return {"brightness": round(max(-0.25, min(0.25, (ref["luma"] - mine["luma"]) / 255)), 3),
             "contrast": round(max(0.7, min(1.4, ref["contrast"] / max(mine["contrast"], 1))), 3),
             "saturation": round(max(0.5, min(1.6, ref["saturation"] / max(mine["saturation"], 1e-3))), 3),
-            "warmth": round(max(-0.2, min(0.2, (ref["warmth"] - mine["warmth"]) / 255)), 3)}
+            "warmth": round(max(-0.2, min(0.2, (ref["warmth"] - mine["warmth"]) / 255)), 3),
+            # 채널별 밝기 비율(같은 촬영본을 사람이 보정한 것과 비교하면 가장 정확: 대표 편집본은 R 0.947·G 0.964·B 0.939 —
+            # 조금 어둡고 파랑이 빠진 색). 질감: 사람 편집본이 더 선명하면 그만큼 선명하게
+            **({"rgb_gain": [round(max(0.7, min(1.3, r / max(m, 1))), 3) for r, m in zip(ref["rgb"], mine["rgb"])]}
+               if ref.get("rgb") and mine.get("rgb") else {}),
+            **({"sharpen": round(max(0.0, min(1.0, ref["detail"] / mine["detail"] - 1)), 2)}
+               if ref.get("detail") and mine.get("detail") and ref["detail"] > mine["detail"] * 1.08 else {})}
 
 
 # ---------- 저장 ----------
@@ -596,6 +815,8 @@ PLUS = {  # '더 개선된 방식': 레퍼런스 위에 보는 사람이 더 잘
     "face_zoom": "확대할 때 화면 가운데가 아니라 말하는 사람 얼굴 쪽으로 → 표정이 더 잘 보인다",
     "breath": "긴 말하기 구간에서 몇 줄마다 화면을 살짝(1.1배) 당겼다 놓기(컷) → 한자리 촬영의 지루함을 덜어 준다",
     "numbers": "자막 속 숫자를 노란색으로, 그래프 막대 끝에 숫자 → 숫자가 한눈에 들어온다",
+    "denoise": "목소리 밑에 깔린 바닥 소음(에어컨·컴퓨터 팬·웅웅거림)을 깎기 → 레퍼런스보다 깨끗한 소리",
+    "photo_drift": "사진 장면이 레퍼런스보다 1.6배 빠르게 다가가고 가장자리를 살짝 어둡게 → 사진도 살아 움직인다",
 }
 
 
@@ -610,7 +831,16 @@ def with_plus(look: dict) -> dict:
     if "face_zoom" in items:
         st["zoom"] = {**(st.get("zoom") or {}), "face": True}
     if "breath" in items:
-        st["zoom"] = {**(st.get("zoom") or {}), "breath": {"every": 3, "scale": 1.1}}
+        br0 = (st.get("zoom") or {}).get("breath")
+        if isinstance(br0, dict) and br0.get("per_min"):  # 레퍼런스에서 잰 확대가 있으면 그 1.5배 자주(감독판 200% 원칙)
+            st["zoom"] = {**(st.get("zoom") or {}), "breath": {**br0, "per_min": round(float(br0["per_min"]) * 1.5, 2)}}
+        else:
+            st["zoom"] = {**(st.get("zoom") or {}), "breath": {"every": 3, "scale": 1.1}}
+    if "denoise" in items:
+        st["audio"] = {**(st.get("audio") or {}), "denoise": True}
+    if "photo_drift" in items:
+        b = st.get("broll") if isinstance(st.get("broll"), dict) else {}
+        st["broll"] = {**b, "photo_zoom": round(max(0.03, float(b.get("photo_zoom") or 0) * 1.6), 4)}
     if "numbers" in items:
         st.setdefault("subtitle", {}).setdefault("highlight_numbers", hl)
         st["mg"] = {**(st.get("mg") or {}), "values": True}

@@ -369,13 +369,22 @@ def draw_cross(d: ImageDraw.ImageDraw, lay: Image.Image, n: dict, box, t: float)
     d.line((ax0, ay1, ax1, ay1), fill=(150, 150, 150), width=4)
     if n.get("caption"):
         _text_c(d, ((x0 + x1) / 2, y1 - 45), str(n["caption"]), F(26, "m"), (140, 140, 140))
-    flat_a, up_a = _a(t, n.get("flat_at", n.get("at")), 0.6), ease((t - float(n.get("up_at", 0.8))) / float(n.get("up_dur", 2.2)))
+    # 레퍼런스 순서(1:05~1:15 실측): 빈 그래프 → 검은 선이 왼쪽부터 0.5초 동안 그려짐 → 빨간 선이 아래에서 천천히 올라와
+    # '추월' 순간(cross_at)에 딱 만나는 점까지 → 그 뒤 1.2초 동안 끝까지 → 'AI가 쓴 글' 이름은 격차가 나올 때(gap_at).
+    flat_start = max(0.25, float(n.get("flat_at", n.get("at")) or 0.0))
+    flat_a = ease((t - flat_start) / 0.5)
+    up0 = float(n.get("up_at", 0.8))
+    if n.get("cross_at") is not None and float(n["cross_at"]) > up0 + 0.3:
+        c_at = float(n["cross_at"])
+        up_a = 0.5 * ease((t - up0) / (c_at - up0)) if t < c_at else 0.5 + 0.5 * ease((t - c_at) / 1.2)
+    else:
+        up_a = ease((t - up0) / float(n.get("up_dur", 2.2)))
     fx0, fy0, fx1, fy1 = ax0 + 15, ay0 + (ay1 - ay0) * 0.6, ax1 - 10, ay0 + (ay1 - ay0) * 0.47
     if flat_a > 0:
         xe = fx0 + (fx1 - fx0) * flat_a
         d.line((fx0, fy0, xe, fy0 + (fy1 - fy0) * flat_a), fill=BLACK, width=12)
-        if flat_a > 0.95 and n.get("flat"):
-            d.text((fx1, fy1 + 50), str(n["flat"]), font=F(36, "sb"), fill=BLACK, anchor="rm")
+    if n.get("flat") and t >= float(n.get("at") or 0.0):  # '사람이 쓴 글' 이름은 그래프와 함께 먼저(레퍼런스)
+        d.text((fx1, fy1 + 50), str(n["flat"]), font=F(36, "sb"), fill=BLACK, anchor="rm")
     if up_a > 0:
         pts = []
         N = 80
@@ -385,7 +394,8 @@ def draw_cross(d: ImageDraw.ImageDraw, lay: Image.Image, n: dict, box, t: float)
             pts.append((fx0 + (fx1 - fx0) * u, ay1 - 20 - s * (ay1 - 20 - (ay0 + 40))))
         if len(pts) > 1:
             d.line(pts, fill=RED, width=12, joint="curve")
-        if up_a > 0.95 and n.get("up"):
+        lab_on = (t >= float(n["gap_at"])) if n.get("gap_at") is not None else up_a > 0.95
+        if lab_on and n.get("up"):
             d.text((fx1 - 120, ay0 + 22), str(n["up"]), font=F(40, "bhs"), fill=RED, anchor="rm")
     ca = _a(t, n.get("cross_at"), 0.3) if n.get("cross_at") is not None else (1.0 if up_a > 0.55 else 0.0)
     if ca > 0:
@@ -751,19 +761,29 @@ def layout_supply(cv: Canvas, data: dict, t: float):
     iy = 300
     red = (230, 33, 23)
 
-    def base(d, l):
+    # 레퍼런스가 판을 짜는 순서(2:19 실측, 0.25초 칸): 제목 → 수요 상자 → 사람이 왼쪽부터 하나씩 톡톡(약 0.06초 간격)
+    # → 공급·'영상 1개'·내 영상 아이콘·빛줄기 → 단계 글. 한 번에 다 띄우면 몰입이 깨진다(대표 지적).
+    T_BOX, T_PPL, STEP, T_SUP, T_TXT = 0.25, 0.5, 0.06, 1.25, 1.6
+    box_a = _a(t, T_BOX, 0.25)
+
+    def boxdraw(d, l):
         d.rounded_rectangle((bx0, by0, bx1, by1), 14, fill=(0, 0, 0, 110), outline=YEL, width=6)
         _text_c(d, (230, 735), str(data.get("demand", "수요")), F(60), YEL)
-        sx, ex = 420, 1690
-        for k in range(people):
-            cx = sx + k * (ex - sx) / max(1, people - 1)
-            d.ellipse((cx - 17, 700, cx + 17, 734), fill=YEL)
-            d.pieslice((cx - 33, 738, cx + 33, 804), 180, 360, fill=YEL)
         if data.get("demand_note"):
             _text_c(d, ((bx0 + bx1) / 2, 826), str(data["demand_note"]), F(28, "sb"), WHITE)
-        _text_c(d, (230, 305), str(data.get("supply", "공급")), F(66), RED)
-        _text_c(d, (230, 390), f"영상 {n}{'+' if (cur or {}).get('plus') or n >= 12 else ''}개", F(40, "b"), WHITE)
-    cv.layer(_a(t, 0, 0.3), base)
+    cv.layer(box_a, boxdraw)
+    sx, ex = 420, 1690
+    for k in range(people):
+        pa = _a(t, T_PPL + k * STEP, 0.15)
+        if pa <= 0:
+            continue
+        sc = 0.6 + 0.4 * pa  # 작게 시작해 커지며 나타남
+        cx = sx + k * (ex - sx) / max(1, people - 1)
+        cv.layer(pa, lambda d, l, cx=cx, sc=sc: (d.ellipse((cx - 17 * sc, 717 - 17 * sc, cx + 17 * sc, 717 + 17 * sc), fill=YEL),
+                                                 d.pieslice((cx - 33 * sc, 771 - 33 * sc, cx + 33 * sc, 771 + 33 * sc), 180, 360, fill=YEL)))
+    sup_a = _a(t, T_SUP, 0.3)
+    cv.layer(sup_a, lambda d, l: (_text_c(d, (230, 305), str(data.get("supply", "공급")), F(66), RED),
+                                  _text_c(d, (230, 390), f"영상 {n}{'+' if (cur or {}).get('plus') or n >= 12 else ''}개", F(40, "b"), WHITE)))
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
     bw = (bx1 - bx0) * (0.8 if n == 1 else 0.85 / n)
@@ -773,10 +793,12 @@ def layout_supply(cv: Canvas, data: dict, t: float):
         top = iy + ih / 2 + 6
         d.polygon([(cx - 8, top), (cx + 8, top), (min(bx1, cx + bw / 2), by0 - 4), (max(bx0, cx - bw / 2), by0 - 4)],
                   fill=col + (175 if k == 0 else 80,))
-    a = _a(t, 0, 0.3)
+    a = sup_a
     if a > 0:
         lay.putalpha(lay.getchannel("A").point(lambda v: int(v * a)))
         cv.im = Image.alpha_composite(cv.im, lay)
+    if sup_a < 0.999:
+        iw, ih = iw * (0.3 + 0.7 * sup_a), ih * (0.3 + 0.7 * sup_a)  # 아이콘이 작게 시작해 커짐
 
     q = data.get("question")
     q_on = isinstance(q, dict) and t >= float(q.get("at", 1e9)) and t < float(q.get("until", q.get("until_at", 1e9)))
@@ -795,9 +817,9 @@ def layout_supply(cv: Canvas, data: dict, t: float):
             for j in range(3):
                 d.ellipse((xs[-1] + iw * 0.9 + j * 22 - 5, iy - 5, xs[-1] + iw * 0.9 + j * 22 + 5, iy + 5), fill=red)
         _text_c(d, (xs[0], iy - ih / 2 - 34), str(data.get("mine", "내 영상")), F(36 if n <= 6 else 28, "b"), YEL)
-    cv.layer(1.0, icons)
+    cv.layer(sup_a, icons)
     if cur and cur.get("text"):
-        cv.layer(_a(t, cur.get("at"), 0.25), lambda d, l: _text_c(d, (W / 2, 572), str(cur["text"]), F(44), WHITE if not cur.get("yellow") else YEL,
+        cv.layer(_a(t, max(float(cur.get("at") or 0), T_TXT), 0.25), lambda d, l: _text_c(d, (W / 2, 572), str(cur["text"]), F(44), WHITE if not cur.get("yellow") else YEL,
                                                                   stroke=4))
     if q_on:
         cv.layer(1.0, lambda d, l: _text_c(d, (xs[qk], iy + 10), "?", F(130), YEL, stroke=5))
@@ -822,23 +844,30 @@ def frame_board(t: float, dur: float, data: dict) -> Image.Image:
 
 
 def board_key(t: float, dur: float, data: dict) -> tuple | None:
-    """같은 모습이 이어지는 동안은 다시 그리지 않게(움직임이 없는 순간이면 key가 같다)."""
+    """같은 모습이 이어지는 동안은 다시 그리지 않게(움직임이 없는 순간이면 key가 같다).
+    움직이는 구간(나타나기 0.5초, 선 그리기·숫자 세기·격자 늘기·연도 칸 같은 긴 움직임 전체)에는 None = 매번 그림.
+    (전에는 긴 움직임도 시작 0.5초만 새로 그려 그 뒤로 멈춘 듯 보였다: 격자가 1개→10개로 건너뜀 — 레퍼런스 대조에서 발견)"""
     ts = [0.0, FADE, dur - FADE]
+    wins: list[tuple[float, float]] = [(0.0, 1.9)]  # 판이 처음 짜이는 순서(제목→상자→사람 하나씩→공급)
 
     def walk(o):
         if isinstance(o, dict):
             for k, v in o.items():
                 if k.endswith("at") and isinstance(v, (int, float)):
                     ts.append(float(v))
-                    ts.append(float(v) + 0.45)
+                    wins.append((float(v), float(v) + 0.5))
                     if k == "up_at":
-                        ts.append(float(v) + float(o.get("up_dur", 2.2)) + 0.1)
+                        end = float(o["cross_at"]) + 1.3 if isinstance(o.get("cross_at"), (int, float)) else float(v) + float(o.get("up_dur", 2.2)) + 0.1
+                        wins.append((float(v), end))
+                        ts.append(end)
                     if k == "count_at":
-                        ts.append(float(v) + float(o.get("count_dur", 1.2)) + 0.1)
+                        wins.append((float(v), float(v) + float(o.get("count_dur", 1.2)) + 0.1))
                     if k == "at" and o.get("kind") == "grid":
-                        ts.append(float(v) + float(o.get("grow", 2.5)) + 0.1)
+                        wins.append((float(v), float(v) + float(o.get("grow", 2.5)) + 0.1))
                     if k == "at" and "n" in o and "step" in o:
-                        ts.append(float(v) + int(o["n"]) * float(o["step"]) + 0.6)
+                        wins.append((float(v), float(v) + int(o["n"]) * float(o["step"]) + 0.6))
+                    if k == "at" and o.get("kind") == "cross":
+                        wins.append((float(v), float(v) + 1.0))
                 walk(v)
         elif isinstance(o, list):
             for v in o:
@@ -846,16 +875,15 @@ def board_key(t: float, dur: float, data: dict) -> tuple | None:
     walk(data)
     if data.get("layout") == "supply":
         return None
-    if data.get("layout") == "count":  # 숫자가 올라가는 동안(기본 0.2초부터 1.2초)은 매번 그린다
+    if data.get("layout") == "count":
         cs = float(data.get("count_at", 0.2))
-        ts.extend([cs, cs + 0.5, cs + float(data.get("count_dur", 1.2)) - 0.4])
-    # 움직이는 구간(어떤 시점 직후 0.45초 안)이면 매번 그린다
-    ts.sort()
-    for a in ts:
-        if a <= t < a + 0.5:
+        wins.append((cs, cs + float(data.get("count_dur", 1.2)) + 0.1))
+    for a, b in wins:
+        if a <= t < b:
             return None
     if t >= dur - FADE or t < FADE:
         return None
+    ts.sort()
     return tuple(1 if t >= a else 0 for a in ts)
 
 

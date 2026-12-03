@@ -35,6 +35,13 @@ def sfx(kind: str, folder: Path) -> Path | None:
     p = folder / f"sfx_{kind}.wav"
     if kind in (None, "", "none", "off"):
         return None
+    try:  # 회원이 올린 '내 효과음: 이름'
+        from . import myassets
+        mine = myassets.sfx_path(kind)
+        if mine:
+            return mine
+    except Exception:  # noqa: BLE001
+        pass
     if p.exists():
         return p
     from . import sfx as LIB  # 콘봇이 직접 만드는 효과음 모음(60가지 넘음)
@@ -447,19 +454,38 @@ def zoom_plan(look: dict | None, punches: list, emph: list) -> list[tuple]:
                 out.append((a, b, "punch", float(z.get("emph_scale") or z.get("scale") or 1.1),
                             float(z["emph_ease"]) if z.get("emph_ease") is not None else float(z.get("ease") or 0.12)))
     br = z.get("breath")
-    if br and lk.get("_lines"):  # 개선 방식: 다른 확대·강조가 없는 긴 말하기 구간에서 몇 줄마다 화면을 살짝 당겼다 놓기(컷)
+    if br and lk.get("_lines"):
+        # 말하는 장면 사이사이 확대. 두 가지:
+        # - per_min(레퍼런스에서 잰 빈도, 대표 편집본 강조 줄 밖에서 분당 약 1.6번): 직전 확대에서 60/per_min초 지나면 그 줄에서
+        #   hold초(2.5) 동안 scale배로 컷 확대
+        # - every(개선 방식 기본): 다른 확대가 없는 긴 말하기에서 몇 줄마다 살짝(1.07) 당겼다 놓기
         busy = [(a - 1, b + 1) for a, b in emph or []] + [(a - 1, b + 1) for a, b in punches or []]
         busy += [(float(x["at"]) - 1, float(x["at"]) + float(x["dur"]) + 1) for x in lk.get("_inserts") or []]
-        every = int(br.get("every", 3)) if isinstance(br, dict) else 3
-        sc = float(br.get("scale", 1.07)) if isinstance(br, dict) else 1.07
-        run = 0
-        for a, b in lk["_lines"]:
-            if any(x < b and a < y for x, y in busy) or a < 3:
-                run = 0
-                continue
-            run += 1
-            if run % (every + 1) == every:
-                out.append((a, b, "cut", sc, 0.001))
+        cfg = br if isinstance(br, dict) else {}
+        sc = float(cfg.get("scale", 1.07))
+        if cfg.get("per_min"):
+            gap, hold = 60.0 / max(0.1, float(cfg["per_min"])), float(cfg.get("hold", 2.5))
+            last = -1e9
+            for a, b in emph or []:
+                last = max(last, b) if a < 5 else last
+            for a, b in lk["_lines"]:
+                if a < 5 or any(x < a + hold and a < y for x, y in busy):
+                    if any(x <= a <= y for x, y in [(e0, e1) for e0, e1 in emph or []]):
+                        last = a  # 강조 줄 확대도 '확대'로 센다
+                    continue
+                if a - last >= gap:
+                    out.append((a, a + hold, "cut", sc, 0.001))
+                    last = a
+        else:
+            every = int(cfg.get("every", 3)) if cfg else 3
+            run = 0
+            for a, b in lk["_lines"]:
+                if any(x < b and a < y for x, y in busy) or a < 3:
+                    run = 0
+                    continue
+                run += 1
+                if run % (every + 1) == every:
+                    out.append((a, b, "cut", sc, 0.001))
     em_starts = [a for a, _ in emph or []] if emo.get("zoom") else []  # 강조 줄 확대가 이미 있으면 같은 자리 순간 확대는 빼기
     for a, b in punches or []:
         if not any(abs(a - e) < 0.3 for e in em_starts):
@@ -576,6 +602,9 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
     if zplan:  # 확대: 강조 줄은 천천히 당기기, 첫 장면은 빠지기, 순간 확대 (가운데 기준, 프레임마다 계산)
         Z = zoom_expr(zplan)
         cx, cy = 0.5, 0.5
+        anc = (look.get("zoom") or {}).get("anchor")
+        if isinstance(anc, (list, tuple)) and len(anc) == 2:  # 레퍼런스에서 잰 확대 기준점(대표 편집본: 왼쪽 위 [0,0])
+            cx, cy = min(1.0, max(0.0, float(anc[0]))), min(1.0, max(0.0, float(anc[1])))
         if (look.get("zoom") or {}).get("face"):  # 개선 방식: 가운데가 아니라 말하는 사람 쪽으로 당기기
             cx, cy = subject_x(cut), 0.42
         chains.append(f"{v}scale=w='trunc({W}*({Z})/2)*2':h='trunc({H}*({Z})/2)*2':eval=frame,"
@@ -685,8 +714,13 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
             cr = it.get("crop")  # 화면 녹화의 플레이어 막대·여백 잘라 내기 [x, y, w, h] (원본 픽셀)
             crop = f"crop={int(cr[2])}:{int(cr[3])}:{int(cr[0])}:{int(cr[1])}," if isinstance(cr, (list, tuple)) and len(cr) == 4 else ""
             kb = ""
-            if is_plus(it, look) and not it.get("mg"):  # 감독판: 자료 화면도 천천히 다가가고(1→1.08) 가장자리를 살짝 어둡게
-                kb = (f"scale=w='trunc({W}*(1+0.08*min(1,t/{max(d, 0.5):.2f}))/2)*2':h=-2:eval=frame,crop={W}:{H},vignette=PI/5,")
+            pz = float(((look.get("broll") or {}) if isinstance(look.get("broll"), dict) else {}).get("photo_zoom") or 0)
+            if is_plus(it, look) and not it.get("mg"):  # 감독판: 자료 화면도 천천히 다가가고(레퍼런스 속도의 1.6배, 최소 1→1.08) 가장자리를 살짝 어둡게
+                rate = max(0.08 / max(d, 0.5), pz * 1.6)
+                kb = (f"scale=w='trunc({W}*(1+{rate:.4f}*t)/2)*2':h=-2:eval=frame,crop={W}:{H},vignette=PI/5,")
+            elif pz > 0 and f.suffix.lower() in IMG_EXT and not it.get("mg"):
+                # 레퍼런스처럼 사진이 가운데로 천천히 다가감(대표 편집본: 초당 2.4%)
+                kb = f"scale=w='trunc({W}*(1+{pz:.4f}*t)/2)*2':h=-2:eval=frame,crop={W}:{H},"
             chains.append(f"{src},{crop}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={fps},{kb}format=yuv420p,"
                           f"setpts=PTS-STARTPTS+{a:.3f}/TB[b{k}]")
             use_pip = it.get("pip", pip_cfg.get("enabled", False))
@@ -777,7 +811,11 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
                           f"adelay={ms}|{ms}[hd{k}]")
             fxi.append(f"[hd{k}]")
             n += 1
-    chains.append(f"[0:a]loudnorm=I={loudness}:TP=-1.5:LRA=11,aresample=48000[voice]")
+    au = look.get("audio") if isinstance(look.get("audio"), dict) else {}
+    # 잡음 줄이기(개선 방식 기본, 레퍼런스에 잡음이 들려도 우리는 깨끗하게): 말소리 아래 깔린 바닥 소음(에어컨·컴퓨터 팬)을 깎고
+    # 말소리 대역 밖 웅웅거림(80Hz 아래)을 자른다. 말끝을 먹지 않게 약하게(nr 12dB).
+    dn = "highpass=f=80,afftdn=nr=12:nf=-40:tn=1," if au.get("denoise") else ""
+    chains.append(f"[0:a]{dn}loudnorm=I={loudness}:TP=-1.5:LRA=11,aresample=48000[voice]")
     for tag in bgm_chains(look.get("bgm"), work, total, inputs, chains, n):
         fxi.append(tag)
         n += 1

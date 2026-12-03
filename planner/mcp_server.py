@@ -166,6 +166,9 @@ TOOLS = [
      "inputSchema": _o({"folder": S}, ["folder"])},
     {"name": "work_folder", "description": "영상 작업 폴더. 촬영본·자료는 '유잡스 기획/영상작업' 안에 영상마다 폴더 하나로 모은다(바탕화면·문서·다운로드 밖이라 콘봇을 업데이트해도 맥이 폴더 허락을 다시 묻지 않아요). action 'new'(name: 영상 이름 — 폴더와 그 안 '자료' 폴더를 만들고 회원 화면에 열어 줘요. 회원에게 '촬영 원본은 이 폴더에, 끼워 넣을 영상·사진은 자료 폴더에 넣어 주세요'라고 안내) | 'list'(만든 작업 폴더 목록) | 'set_root'(path: 회원이 다른 곳을 작업 위치로 쓰고 싶을 때만).",
      "inputSchema": _o({"action": {"type": "string", "enum": ["new", "list", "set_root"]}, "name": S, "path": S}, ["action"])},
+    {"name": "my_assets", "description": "회원 '고정 요소'(한 번 올려 두면 모든 영상에 자동): 로고 그림(logo — 글자 로고 대신 화면 구석에), 끝 화면 영상(endcard — 다음 영상 보기 등 15초 안팎, 최종본 끝에 붙음), 내 효과음(sfx — 이름을 붙여 두면 편집 스타일 sfx 칸에 '내 효과음: 이름'으로 씀). 인트로·아웃트로 음악은 background_music. action 'list' | 'add'(kind, path: 회원 컴퓨터 파일 전체 경로, sfx면 name) | 'remove'(kind, sfx면 name). 회원이 '내 로고 넣어 줘', '끝에 항상 이 영상 붙여 줘'라고 할 때.",
+     "inputSchema": _o({"action": {"type": "string", "enum": ["list", "add", "remove"]}, "kind": {"type": "string", "enum": ["logo", "endcard", "sfx"]},
+                        "path": S, "name": S}, ["action"])},
     {"name": "fetch_clip", "description": "유튜브 원본에서 짧은 장면을 소리까지 받아 작업 폴더 '자료'에 넣는다(인용용). 기본은 회원이 자료를 직접 폴더에 넣는 것이고, 회원이 '원본은 네가 찾아 와'라고 할 때만 쓴다. 규칙(콘봇이 지킴): 장면당 최대 10초(필요하면 10초 이하 여러 장면), 한 영상 합계 60초, 같은 원본은 원본 길이의 10%까지. 음악·뮤직비디오·영화·드라마·방송사 예능·스포츠는 받지 않는다. 받은 장면은 edit_video inserts에 file 이름 그대로 쓰고, 꼭 회원이 그 장면을 소개·해석하는 말 바로 앞뒤에 넣는다(내 설명이 중심, 인용은 보조). 출처 표시(label)는 콘봇이 자동으로 붙인다. 결과의 license가 '표준 유튜브 라이선스'면 회원에게 인용 범위로만 쓴다고 한 줄 알려 주세요.",
      "inputSchema": _o({"folder": S, "url": S, "start": {"type": "number", "description": "원본에서 시작 초"},
                         "end": {"type": "number", "description": "원본에서 끝 초(시작+10초 이내)"}}, ["folder", "url", "start", "end"])},
@@ -177,6 +180,8 @@ TOOLS = [
                         "emphasis": {"type": "object", "additionalProperties": S},
                         "chapters": {"type": "object", "additionalProperties": S},
                         "color": {"type": "object", "additionalProperties": S},
+                        "emphasis_kind": {"type": "object", "additionalProperties": S,
+                                          "description": "강조 줄의 글씨 종류 {\"줄번호\": \"brush\"}. 레퍼런스가 강조 줄마다 다른 글씨를 쓰면(예: 대표 편집본은 놀람·과장 반응 '말도 안 되죠'만 빨간 붓글씨, 핵심 결론은 흰 굵은 글씨) 그 대사의 성격에 맞춰 고른다. 종류는 스타일의 emphasis_kinds(없으면 brush 기본값)."},
                         "style": S, "render": {"type": "boolean"}, "zoom": {"type": "array", "items": {"type": "integer"}},
                         "inserts": {"type": "array", "items": {"type": "object"}}}, ["folder"])},
 ]
@@ -1072,9 +1077,15 @@ class Server:
                 if it.get(k):
                     x[name] = it[k]
             lines.append(x)
+        from . import fixdict
+        sus = fixdict.repeat_suspects([x["text"] for x in lines])
         return {"folder": str(out), "final": str(out / "최종.mp4"), "minutes_before": round(d["before"] / 60, 1),
                 "minutes_after": round(d["after"] / 60, 1), "lines": lines,
-                "note": "time은 원본 촬영 기준 시간이에요. 설명란 챕터 시간은 edit_video 결과의 chapters_at을 쓰세요."}
+                **({"repeat_suspects": sus} if sus else {}),
+                "note": ("time은 원본 촬영 기준 시간이에요. 설명란 챕터 시간은 edit_video 결과의 chapters_at을 쓰세요. "
+                         "모든 줄을 처음부터 끝까지 읽고 받아쓰기 오타(고유명사·외래어·전문용어, 예: 컴퍼넌스→컨퍼런스)는 fix로 고치세요 — "
+                         "고친 말은 콘봇이 기억해 다음 영상부터 자동으로 고쳐요. repeat_suspects는 실수로 두 번 말한 것 같은 곳이에요: "
+                         "읽어 보고 강조를 위한 반복이 아니면 drop(줄 통째) 또는 fix(그 줄에서 반복만 빼기)로 정리하세요.")}
 
     STYLE_HOW = ("사진을 직접 보고 아래를 정해 save_edit_style로 저장하세요. 숫자(measured)는 출발점이에요.\n"
                  "- 자막: 글꼴 느낌(굵은 고딕이면 'Pretendard Black', 둥근 글씨면 'Jua', 두꺼운 제목체면 'Black Han Sans'), 크기(size≈글자 높이×1.3), 색, 테두리·그림자, 위치 y(1080 기준 가운데).\n"
@@ -1589,6 +1600,20 @@ class Server:
         return {"folder": str(d), "materials_folder": str(d / "자료"), "opened": opened,
                 "tell_member": "촬영 원본(mp4·mov)은 이 폴더에, 끼워 넣을 영상·사진은 안의 '자료' 폴더에 넣어 주세요. 다 넣으면 '편집해 줘'라고 말해 주세요."}
 
+    def t_my_assets(self, a):
+        from . import myassets as MA
+        act = (a.get("action") or "list").strip()
+        try:
+            if act == "add":
+                p = Path(os.path.expanduser(str(a.get("path") or "").strip().strip("'\"")))
+                r = MA.add(str(a.get("kind") or ""), str(p), str(a.get("name") or ""))
+                return {**r, "all": MA.listing()}
+            if act == "remove":
+                return MA.remove(str(a.get("kind") or ""), str(a.get("name") or ""))
+        except ValueError as e:
+            raise Need(str(e))
+        return MA.listing()
+
     def t_fetch_clip(self, a):
         from . import clipfetch as CF
         folder = self._folder(a["folder"])
@@ -1641,7 +1666,7 @@ class Server:
         if self.vjob["running"]:
             return "이미 영상을 만들고 있어요. video_status로 확인하세요."
         out = self._out(a["folder"])
-        args = {k: _jsonish(a.get(k)) for k in ("drop", "fix", "emphasis", "chapters", "color", "inserts", "zoom", "style")}
+        args = {k: _jsonish(a.get(k)) for k in ("drop", "fix", "emphasis", "chapters", "color", "inserts", "zoom", "style", "emphasis_kind")}
         args["inserts"], qnotes, qsources = self._quote_rules(out, args.get("inserts"))
         if a.get("render") is False or str(a.get("render")).lower() == "false":  # 비교판용: 저장만
             from . import video as V

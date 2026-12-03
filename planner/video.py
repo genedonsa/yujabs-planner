@@ -124,6 +124,9 @@ def tone(path: Path) -> str:
 
 
 # ---------- 1. 받아쓰기 ----------
+HINT_WORDS: list[str] = []  # 이번 영상 받아쓰기에 더 알려 줄 낱말(기획안의 고유명사 등, make()가 채움)
+
+
 def transcribe(audio: Path, model_size: str, log: Callable[[str], None], language: str | None = "ko") -> list[W]:
     from faster_whisper import WhisperModel
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
@@ -134,13 +137,32 @@ def transcribe(audio: Path, model_size: str, log: Callable[[str], None], languag
     import numpy as np
     with wave.open(str(audio), "rb") as wf:
         pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-    segs, info = model.transcribe(pcm, language=language, word_timestamps=True, vad_filter=False,
-                                  condition_on_previous_text=False)
+    kw = {}
+    try:  # 한 번 고친 말·채널 고유명사를 받아쓰기 모델에 미리 알려 준다('컴퍼넌스' 대신 처음부터 '컨퍼런스')
+        from . import fixdict
+        h = fixdict.hints(HINT_WORDS)
+        if h:
+            kw["hotwords"] = h
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        segs, info = model.transcribe(pcm, language=language, word_timestamps=True, vad_filter=False,
+                                      condition_on_previous_text=False, **kw)
+    except TypeError:  # hotwords를 모르는 옛 받아쓰기 라이브러리
+        segs, info = model.transcribe(pcm, language=language, word_timestamps=True, vad_filter=False,
+                                      condition_on_previous_text=False)
     words: list[W] = []
+    try:
+        from . import fixdict
+        _d = fixdict.load()
+        _fixd = (lambda t: fixdict.apply_word(t, _d)) if _d else (lambda t: t)
+    except Exception:  # noqa: BLE001
+        _fixd = lambda t: t  # noqa: E731
     for i, sg in enumerate(segs):
         for j, w in enumerate(sg.words or []):
             t = w.word.strip()
             if t:
+                t = _fixd(t)
                 words.append(W(float(w.start), float(w.end), t, i, j == 0 or w.word[:1] == " "))
         if i % 10 == 0:
             tot = len(pcm) / 16000
@@ -502,6 +524,10 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
     #  대표 촬영본 12분 → 8분 0초, 20분 → 12분 39초, 말끝 잘림 1곳·0곳)
     post, pre, tailcap = PAUSE_POST, PAUSE_PRE, PAUSE_TAILCAP
     mingap = max(PAUSE_MIN, st["max_gap"] * 0.64)
+    if st.get("pause"):  # 레퍼런스 편집자의 쉼 길이(스타일에서 잰 값). 쉼 앞뒤 나눔 비율은 그대로
+        p = float(st["pause"])
+        post, pre = min(PAUSE_POST, p * 0.4), min(PAUSE_PRE, p * 0.6)
+        mingap = max(0.06, p)
     i = 0
     while i < n:
         if voice[i]:
@@ -542,6 +568,33 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
         else:
             i += 1
     return out or None
+
+
+def keep_broll_clips(ivs: list[tuple[float, float]], durs: list[float], words: list, silent_max: float = 6.0,
+                     wps: float = 0.35) -> list[tuple[float, float]]:
+    """폴더에 함께 넣은 '말 없는 장면 영상'(초당 낱말 wps 미만)을 무음이라고 지우지 않고 살린다.
+    공통 규칙: 말하는 촬영본 안의 쉼은 여전히 타이트하게 자른다(그건 실수로 생긴 빈 곳).
+    레퍼런스 값: 살린 장면 길이는 silent_max초까지(레퍼런스에서 말 없이 보여 준 가장 긴 장면). 0이면 살리지 않음."""
+    if silent_max <= 0 or len(durs) < 2:
+        return ivs
+    add, off = [], 0.0
+    for d in durs:
+        a, b = off, off + d
+        nw = sum(1 for w in words if a <= w.s < b)
+        if d >= 1.0 and nw / d < wps:
+            m = min(d, silent_max)
+            s0 = a + max(0.0, (d - m) / 2)  # 가운데(움직임이 가장 안정된 곳)를 남긴다
+            add.append((round(s0, 3), round(s0 + m, 3)))
+        off = b
+    if not add:
+        return ivs
+    out: list[list[float]] = []
+    for a, b in sorted([*ivs, *add]):
+        if out and a <= out[-1][1] + 1e-3:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(a, b) for a, b in out]
 
 
 ORPHAN_MAX, ORPHAN_QUIET = 0.7, 0.35
@@ -897,6 +950,8 @@ def overlays(its: list[dict], ivs: list[tuple[float, float]]) -> list[tuple[floa
             out.append((a, a + 2.6, f"{{\\c&H0000D2FF&}}{n:02d}{{\\c&H00FFFFFF&}}  {name}", "chapter"))
         if it.get("emph"):
             out.append((a, max(b, a + 1.8), clean(it["emph"]), "emph"))
+            if it.get("emph_kind"):
+                out.append((a, max(b, a + 1.8), clean(it["emph_kind"]), "emphkind"))
         if it.get("color") and re.fullmatch(r"#?[0-9A-Fa-f]{6}", str(it["color"]).strip()):
             out.append((a, b, "#" + str(it["color"]).strip().lstrip("#"), "color"))
     return out
@@ -949,6 +1004,12 @@ def grade_filter(look: dict | None) -> str:
         out += f"eq=brightness={b:.3f}:contrast={c:.3f}:saturation={sat:.3f},"
     if abs(w) > 0.005:
         out += f"colorbalance=rm={w:.3f}:bm={-w:.3f},"
+    rg = g.get("rgb_gain")
+    if isinstance(rg, (list, tuple)) and len(rg) == 3 and any(abs(float(x) - 1) > 0.005 for x in rg):
+        out += f"colorchannelmixer=rr={float(rg[0]):.3f}:gg={float(rg[1]):.3f}:bb={float(rg[2]):.3f},"
+    shp = float(g.get("sharpen") or 0)
+    if shp > 0.02:
+        out += f"unsharp=5:5:{min(1.5, shp * 1.5):.2f}:5:5:0,"
     return out
 
 
@@ -989,6 +1050,9 @@ def write_subs(subs, folder: Path, st: dict, w: int = 1920, h: int = 1080, extra
     em_mv = max(10, int(h - int(emo["y"]) - em_size * 0.40)) if look and emo.get("y") and emo.get("font") else margin_v
     em_hl = ass_color(emo["highlight"]) if look and emo.get("highlight") else None
     lg = (look or {}).get("logo") or {}
+    # 강조 줄 글씨 종류 중 'brush'(빨간 붓글씨). 대표 편집본 실측: East Sea Dokdo, 글자 폭 1293px(크기 약 169), #E61119,
+    # 검은 테두리 약 5px, 글자 아래 끝 y 957, 가운데. 스타일의 emphasis_kinds.brush가 있으면 그 값.
+    bk = (((look or {}).get("emphasis_kinds") or {}).get("brush") or {}) if isinstance((look or {}).get("emphasis_kinds"), dict) else {}
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
@@ -1004,7 +1068,8 @@ Style: Chapter,{st['font']},120,&H00FFFFFF,&H000000FF,&H00000000,&HB4000000,0,0,
 Style: Label,{lg.get('font') or font},{int(((((look or {}).get('broll') or {}).get('label') or {}) if isinstance((look or {}).get('broll'), dict) else {}).get('size') or 24)},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,0,2,7,0,0,0,1
 Style: Trans,{font},{size if look else 40},{prim if look else '&H00FFFFFF'},&H000000FF,{oc if look and box else '&H00000000'},{back if look and box else '&H99000000'},0,0,0,0,100,100,0,0,3,{outl if look and box else 10},0,2,60,60,{max(10, margin_v)},1
 Style: MgTitle,{em_font},{int((((look or {}).get('mg') or {}).get('title_size')) or 64)},{ass_color((((look or {}).get('mg') or {}).get('title_color')) or ((look or {}).get('emphasis') or {}).get('highlight') or '#F5B82E')},&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,0,2,8,0,0,0,1
-Style: Logo,{lg.get('font') or font},{int(lg.get('size') or 28)},{ass_color(lg.get('color') or '#FFFFFF', int(255 * (1 - float(lg.get('opacity', 1)))))},&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,{int(lg.get('outline', 0))},{int(lg.get('shadow', 2))},7,0,0,0,1
+Style: Brush,{bk.get('font') or 'East Sea Dokdo'},{int(bk.get('size') or 169)},{ass_color(bk.get('color') or '#E61119')},&H000000FF,{ass_color(bk.get('outline_color') or '#000000')},&H80000000,0,0,0,0,100,100,0,0,1,{int(bk.get('outline', 5))},{int(bk.get('shadow', 3))},2,40,40,{max(10, h - int(bk.get('bottom') or 957))},1
+Style: Logo,{lg.get('font') or font},{int(lg.get('size') or 28)},{ass_color(lg.get('color') or '#FFFFFF', int(255 * (1 - float(lg.get('opacity', 1)))))},&H000000FF,{ass_color(lg.get('outline_color') or '#000000')},&H90000000,0,0,0,0,{int(lg.get('scale_x', 100))},100,{float(lg.get('spacing', 0)):g},0,1,{int(lg.get('outline', 0))},{int(lg.get('shadow', 2))},7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1032,8 +1097,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     except Exception:  # noqa: BLE001
         mg_win = []
     skip_until = -1.0
+    brush_at = [(a, b) for a, b, t, k in (extras or []) if k == "emphkind" and str(t) == "brush"]
     for a, b, t in subs:
         hit = [et for ea, eb, et in big_at if a < eb - 0.05 and b > ea + 0.05]
+        if a < skip_until - 0.05:
+            continue
+        if hit and any(a < bb - 0.05 and b > ba + 0.05 for ba, bb in brush_at):
+            et0 = str(hit[0]).strip() or t
+            nb = b
+            for a2, b2, t2 in subs:  # 강조 문구가 다음 줄까지 걸치면 그 줄은 합쳐서 한 번에
+                if a2 >= b - 0.05 and a2 < b + 2.5 and _bare(t2) and _bare(t2) in _bare(et0):
+                    nb = max(nb, b2)
+            skip_until = nb
+            lines_.append(f"Dialogue: 0,{_ts_ass(a)},{_ts_ass(nb)},Brush,,0,0,0,,{{\\fad(80,80)}}{et0.replace('{', '(').replace('}', ')')}")
+            continue
         if a < skip_until - 0.05:
             continue  # 강조 문구가 이 줄 말까지 이미 담고 있음
         if hit and big_sub and look:
@@ -1069,7 +1146,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             continue  # 챕터 카드를 안 띄우거나, 위쪽 탭·검은 제목 화면으로 따로 그린다(compose)
         if kind == "chapter":  # 화면 가운데 위쪽 챕터 카드 (자막 자리 y 820 아래는 피함)
             lines_.append(f"Dialogue: 1,{_ts_ass(a)},{_ts_ass(b)},Chapter,,0,0,0,,{{\\fad(200,200)\\pos({w // 2},{int(h * 0.36)})}}{t}")
-        elif kind == "color":
+        elif kind in ("color", "emphkind"):
             continue
         elif not big_sub:  # 위쪽 강조 문구 (노란 글씨 + 검은 테두리)
             lines_.append(f"Dialogue: 1,{_ts_ass(a)},{_ts_ass(b)},Emph,,0,0,0,,{{\\fad(120,120)}}{t}")
@@ -1187,6 +1264,11 @@ def resolve(style_name: str) -> tuple[dict, dict | None]:
     if not look:
         return STYLES["유잡스 기본"], None
     base = dict(STYLES.get(look.get("base") or "유잡스 기본", STYLES["유잡스 기본"]))
+    try:  # 회원이 올려 둔 로고 그림(고정 요소)
+        from . import myassets
+        look = myassets.apply(look)
+    except Exception:  # noqa: BLE001
+        pass
     return base, look
 
 
@@ -1226,6 +1308,9 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     if skipped:
         log(f"이미 편집한 영상으로 보여서 뺐어요: {', '.join(skipped[:3])}{' 외' if len(skipped) > 3 else ''}")
     st, look = resolve(style_name)
+    cut_look = (look or {}).get("cut") or {}
+    if cut_look.get("pause"):
+        st = {**st, "pause": float(cut_look["pause"])}
     out = src / "콘봇_완성"
     work = out / "작업"
     work.mkdir(parents=True, exist_ok=True)
@@ -1258,6 +1343,10 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     sil = silences(wav)
     ivs = speech_intervals(words, kept, st, total, wav) \
         or intervals(kept, st, total, sil=sil, dropped=[w for w in words if id(w) not in kid])
+    if len(clips) > 1:  # 말 없는 장면 영상(쇼핑·먹방 등)은 '무음'이라고 통째로 지우지 않는다
+        ivs = keep_broll_clips(ivs, [_duration(c) for c in clips], words,
+                               silent_max=float(cut_look.get("silent_max") or 6.0)
+                               if cut_look.get("keep_silent_scenes", True) else 0.0)
     ivs = quant(ivs, out_fps(joined))
     # 자막 한 줄 글자 수는 스타일(레퍼런스에서 잰 값)을 따른다(전에는 늘 20자: 대표 편집본은 한 줄 평균 14자라 줄이 길었다)
     mc = int((((look or {}).get("subtitle") or {}).get("max_chars")) or 20)
@@ -1617,6 +1706,9 @@ def preview(out_folder: str, look: dict | None, times: list[float], dest: str, s
         ems = [(a, b) for a, b, tx, k in ex if k == "emph"]
         zoom = compose.zoom_at(compose.zoom_plan(lk, zms, ems), t)
         cx = cy = 0.5
+        anc = (lk.get("zoom") or {}).get("anchor")
+        if isinstance(anc, (list, tuple)) and len(anc) == 2:
+            cx, cy = float(anc[0]), float(anc[1])
         if zoom > 1 and (lk.get("zoom") or {}).get("face"):
             if "_fx" not in lk:
                 lk["_fx"] = compose.subject_x(src)
@@ -1798,7 +1890,7 @@ def _fc(ff: str, args_before: list[str], script: Path, args_after: list[str]) ->
 
 def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters=None,
                    log: Callable[[str], None] = print, inserts=None, zoom=None, style: str | None = None,
-                   render: bool = True, color=None) -> dict:
+                   render: bool = True, color=None, emphasis_kind=None) -> dict:
     """자막 줄 번호(1부터)로 한꺼번에 고쳐 다시 만든다. drop: 뺄 줄, fix: {번호: 고친 글},
     emphasis: {번호: 위쪽 강조 문구}, chapters: {번호: 챕터 이름}. 없는 번호는 알려 주고 건너뛴다."""
     d = load_edit(out_folder)
@@ -1819,10 +1911,17 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
         i = idx(k)
         if i is not None:
             its[i]["keep"] = False
+    learned = []
     for k, v in (fix or {}).items():
         i = idx(k)
         if i is not None and str(v).strip():
+            learned.append((str(its[i]["t"]), str(v).strip()))
             its[i]["t"] = str(v).strip()
+    try:  # 고친 낱말을 기억해 다음 영상부터 자동으로(받아쓰기 고침 사전)
+        from . import fixdict
+        fixdict.learn(learned)
+    except Exception:  # noqa: BLE001
+        pass
     for k, v in (emphasis or {}).items():
         i = idx(k)
         if i is not None:
@@ -1831,6 +1930,10 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
         i = idx(k)
         if i is not None:
             its[i]["chapter"] = str(v).strip()
+    for k, v in (emphasis_kind or {}).items():  # 강조 줄 글씨 종류(예: 놀람·과장 반응은 빨간 붓글씨 'brush')
+        i = idx(k)
+        if i is not None and str(v or "").strip():
+            its[i]["emph_kind"] = str(v).strip()
     for k, v in (color or {}).items():  # 그 줄 자막 글자색(인용·속마음 줄을 노랗게)
         i = idx(k)
         if i is not None:
@@ -1987,6 +2090,8 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
             log(f"자료 {len(inserts)}개 끼워 넣는 중…")
         chs = [(a, re.sub(r"^\s*\d{1,2}\s*", "", re.sub(r"\{[^}]*\}", "", t)).strip()) for a, b, t, k in (extras or []) if k == "chapter"]
         ems = [(a, b) for a, b, t, k in (extras or []) if k == "emph"]
+        if isinstance(look, dict) and (look.get("zoom") or {}).get("breath"):  # 말하는 장면 사이사이 확대(레퍼런스 빈도)에 자막 줄 시간이 필요
+            look = {**look, "_lines": [(float(x[0]), float(x[1])) for x in subs or []]}
         compose.build(cut, ass, fonts, final, work, look, inserts or [], zooms or [], st["loudness"], grade_filter(look), run,
                       fps=fr, chapters=chs, total=float(sum(b - a for a, b in ivs)) + held, emph=ems)
     else:
@@ -1998,8 +2103,42 @@ def _render(joined: Path, ivs: list[tuple[float, float]], subs, st: dict, out: P
              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(final)])
     for p in parts:
         p.unlink(missing_ok=True)
+    end_sec = _append_endcard(ff, final, work, fr, log)
     return {"final": str(final), "srt": str(srt), "folder": str(out),
-            "after": round(float(sum(b - a for a, b in ivs)) + held, 1), "cuts": len(ivs), "lines": len(subs)}
+            "after": round(float(sum(b - a for a, b in ivs)) + held, 1), "cuts": len(ivs), "lines": len(subs),
+            **({"endcard_sec": end_sec} if end_sec else {})}
+
+
+def _append_endcard(ff: str, final: Path, work: Path, fr: int, log: Callable[[str], None]) -> float:
+    """회원이 올려 둔 '끝 화면 영상'(다음 영상 보기 등)을 최종본 끝에 붙인다. 붙인 길이(초), 없으면 0."""
+    try:
+        from . import myassets
+        ec = myassets.listing().get("endcard")
+    except Exception:  # noqa: BLE001
+        ec = None
+    if not ec or not final.exists():
+        return 0.0
+    from . import compose
+    log("끝 화면 영상 붙이는 중…")
+    tmp = work / "끝화면_붙임.mp4"
+    has_a = compose._has_audio(ec)
+    inputs = ["-y", "-i", str(final), "-i", str(ec)]
+    if not has_a:
+        inputs += ["-f", "lavfi", "-t", f"{max(0.5, _duration(Path(ec))):.2f}", "-i", "anullsrc=r=48000:cl=stereo"]
+    a1 = "[1:a]" if has_a else "[2:a]"
+    fc = (f"[1:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,"
+          f"fps={fr},format=yuv420p,setsar=1[ev];{a1}aresample=48000,aformat=channel_layouts=stereo[ea];"
+          f"[0:v]setsar=1[v0];[0:a]aresample=48000,aformat=channel_layouts=stereo[a0];"
+          f"[v0][a0][ev][ea]concat=n=2:v=1:a=1[v][a]")
+    try:
+        _run([ff, *inputs, "-filter_complex", fc, "-map", "[v]", "-map", "[a]",
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+              "-movflags", "+faststart", str(tmp)])
+    except Exception as e:  # noqa: BLE001
+        log(f"끝 화면 영상을 붙이지 못했어요({str(e)[:80]}) — 최종본은 그대로예요.")
+        return 0.0
+    tmp.replace(final)
+    return round(_duration(Path(ec)), 1)
 
 
 # ---------- 스토리보드: 컷마다 '레퍼런스 방식'과 '더 개선된 방식' 사진을 나란히, 회원이 골라서 만든다 ----------
