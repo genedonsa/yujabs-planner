@@ -305,6 +305,12 @@ def test_hold_line_starting_a_bit_early_moves_after_hold():
     assert (18.0, 20.0, "다음 줄") in subs and (8.0, 9.8, "앞 줄") in subs
 
 
+def test_hold_line_starting_hair_before_hold_does_not_span_it():
+    """줄 시작이 멈춤보다 0.01초 앞(반올림 차이)이어도 멈춤 동안 번역 자막 밑에 깔리지 않는다."""
+    subs, *_ = V.apply_holds([(50.8, 8.7)], [(50.795, 53.0, "다음 줄")], [], [{"at": 50.8, "dur": 8.7, "hold": True}], [])
+    assert subs == [(59.5, 61.7, "다음 줄")]
+
+
 def test_board_line_numbers_survive_dropped_lines(tmp_path):
     """앞 줄을 빼도 도식의 등장 시점(at_line)·끝(end_line)이 원래 줄에 맞는다."""
     import json
