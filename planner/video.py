@@ -1012,6 +1012,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                       lambda m: "{\\c" + hi_col + "&}" + m[1] + "{\\c" + prim + "&}", t)
     ass = folder / "자막.ass"
     big_at = [(a, b, t) for a, b, t, kind in (extras or []) if kind == "emph"] if big_sub else []
+    # 강조 줄은 그 줄 자신만(강조 표시를 1.8초 늘려 둔 것 때문에 다음 줄까지 크게 나오던 것 — 대표 점검에서 발견)
+    big_lines = []
+    for ea, eb, et in big_at:
+        own = next(((a, b) for a, b, _t in subs if abs(a - ea) < 0.25), None)
+        big_lines.append((own[0], own[1], et) if own else (ea, eb, et))
+    big_at = big_lines
     lines_ = []
     # 모션그래픽(화면 가득)이 떠 있는 동안 강조 줄을 크게 띄우면 그래프 이름표와 겹친다(실사용 점검에서 발견) → 그때는 보통 자막 + 핵심어 색만
     try:
@@ -1020,8 +1026,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                   if x.get("kind") == "mg" and _M.KINDS.get(str(x.get("mg")), {}).get("type") != "overlay"]
     except Exception:  # noqa: BLE001
         mg_win = []
+    skip_until = -1.0
     for a, b, t in subs:
-        hit = [et for ea, eb, et in big_at if a < eb and b > ea]
+        hit = [et for ea, eb, et in big_at if a < eb - 0.05 and b > ea + 0.05]
+        if a < skip_until - 0.05:
+            continue  # 강조 문구가 이 줄 말까지 이미 담고 있음
+        if hit and big_sub and look:
+            et0 = str(hit[0]).strip()
+            if et0 and _bare(et0) not in _bare(t):  # 강조 문구가 줄을 넘어가면('…말도 | 안 되죠') 문구 그대로 크게, 이어지는 줄은 합친다
+                nb = b
+                for a2, b2, t2 in subs:
+                    if a2 >= b - 0.05 and a2 < b + 2.5 and _bare(t2) and _bare(t2) in _bare(et0):
+                        nb = max(nb, b2)
+                skip_until = nb
+                b, t = nb, et0
         over_mg = bool(hit) and any(a < y and b > x for x, y in mg_win)
         txt = em(t)
         tint = next((ct for ca, cb, ct, ck in (extras or []) if ck == "color" and ca - 0.05 <= (a + b) / 2 <= cb + 0.05), None)
@@ -1312,6 +1330,12 @@ def apply_holds(holds, subs, extras, inserts, zooms):
             continue
         key = cut_txt.get(round(T, 3)) or ""
         j = t.find(key) if key else -1
+        if j < 0 and not key:  # 줄 시작에서 멈추는데 자막 줄이 조금 일찍 시작(짧은 줄 붙이기 등): 줄 전체를 멈춤 뒤로
+            if T - a < (b - a) / 2:
+                split.append((T, b, t, *r))
+            else:
+                split.append((a, T, t, *r))
+            continue
         if j < 0:  # 글자 비율로
             j, key = int(len(t) * (T - a) / max(b - a, 1e-3)), ""
         k = j + len(key)
@@ -1428,7 +1452,9 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
         if (x.get("kind") == "mg") or x.get("mg"):  # 모션그래픽: 파일 없이 틀·데이터로 콘봇이 그린다
             at0 = _remap(src_s, ivs)
             dat = _mg_data(x.get("data") or {}, its, ivs, at0, roots)
-            if x.get("end_line") and not x.get("dur"):  # 그 줄이 끝날 때까지
+            if x.get("end_s") is not None and not x.get("dur"):  # 그 줄이 끝날 때까지(촬영본 시간으로 저장된 것)
+                x = {**x, "dur": max(1.0, round(_remap(float(x["end_s"]), ivs) - at0 + 0.25, 2))}
+            elif x.get("end_line") and not x.get("dur"):  # 그 줄이 끝날 때까지
                 j = int(x["end_line"]) - 1
                 if 0 <= j < len(its):
                     x = {**x, "dur": max(1.0, round(_remap(its[j]["e"], ivs) - at0 + 0.25, 2))}
@@ -1453,6 +1479,21 @@ def plan_inserts(d: dict, look: dict | None, folder: Path | None = None,
     return sorted(out, key=lambda z: z["at"]), zooms
 
 
+def _lines_to_src(data, its: list):
+    """모션그래픽 데이터의 …at_line(지금 자막 줄 번호) → …at_src(그 줄의 촬영본 시작 시간)."""
+    if isinstance(data, list):
+        return [_lines_to_src(v, its) for v in data]
+    if not isinstance(data, dict):
+        return data
+    out = {}
+    for k, v in data.items():
+        if k.endswith("at_line") and str(v).strip().isdigit() and 0 < int(v) <= len(its):
+            out[k[:-5] + "_src"] = float(its[int(v) - 1]["s"])
+            continue
+        out[k] = _lines_to_src(v, its)
+    return out
+
+
 def _mg_data(data, its: list, ivs: list, at0: float, roots: list):
     """모션그래픽 데이터 손질: at_line(자막 줄 번호) → 그래픽 시작 기준 초(…_at_line → …_at), 자료 이름 → 파일 경로."""
     if isinstance(data, list):
@@ -1461,6 +1502,9 @@ def _mg_data(data, its: list, ivs: list, at0: float, roots: list):
         return data
     out = {}
     for k, v in data.items():
+        if k.endswith("at_src") and isinstance(v, (int, float)):  # 촬영본 시간(줄 번호를 미리 바꿔 둔 것)
+            out[k[:-4]] = round(max(0.0, _remap(float(v), ivs) - at0), 2)
+            continue
         if k.endswith("at_line") and isinstance(v, (int, float, str)) and str(v).strip().isdigit():
             i = int(v) - 1
             if 0 <= i < len(its):
@@ -1763,7 +1807,16 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
                         s0 = se[0]
                         if str(x.get("after") or "").strip():  # 그 줄 안의 이 말이 끝난 뒤에(줄 중간에서 멈출 때: '한 번 보시죠 | 미스터…')
                             s0 = _after_time(Path(out_folder), its[idx(x["line"])], str(x["after"]))
-                        keep_ins.append({**x, "s": s0})
+                        x2 = {**x, "s": s0}
+                        # 줄 번호는 지금(줄을 빼기 전) 번호라, 빼고 나면 밀린다 → 촬영본 시간으로 바꿔 저장(대표 점검에서 발견:
+                        # 앞에서 4줄을 빼자 뒤 도식들의 등장·끝 시점이 몇 줄씩 늦어졌다)
+                        if x.get("end_line"):
+                            ee = at_line(x["end_line"])
+                            if ee:
+                                x2["end_s"] = ee[1]
+                        if isinstance(x.get("data"), (dict, list)):
+                            x2["data"] = _lines_to_src(x["data"], its)
+                        keep_ins.append(x2)
             dj["inserts"] = keep_ins
         if zoom is not None:
             dj["zooms"] = [list(se) for se in (at_line(z) for z in zoom) if se]
