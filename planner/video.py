@@ -830,7 +830,10 @@ def items(kept: list[W], max_chars: int = 20) -> list[dict]:
     for i, w in enumerate(kept):
         text = _join([(0, 0, x.t, x.sp) for x in cur])
         long_pause = cur and (w.s - kept[i - 1].e) > 0.6
-        if cur and (len(text) + 1 + len(w.t) > max_chars or long_pause):
+        # 앞 낱말에 붙는 조각('보셨을'+'지')은 줄을 넘겨 떼지 않는다(대표 점검: '보셨을 | 지 모르겠는데')
+        # 받아쓰기가 띄어 적은 한 글자 어미('보셨을 지', '하는 거 죠')도 마찬가지
+        attached = w.sp is False or w.t.strip() in ("지", "죠", "요", "게", "네", "다")
+        if cur and not attached and (len(text) + 1 + len(w.t) > max_chars or long_pause):
             # '거예요'·'합니다'처럼 문장 끝 짧은 꼬리만 다음 줄로 넘어가 0.5초 깜빡이는 걸 막는다: 조금 넘쳐도 붙인다
             nxt = kept[i + 1] if i + 1 < len(kept) else None
             tail = (not long_pause and len(w.t) <= 4 and len(text) + 1 + len(w.t) <= max_chars + 4
@@ -1306,6 +1309,40 @@ def _after_time(out: Path, it: dict, after: str) -> float:
     if j < 0 or not bt:
         return s0
     return round(s0 + (e0 - s0) * (j + len(key)) / len(bt), 3)
+
+
+def _split_emph_lines(out: Path, its: list[dict]) -> list[dict]:
+    """강조 문구가 자막 줄 중간에서 시작하면('하는 질문에 | 미스터비스트의 답변부터…') 그 앞 말은 보통 자막으로 떼어 낸다.
+    전에는 줄 전체가 강조 문구로 바뀌어 앞 말('하는 질문에')이 화면에서 사라졌다(대표 편집본 대조에서 발견).
+    줄 번호로 하는 다른 작업(빼기·끼워 넣기)이 다 끝난 뒤에 나눈다."""
+    out_its = []
+    for it in its:
+        et = str(it.get("emph") or "").strip()
+        bt, be = _bare(str(it.get("t") or "")), _bare(et)
+        j = -1
+        if et and bt and be and not bt.startswith(be[:4]):
+            j = bt.find(be[:max(4, min(len(be), 6))])
+        if j > 0:
+            words = str(it["t"]).split()
+            acc, pre = "", []
+            for w in words:
+                if len(acc) >= j:
+                    break
+                acc += _bare(w)
+                pre.append(w)
+            if pre and len(pre) < len(words):
+                cut = _after_time(out, it, pre[-1])
+                if float(it["s"]) + 0.2 < cut < float(it["e"]) - 0.2:
+                    first = {k: v for k, v in it.items() if k not in ("emph", "chapter")}
+                    first.update({"t": " ".join(pre), "e": cut})
+                    if it.get("chapter"):
+                        first["chapter"] = it["chapter"]
+                    second = {k: v for k, v in it.items() if k != "chapter"}
+                    second.update({"t": " ".join(words[len(pre):]), "s": cut})
+                    out_its += [first, second]
+                    continue
+        out_its.append(it)
+    return out_its
 
 
 def hold_list(ins: list[dict]) -> list[tuple[float, float]]:
@@ -1830,6 +1867,7 @@ def edit_by_number(out_folder: str, drop=None, fix=None, emphasis=None, chapters
         if style:
             dj["style"] = style
         (work / "edit.json").write_text(json.dumps(dj, ensure_ascii=False, indent=1), encoding="utf-8")
+    its = _split_emph_lines(Path(out_folder), its)
     if not render:  # 시안·비교판용: 영상은 만들지 않고 고친 내용(강조·챕터·오타)만 저장. 뺄 줄은 영상을 만들 때 반영
         work = Path(out_folder) / "작업"
         dj = json.loads((work / "edit.json").read_text(encoding="utf-8"))
