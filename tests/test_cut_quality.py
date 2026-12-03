@@ -335,3 +335,23 @@ def test_emphasis_phrase_spanning_two_lines_is_shown_whole(tmp_path):
                  look={"subtitle": {"box": True}, "emphasis": {"mode": "big_sub"}})
     ds = [l.split(",", 9)[3] + "|" + l.split(",", 9)[9] for l in (tmp_path / "자막.ass").read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue")]
     assert ds == ["Big|끝이 아닙니다", "Default|다음 줄", "Big|10만 시간은 정말 말도 안 되죠"]
+
+
+def test_emphasis_starting_mid_line_keeps_lead_words(tmp_path):
+    """'하는 질문에 미스터비스트의' 줄에 '미스터비스트의 답변부터 들어보시죠' 강조 → 앞 말은 보통 자막으로 남는다."""
+    import json
+    out = tmp_path / "콘봇_완성"
+    (out / "작업").mkdir(parents=True)
+    ws = [[10.0, 10.4, "하는", 0, True], [10.4, 10.9, "질문에", 0, True], [11.0, 11.9, "미스터비스트의", 0, True]]
+    (out / "작업" / "words.json").write_text(json.dumps(ws), encoding="utf-8")
+    its = [{"s": 10.0, "e": 11.9, "t": "하는 질문에 미스터비스트의", "emph": "미스터비스트의 답변부터 들어보시죠", "keep": True}]
+    res = V._split_emph_lines(out, its)
+    assert [x["t"] for x in res] == ["하는 질문에", "미스터비스트의"]
+    assert "emph" not in res[0] and res[1]["emph"].startswith("미스터비스트의") and 10.9 <= res[1]["s"] <= 11.0
+
+
+def test_line_break_never_splits_attached_piece():
+    ws = [V.W(0, .5, "미스터비스트", 0), V.W(.5, 1, "영상", 0), V.W(1, 1.4, "한", 0), V.W(1.4, 1.6, "번", 0),
+          V.W(1.6, 2.0, "보셨을", 0), V.W(2.0, 2.1, "지", 0), V.W(2.1, 2.6, "모르겠는데", 0)]
+    lines = [x["t"] for x in V.items(ws, 16)]
+    assert not any(t.startswith("지") for t in lines), lines
