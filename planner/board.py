@@ -473,6 +473,8 @@ def layout_flow(cv: Canvas, data: dict, t: float):
         heights.append((r, ws, max(hs)))
     total_h = sum(h for _, _, h in heights) + int(data.get("row_gap", 75)) * (nrows - 1)
     top = max(200, int((200 + 880) / 2 - total_h / 2) - (60 if data.get("loop") else 0))
+    if data.get("top"):  # 레퍼런스처럼 카드를 위쪽(예: 250)에 붙이고 아래에 메모·순환 상자를 둘 때
+        top = int(data["top"])
     y = top
     for r, ws, hmax in heights:
         rn = rows[r]
@@ -506,21 +508,29 @@ def layout_flow(cv: Canvas, data: dict, t: float):
     if isinstance(lp, dict) and nodes:
         first, last = boxes[0], boxes[len(nodes) - 1]
         a = _a(t, lp.get("at"), 0.4)
-        bw, bh = 560, 140
-        by = max(b[3] for b in boxes.values()) + (110 if data.get("notes") else 70)
+        # 레퍼런스 '남는 시간은 가치에'(1920 기준): 상자 618×205, 카드 아래 78px, 노란 테두리 10.
+        # 편집 카드 아래에서 상자 오른쪽으로, 상자 왼쪽에서 첫 카드 아래로 휘어지는 노란 화살표
+        bw, bh = int(lp.get("w", 618)), int(lp.get("h", 205))
+        by = max(b[3] for b in boxes.values()) + (110 if data.get("notes") else 78)
         bx = (first[0] + last[2]) / 2 - bw / 2
 
+        def curve(d, p0, p1, p2, head=True):
+            pts = [((1 - u) ** 2 * p0[0] + 2 * (1 - u) * u * p1[0] + u * u * p2[0],
+                    (1 - u) ** 2 * p0[1] + 2 * (1 - u) * u * p1[1] + u * u * p2[1]) for u in [k / 30 for k in range(31)]]
+            d.line(pts, fill=YEL, width=9, joint="curve")
+            if head:
+                _arrow(d, pts[-4][0], pts[-4][1], pts[-1][0], pts[-1][1], w=9, head=34)
+
         def loopdraw(d, l):
+            my = by + bh / 2
             lx = (last[0] + last[2]) / 2
-            d.line((lx, last[3] + 12, lx, by + bh / 2), fill=YEL, width=9)
-            _arrow(d, lx, by + bh / 2, bx + bw + 18, by + bh / 2)
-            fx = first[0] + (first[2] - first[0]) * 0.25
-            d.line((bx - 4, by + bh / 2, fx, by + bh / 2), fill=YEL, width=9)
-            _arrow(d, fx, by + bh / 2, fx, first[3] + 22)
+            curve(d, (lx, last[3] + 14), (lx, my), (bx + bw + 26, my))
+            fx = (first[0] + first[2]) / 2 - (first[2] - first[0]) * 0.15
+            curve(d, (bx - 6, my), (fx, my), (fx, first[3] + 34))
             _shadow(l, (bx, by, bx + bw, by + bh), 16)
-            d.rounded_rectangle((bx, by, bx + bw, by + bh), 16, fill=WHITE, outline=YEL, width=10)
-            _text_c(d, (bx + bw / 2, by + 48), str(lp.get("text", "")), F(34, "b"), BLACK)
-            _text_c(d, (bx + bw / 2, by + 98), str(lp.get("red", "")), F(40), RED)
+            d.rounded_rectangle((bx, by, bx + bw, by + bh), 18, fill=WHITE, outline=YEL, width=10)
+            _text_c(d, (bx + bw / 2, by + bh * 0.34), str(lp.get("text", "")), _fit(d, str(lp.get("text", "")), 36, "bhs", bw - 60), BLACK)
+            _text_c(d, (bx + bw / 2, by + bh * 0.69), str(lp.get("red", "")), _fit(d, str(lp.get("red", "")), 46, "bhs", bw - 60), RED)
         cv.layer(a, loopdraw)
     for nt in data.get("notes") or []:
         if not isinstance(nt, dict):
@@ -802,7 +812,7 @@ def frame_board(t: float, dur: float, data: dict) -> Image.Image:
     dim = float(data.get("dim", 0.0 if lay == "panel" else 0.62))
     _dim(cv, t, dur, dim)
     if lay not in ("photo", "panel"):
-        _header(cv, data, t, y=int(data.get("title_y", 100 if lay == "count" else 105)), size=int(data.get("title_size", 72 if lay == "count" else 62)),
+        _header(cv, data, t, y=int(data.get("title_y", 100)), size=int(data.get("title_size", 76)),
                 cx=int(data.get("title_x", W // 2)))
     LAYOUTS.get(lay, layout_flow)(cv, data, t)
     out = ease((dur - t) / FADE)  # 끝날 때 다 같이 서서히(레퍼런스: 0.3초)
