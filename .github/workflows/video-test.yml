@@ -17,16 +17,29 @@ permissions:
   contents: write
 
 jobs:
-  clip:
-    # build가 '실패'로 끝나도(GitHub Apple 칩 서버 실패 → 맥미니가 대신 만듦) 시험판이 올라왔으면 검문한다.
+  # build가 '실패'로 끝나도(GitHub Apple 칩 서버 실패 → 맥미니가 대신 만듦) 시험판이 올라왔으면 검문한다.
+  # 시험판이 없으면(맥미니 빌드가 따로 다시 돌아 그쪽이 검문받음) 조용히 건너뛴다 — 전에는 여기서 '실패'로 끝나
+  # 대표에게 실패 메일이 갔다(2026-12-03 대표 지적).
+  gate:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' }}
-    runs-on: macos-15-intel   # 음성 만들기는 아무 맥이나 됨. Apple 칩 맥은 깃허브 대기열이 자주 막혀서 Intel 맥에서
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.rel.outputs.ok }}
     steps:
       - name: 이번 시험판이 올라왔는지
-        if: ${{ github.event_name == 'workflow_run' || inputs.run_number }}
+        id: rel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release view "v0.2.${{ github.event.workflow_run.run_number || inputs.run_number }}" --repo "${{ github.repository }}" >/dev/null
+        run: |
+          n="${{ github.event.workflow_run.run_number || inputs.run_number }}"
+          if [ -z "$n" ] || gh release view "v0.2.$n" --repo "${{ github.repository }}" >/dev/null 2>&1; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "시험판 v0.2.$n 이 없어 검문을 건너뛰어요(맥미니로 다시 만든 빌드가 따로 검문받아요)"; echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+
+  clip:
+    needs: gate
+    if: ${{ needs.gate.outputs.ok == 'true' }}
+    runs-on: macos-15-intel   # 음성 만들기는 아무 맥이나 됨. Apple 칩 맥은 깃허브 대기열이 자주 막혀서 Intel 맥에서
+    steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
