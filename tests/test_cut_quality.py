@@ -422,3 +422,12 @@ def test_edge_fix_protects_word_end_and_drops_leftover():
     words = [(4.9, 6.6, "오늘은")]  # 받아쓰기가 '오늘은'을 쉼 너머까지 늘여 적음
     a, b = V._edge_fix(db, voice, 1.10, 4.95, words)
     assert a >= 1.29 and b >= 5.7
+
+
+def test_near_identical_repeat_is_cut():
+    """261203: 두 번째를 조금 다르게 받아 적은 같은 말 두 번도 앞 것을 지운다."""
+    ws = [V.W(0, .4, "높이에", 0), V.W(.4, .9, "재방을", 0), V.W(.9, 1.2, "싹해", 0),
+          V.W(1.2, 1.7, "터높이에", 0), V.W(1.7, 2.2, "재방을", 0), V.W(2.2, 2.5, "싹해", 0), V.W(2.5, 3.0, "됩니다.", 0)]
+    st = {**V.STYLES["유잡스 기본"]}
+    kept = V.choose(ws, st)
+    assert [w.t for w in kept][:1] == ["터높이에"]
