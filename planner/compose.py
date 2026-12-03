@@ -551,6 +551,16 @@ def bgm_chains(cfg: dict | None, work: Path, total: float, inputs: list, chains:
     return tags
 
 
+def _has_audio(f) -> bool:
+    import subprocess
+    try:
+        from .video import ffmpeg
+        r = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(f)], capture_output=True, text=True, timeout=30)
+        return "Audio:" in (r.stderr or "")
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict | None, inserts: list[dict],
           zooms: list[tuple[float, float]], loudness: float, grade: str, run, fps: int = 30,
           chapters: list[tuple[float, str]] | None = None, total: float = 0.0,
@@ -758,6 +768,14 @@ def build(cut: Path, ass: Path, fonts: Path, final: Path, work: Path, look: dict
     if mode != "off":
         for i, (a, _) in enumerate(chapters):
             add_fx(fx.get("chapter"), a, f"h{i}")
+    for k, it in enumerate(inserts):  # 말을 멈추고 보여 주는 자료 영상은 그 영상의 소리도 같이(소리가 있으면)
+        if it.get("hold") and it.get("file") and _has_audio(it["file"]):
+            ms = max(0, int(round(float(it["at"]) * 1000)))
+            inputs.extend(["-ss", f"{float(it.get('start') or 0):.3f}", "-t", f"{float(it['dur']):.3f}", "-i", str(it["file"])])
+            chains.append(f"[{n}:a]aresample=48000,afade=t=out:st={max(0.0, float(it['dur']) - 0.3):.2f}:d=0.3,"
+                          f"adelay={ms}|{ms}[hd{k}]")
+            fxi.append(f"[hd{k}]")
+            n += 1
     chains.append(f"[0:a]loudnorm=I={loudness}:TP=-1.5:LRA=11,aresample=48000[voice]")
     for tag in bgm_chains(look.get("bgm"), work, total, inputs, chains, n):
         fxi.append(tag)
