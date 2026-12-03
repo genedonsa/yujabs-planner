@@ -164,6 +164,11 @@ TOOLS = [
      "inputSchema": _o({"folder": S, "file": S, "every": {"type": "number"}, "start": {"type": "number"}}, ["folder", "file"])},
     {"name": "list_materials", "description": "촬영 폴더와 그 안 '자료' 폴더의 끼워 넣을 자료(영상·사진) 목록과 길이. edit_video의 inserts에 이름 그대로 쓴다.",
      "inputSchema": _o({"folder": S}, ["folder"])},
+    {"name": "work_folder", "description": "영상 작업 폴더. 촬영본·자료는 '유잡스 기획/영상작업' 안에 영상마다 폴더 하나로 모은다(바탕화면·문서·다운로드 밖이라 콘봇을 업데이트해도 맥이 폴더 허락을 다시 묻지 않아요). action 'new'(name: 영상 이름 — 폴더와 그 안 '자료' 폴더를 만들고 회원 화면에 열어 줘요. 회원에게 '촬영 원본은 이 폴더에, 끼워 넣을 영상·사진은 자료 폴더에 넣어 주세요'라고 안내) | 'list'(만든 작업 폴더 목록) | 'set_root'(path: 회원이 다른 곳을 작업 위치로 쓰고 싶을 때만).",
+     "inputSchema": _o({"action": {"type": "string", "enum": ["new", "list", "set_root"]}, "name": S, "path": S}, ["action"])},
+    {"name": "fetch_clip", "description": "유튜브 원본에서 짧은 장면을 소리까지 받아 작업 폴더 '자료'에 넣는다(인용용). 기본은 회원이 자료를 직접 폴더에 넣는 것이고, 회원이 '원본은 네가 찾아 와'라고 할 때만 쓴다. 규칙(콘봇이 지킴): 장면당 최대 10초(필요하면 10초 이하 여러 장면), 한 영상 합계 60초, 같은 원본은 원본 길이의 10%까지. 음악·뮤직비디오·영화·드라마·방송사 예능·스포츠는 받지 않는다. 받은 장면은 edit_video inserts에 file 이름 그대로 쓰고, 꼭 회원이 그 장면을 소개·해석하는 말 바로 앞뒤에 넣는다(내 설명이 중심, 인용은 보조). 출처 표시(label)는 콘봇이 자동으로 붙인다. 결과의 license가 '표준 유튜브 라이선스'면 회원에게 인용 범위로만 쓴다고 한 줄 알려 주세요.",
+     "inputSchema": _o({"folder": S, "url": S, "start": {"type": "number", "description": "원본에서 시작 초"},
+                        "end": {"type": "number", "description": "원본에서 끝 초(시작+10초 이내)"}}, ["folder", "url", "start", "end"])},
     {"name": "get_video_lines", "description": "만든 영상의 자막 줄 목록(번호·시간·글·강조·챕터). folder는 촬영 폴더 또는 그 안 '콘봇_완성'.",
      "inputSchema": _o({"folder": S}, ["folder"])},
     {"name": "edit_video", "description": "자막 줄 번호로 한꺼번에 고쳐 다시 만든다(받아쓰기는 다시 안 해서 빠름). drop: 뺄 줄 번호들, fix/emphasis/chapters: {\"줄번호\": \"글\"}. color: {\"줄번호\": \"#FFE14D\"} 그 줄 자막 글자색(레퍼런스에서 남의 말·속마음 인용 줄만 노란 자막일 때). style: 입힐 편집 스타일 이름. zoom: 순간 확대할 줄 번호들. inserts: 끼워 넣기 [{line: 시작 줄 번호, file: list_materials의 이름, kind: 'full'(화면 가득)|'popup'(작은 창), dur: 초, start: 자료 영상의 시작 초, label: '출처: 채널 · 제목'(남의 영상이면 꼭), subs: [[자료 안 시작 초, 길이, 한국어 번역]], crop: [x,y,w,h], pip: 말하는 사람 작은 창, frame: 'phone'(세로 영상이 휴대폰 목업 안에서 재생)|'white'|'none', hold: true — 말을 멈추고 그 자리에 자료 영상만 dur초 보여 줌(레퍼런스에서 '들어보시죠' 뒤 원본 발언이 나오는 장면. 자료 영상에 소리가 있으면 그 소리도 나옴, subs로 번역 자막. 줄 중간의 말 뒤에서 멈추려면 after: '보시죠'처럼 그 줄 안의 말을 주면 거기서 자막 줄도 나눠요), keywords: [[그래픽 안 시작 초, 길이, '풀 자동화']] — 화면 가득 그래픽·자료 위쪽에 말하는 핵심어를 노란 굵은 글씨로(모션그래픽 자막)}]. 모션그래픽은 파일 없이 {line, kind:'mg', mg: 틀 이름, data: 틀 데이터, dur} — 틀은 motion_kinds로 확인. 레퍼런스에 있는 요소는 같은 방식으로 넣고, 콘봇이 못 하는 요소를 다른 것으로 바꿔 넣지 말 것(바꿔야 하면 회원에게 먼저 말하기). render:false면 영상을 만들지 않고 저장만(compare_board 시안용).",
@@ -977,7 +982,8 @@ class Server:
         if not name:
             raise Need("찾을 폴더 이름을 주세요.")
         home = Path.home()
-        roots = [home / x for x in ("Desktop", "Downloads", "Documents", "Movies", "Videos", "영상편집")] + cloud_roots() + [home]
+        # 콘봇 작업 폴더(유잡스 기획/영상작업)를 먼저: 여기는 맥이 폴더 허락을 묻지 않는다
+        roots = [self._work_root()] + [home / x for x in ("Desktop", "Downloads", "Documents", "Movies", "Videos", "영상편집")] + cloud_roots() + [home]
         seen, out = set(), []
 
         def walk(d: Path, depth: int):
@@ -1541,11 +1547,102 @@ class Server:
         return {"folder": str(folder), "materials": out[:120],
                 "note": "촬영 원본(IMG_…)은 넣지 마세요. 남의 영상이면 label에 출처를, 외국어면 subs에 한국어 번역을 넣어요."}
 
+    def _work_root(self) -> Path:
+        from . import workdir as WD
+        return WD.root(self._settings())
+
+    def t_work_folder(self, a):
+        from . import run as R
+        act = (a.get("action") or "").strip()
+        if act == "set_root":
+            p = Path(os.path.expanduser((a.get("path") or "").strip().strip("'\"")))
+            if not str(a.get("path") or "").strip():
+                raise Need("path에 작업 위치(폴더 전체 경로)를 주세요.")
+            p.mkdir(parents=True, exist_ok=True)
+            s = R.load_settings()
+            s["work_root"] = str(p)
+            R.save_settings(s)
+            from . import workdir as WD
+            return {"work_root": str(p), **({"note": "바탕화면·문서·다운로드 안이라 콘봇을 업데이트할 때마다 맥이 폴더 허락을 다시 물을 수 있어요."} if WD.protected(p) else {})}
+        root = self._work_root()
+        if act == "list":
+            out = []
+            for d in sorted([x for x in root.iterdir() if x.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:40]:
+                from . import video as V
+                try:
+                    n = len(V.clip_list(d)[0])
+                except OSError:
+                    n = 0
+                out.append({"folder": str(d), "videos": n, "made": (d / "콘봇_완성" / "최종.mp4").exists()})
+            return {"work_root": str(root), "folders": out}
+        if act != "new":
+            raise Need("action은 'new'·'list'·'set_root' 중 하나예요.")
+        from . import workdir as WD
+        d = WD.new_folder(a.get("name") or "", self._settings())
+        opened = False
+        if not os.environ.get("CORNBOT_NO_OPEN"):
+            try:
+                subprocess.Popen(["open", str(d)] if sys.platform == "darwin" else ["explorer", str(d)])
+                opened = True
+            except Exception:  # noqa: BLE001
+                pass
+        return {"folder": str(d), "materials_folder": str(d / "자료"), "opened": opened,
+                "tell_member": "촬영 원본(mp4·mov)은 이 폴더에, 끼워 넣을 영상·사진은 안의 '자료' 폴더에 넣어 주세요. 다 넣으면 '편집해 줘'라고 말해 주세요."}
+
+    def t_fetch_clip(self, a):
+        from . import clipfetch as CF
+        folder = self._folder(a["folder"])
+        if folder.name == "콘봇_완성":
+            folder = folder.parent
+        try:
+            start, end = float(a["start"]), float(a["end"])
+        except (TypeError, ValueError, KeyError):
+            raise Need("start·end는 원본의 초(숫자)로 주세요.")
+        r = CF.fetch(str(a.get("url") or "").strip(), start, end, folder)
+        if not r.get("ok"):
+            raise Need(r.get("error") or "장면을 받지 못했어요.")
+        r["how"] = ("edit_video inserts에 {file: '" + r["file"] + "', line: 회원이 이 장면을 소개하는 줄, kind: 'full', dur: 길이, hold: true(말 멈추고 보여 줄 때)} 처럼 넣으세요. "
+                    "label은 비워도 콘봇이 출처를 붙여요. 외국어면 subs에 한국어 번역.")
+        return r
+
+    def _quote_rules(self, out: Path, inserts) -> tuple[list, list[str], list[str]]:
+        """인용 장면(fetch_clip으로 받은 것) 규칙을 edit_video 전에 적용: 장면당 10초, 합계 60초, 출처 자동, 앞뒤에 내 말."""
+        from . import clipfetch as CF
+        shoot = out.parent if out.name == "콘봇_완성" else out
+        led = {x["file"]: x for x in CF.load_ledger(shoot)}
+        if not led or not isinstance(inserts, list):
+            return inserts, [], []
+        notes, used_files, total, keep = [], [], 0.0, []
+        for x in inserts:
+            f = Path(str((x or {}).get("file") or "")).name if isinstance(x, dict) else ""
+            e = led.get(f)
+            if not e:
+                keep.append(x)
+                continue
+            x = dict(x)
+            if float(x.get("dur") or e["sec"]) > CF.SCENE_MAX:
+                notes.append(f"'{f}'은 인용 장면이라 {CF.SCENE_MAX:.0f}초로 줄였어요.")
+                x["dur"] = CF.SCENE_MAX
+            x.setdefault("dur", min(CF.SCENE_MAX, float(e["sec"])))
+            if not str(x.get("label") or "").strip():
+                x["label"] = e["label"]
+            if x.get("hold") and int(x.get("line") or 1) < 2:
+                notes.append(f"'{f}'은 앞에 회원이 소개하는 말이 없어서 넣지 않았어요(인용 장면은 내 설명 뒤에).")
+                continue
+            if total + float(x["dur"]) > CF.TOTAL_MAX + 1e-6:
+                notes.append(f"인용 장면 합계가 {CF.TOTAL_MAX:.0f}초를 넘어서 '{f}'은 넣지 않았어요.")
+                continue
+            total += float(x["dur"])
+            used_files.append(f)
+            keep.append(x)
+        return keep, notes, CF.sources_text(shoot, used_files) if used_files else []
+
     def t_edit_video(self, a):
         if self.vjob["running"]:
             return "이미 영상을 만들고 있어요. video_status로 확인하세요."
         out = self._out(a["folder"])
         args = {k: _jsonish(a.get(k)) for k in ("drop", "fix", "emphasis", "chapters", "color", "inserts", "zoom", "style")}
+        args["inserts"], qnotes, qsources = self._quote_rules(out, args.get("inserts"))
         if a.get("render") is False or str(a.get("render")).lower() == "false":  # 비교판용: 저장만
             from . import video as V
             return V.edit_by_number(str(out), log=lambda m: None, render=False, **args)
@@ -1556,6 +1653,12 @@ class Server:
             try:
                 r = V.edit_by_number(str(out), log=self.vjob["log"].append, **args)
                 r["chapters_at"] = chapter_times(str(out))
+                if qnotes:
+                    r["quote_notes"] = qnotes
+                if qsources:
+                    from . import clipfetch as CF
+                    r["sources_for_description"] = qsources
+                    r["before_upload"] = CF.UPLOAD_CHECK
                 self.vjob["result"] = r
             except Exception as e:
                 self.vjob["error"] = str(e)[:400]
