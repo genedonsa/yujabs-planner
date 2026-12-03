@@ -369,3 +369,32 @@ def test_brush_emphasis_line_uses_brush_style(tmp_path):
     assert "Style: Brush,East Sea Dokdo" in txt
     assert ",Brush,,0,0,0,," in txt and "말도 안 되죠" in txt.split(",Brush,,0,0,0,,")[1].split("\n")[0]
     assert ",Big,,0,0,0,," in txt  # 다른 강조 줄
+
+
+def test_emphasis_starting_at_line_end_fragment_splits(tmp_path):
+    """'…익숙해졌는데 10만 | 시간은 정말 말도 안 되죠'처럼 강조가 줄 끝 짧은 조각에서 시작해도 앞 말은 보통 자막으로."""
+    import json
+    out = tmp_path / "콘봇_완성"
+    (out / "작업").mkdir(parents=True)
+    ws = [[0.0, 0.5, "이제야", 0, True], [0.5, 0.7, "좀", 0, True], [0.7, 1.6, "익숙해졌는데", 0, True], [1.7, 2.2, "10만", 0, True]]
+    (out / "작업" / "words.json").write_text(json.dumps(ws), encoding="utf-8")
+    its = [{"s": 0.0, "e": 2.2, "t": "이제야 좀 익숙해졌는데 10만", "emph": "10만 시간은 정말 말도 안 되죠", "emph_kind": "brush"}]
+    res = V._split_emph_lines(out, its)
+    assert [x["t"] for x in res] == ["이제야 좀 익숙해졌는데", "10만"]
+    assert "emph" not in res[0] and res[1]["emph"].startswith("10만") and res[1]["emph_kind"] == "brush"
+
+
+def test_rerender_keeps_emphasis_kind():
+    import inspect
+    src = inspect.getsource(V.rerender)
+    assert '"emph_kind"' in src
+
+
+def test_logo_only_on_talking_scenes(tmp_path):
+    """스타일 logo.only_aroll: 화면 가득 사진·설명 도식 동안은 로고를 내린다(레퍼런스 실측)."""
+    look = {"subtitle": {"box": True}, "logo": {"text": "유튜브잡스", "x": 50, "y": 55, "only_aroll": True}}
+    ins = [{"at": 2.0, "dur": 3.0, "kind": "full"}, {"at": 7.0, "dur": 2.0, "kind": "overlay", "mg": "board"}]
+    V.write_subs([(0.0, 10.0, "말")], tmp_path, V.STYLES["유잡스 기본"], look=look, inserts=ins)
+    lg = [l for l in (tmp_path / "자막.ass").read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue") and ",Logo," in l]
+    spans = [(l.split(",")[1], l.split(",")[2]) for l in lg]
+    assert spans[0] == ("0:00:00.00", "0:00:02.00") and spans[1][0] == "0:00:05.00" and spans[1][1] == "0:00:07.00"
