@@ -287,3 +287,14 @@ def test_line_color_for_quotes(tmp_path):
     V.write_subs(V.place(its, [(0, 4)]), tmp_path, V.STYLES["유잡스 기본"], extras=ex, look={"subtitle": {"box": True}})
     ds = [l for l in (tmp_path / "자막.ass").read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue")]
     assert ds[0].endswith(",보통 줄") and "\\c&H004DE1FF&}이거 AI로" in ds[1] and len(ds) == 2
+
+
+def test_hold_after_word_splits_line(tmp_path):
+    (tmp_path / "작업").mkdir()
+    (tmp_path / "작업" / "words.json").write_text('[[10.0, 10.5, "한", 0, true], [10.5, 10.9, "번", 0, true], '
+                                                  '[10.9, 11.4, "보시죠", 0, true], [11.8, 12.3, "미스터", 0, true]]', encoding="utf-8")
+    ts = V._after_time(tmp_path, {"s": 10.0, "e": 12.3, "t": "한 번 보시죠 미스터"}, "보시죠")
+    assert abs(ts - 11.6) < 0.01
+    holds = [(11.6, 6.0)]
+    subs, *_ = V.apply_holds(holds, [(10.0, 12.3, "한 번 보시죠 미스터")], [], [{"at": 11.6, "dur": 6, "hold": True, "after": "보시죠"}], [])
+    assert subs == [(10.0, 11.6, "한 번 보시죠"), (17.6, 18.3, "미스터")]
