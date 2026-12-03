@@ -831,6 +831,30 @@ class Api:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": f"음악을 넣지 못했어요. ({str(e)[:80]})"}
 
+    def my_assets(self) -> dict:
+        """회원 고정 요소 목록(로고 그림·끝 화면 영상·내 효과음)."""
+        try:
+            from planner import myassets as MA
+            return MA.listing()
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def my_asset_add(self, kind: str) -> dict:
+        """고정 요소 올리기: 파일을 골라 '유잡스 기획/내 고정 요소'에 복사."""
+        try:
+            import webview
+            from planner import myassets as MA
+            types = {"logo": ("그림 파일 (*.png;*.jpg;*.jpeg;*.webp)",), "endcard": ("영상 파일 (*.mp4;*.mov;*.m4v)",),
+                     "sfx": ("소리 파일 (*.wav;*.mp3;*.m4a;*.aac)",)}
+            win = webview.windows[0]
+            res = win.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False, file_types=types.get(kind, ()))
+            if not res:
+                return {"ok": False, "cancel": True}
+            r = MA.add(kind, res[0] if isinstance(res, (list, tuple)) else res)
+            return {"ok": True, **r}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"넣지 못했어요. ({str(e)[:80]})"}
+
     def bgm_sample(self, name: str) -> dict:
         """들어보기: 앞 15초를 작은 소리 파일(m4a)로 만들어 화면에서 바로 재생."""
         import base64
