@@ -355,3 +355,17 @@ def test_line_break_never_splits_attached_piece():
           V.W(1.6, 2.0, "보셨을", 0), V.W(2.0, 2.1, "지", 0), V.W(2.1, 2.6, "모르겠는데", 0)]
     lines = [x["t"] for x in V.items(ws, 16)]
     assert not any(t.startswith("지") for t in lines), lines
+
+
+def test_brush_emphasis_line_uses_brush_style(tmp_path):
+    """강조 종류 'brush'(놀람·과장 반응) 줄은 빨간 붓글씨 스타일로, 다른 강조 줄은 그대로 큰 글씨."""
+    look = {"subtitle": {"font": "Pretendard Medium", "size": 80, "y": 948, "box": True},
+            "emphasis": {"mode": "big_sub", "font": "Black Han Sans", "size": 120, "y": 900}}
+    subs = [(0.0, 2.0, "10만 시간은 정말 말도 안 되죠"), (2.0, 4.0, "가치가 계속 높아질 거라고요")]
+    ex = [(0.0, 2.0, "10만 시간은 정말 말도 안 되죠", "emph"), (0.0, 2.0, "brush", "emphkind"), (2.0, 4.0, "가치가 계속 높아질 거라고요", "emph")]
+    st = dict(V.STYLES["유잡스 기본"])
+    _, ass = V.write_subs(subs, tmp_path, st, extras=ex, look=look)
+    txt = ass.read_text(encoding="utf-8")
+    assert "Style: Brush,East Sea Dokdo" in txt
+    assert ",Brush,,0,0,0,," in txt and "말도 안 되죠" in txt.split(",Brush,,0,0,0,,")[1].split("\n")[0]
+    assert ",Big,,0,0,0,," in txt  # 다른 강조 줄
