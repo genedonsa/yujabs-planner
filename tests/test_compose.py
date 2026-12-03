@@ -42,3 +42,32 @@ def test_inserts_zoom_sfx_render(tmp_path, monkeypatch):
     _ff("-ss", "1.2", "-i", res["final"], "-frames:v", "1", str(tmp_path / "f.png"))
     px = Image.open(tmp_path / "f.png").convert("RGB").resize((8, 8)).getpixel((4, 2))
     assert px[0] > 150 and px[1] < 90, px
+
+
+def test_hold_insert_pauses_speech(tmp_path, monkeypatch):
+    """'들어보시죠' 뒤 자료 영상만 보여 주는 곳: 말이 멈추고 영상 길이가 그만큼 늘며, 자료 영상 소리도 들어간다."""
+    src = tmp_path / "shoot.mp4"
+    _ff("-f", "lavfi", "-i", "testsrc=size=640x360:rate=30:duration=6", "-f", "lavfi", "-i", "sine=frequency=300:duration=6",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(src))
+    clip = tmp_path / "자료" / "talk.mp4"
+    clip.parent.mkdir()
+    _ff("-f", "lavfi", "-i", "color=c=red:size=640x360:rate=30:duration=4", "-f", "lavfi", "-i", "sine=frequency=900:duration=4",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(clip))
+    out = tmp_path / "콘봇_완성"
+    (out / "작업").mkdir(parents=True)
+    items = [{"s": 0.2, "e": 2.9, "t": "들어보시죠"}, {"s": 3.0, "e": 5.8, "t": "다음 줄"}]
+    (out / "작업" / "edit.json").write_text(json.dumps({"source": str(src), "style": "테스트 스타일", "total": 6,
+                                                     "intervals": [[0, 6]], "items": items, "src_folder": str(tmp_path)}, ensure_ascii=False), encoding="utf-8")
+    look = {"name": "테스트 스타일", "subtitle": {"font": "Pretendard Black", "size": 80, "y": 996}}
+    monkeypatch.setattr(V, "resolve", lambda name: (V.STYLES["유잡스 기본"], look))
+    res = V.edit_by_number(str(out), inserts=[{"line": 2, "file": "talk.mp4", "dur": 3, "hold": True,
+                                                "subs": [[0, 2.5, "번역 자막"]], "label": "출처: 테스트"}], log=lambda m: None)
+    assert abs(V._duration(Path(res["final"])) - 9) < 0.6
+    from PIL import Image
+    _ff("-ss", "4.0", "-i", res["final"], "-frames:v", "1", str(tmp_path / "h.png"))
+    px = Image.open(tmp_path / "h.png").convert("RGB").resize((8, 8)).getpixel((4, 2))
+    assert px[0] > 150 and px[1] < 90, px
+    ass = (out / "자막.ass").read_text(encoding="utf-8")
+    assert "번역 자막" in ass and "다음 줄" in ass
+    assert "0:00:06" in [l.split(",")[1][:7] for l in ass.splitlines() if "다음 줄" in l]  # 다음 줄은 멈춤(3초) 뒤로
+    assert "[hd0]" in (out / "작업" / "compose.txt").read_text(encoding="utf-8")
