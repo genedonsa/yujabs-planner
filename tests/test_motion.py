@@ -18,7 +18,11 @@ def test_stills_all_kinds():
     data = {"bars": {"items": [{"label": "조회수", "value": 0.8}, {"label": "신뢰", "value": 0.9, "highlight": True}]},
             "lines": {"up": "조회수", "down": "매출"}, "counter": {"to": 3340, "unit": "만 명"},
             "title": {"text": "풀 자동화"}, "list": {"items": [{"text": "유튜브", "color": "#FF0000"}]}, "dots": {"fill": 0.8},
-            "board": {"layout": "flow", "title": "제목", "nodes": [{"head": "기획", "pill": "나"}]}, "subscribe": {"name": "내 채널"}}
+            "board": {"layout": "flow", "title": "제목", "nodes": [{"head": "기획", "pill": "나"}]}, "subscribe": {"name": "내 채널"},
+            "search": {"query": "밀치회", "results": ["보리숭어회", "가숭어 = 밀치"], "pick": 1, "pick_at": 2.0},
+            "compare": {"left": {"name": "밀치", "chip": "380g"}, "right": {"name": "삼치"}, "focus": [{"side": "left", "at": 1}]},
+            "tags": {"items": [{"text": "2위"}, {"text": "1위", "focus_at": 1.0}]},
+            "spec": {"rows": [{"label": "제조자", "value": "A", "mark_at": 1.0}]}, "inset": {"name": "태방어", "mark": "?"}}
     for k in motion.KINDS:
         im = motion.still(k, data[k], 5)
         assert im.size[0] > 100
@@ -67,3 +71,14 @@ def test_measure_matches_own_look():
     assert ws and abs(ws[0]["width"] - motion.LOOK["line_w"]) <= 1
     thick = motion.measure(motion.still("lines", {}, 6, at=5.5, look={"line_w": 14}), 700)
     assert [l for l in thick["lines"] if l["y"] < 560][0]["width"] >= 13
+
+
+@pytest.mark.skipif(not FF, reason="ffmpeg 없음")
+def test_render_new_overlays(tmp_path):
+    """261203: 검색창·좌우 비교·꼬리표·라벨 카드·동그란 사진 창(투명 배경, 화면 전체 크기)."""
+    f, typ = motion.render("search", {"query": "밀치회", "results": ["가", "나"], "pick": 1, "pick_at": 1.2}, 2.0, tmp_path / "s", ffmpeg=FF)
+    assert typ == "overlay" and f.stat().st_size > 1000
+    assert motion.pos("search") == (0, 0)
+    im = motion.still("compare", {"left": {"name": "가"}, "right": {"name": "나"}, "focus": [{"side": "left", "at": 0.5}]}, 3.0, at=2.0)
+    a = im.getchannel("A")
+    assert a.getpixel((1500, 200)) > 100 and a.getpixel((300, 200)) == 0  # 말하지 않는 오른쪽만 어둡게
