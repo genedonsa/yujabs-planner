@@ -1178,11 +1178,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         txt = str(lg["text"]).replace("{", "(").replace("}", ")")
         lx, ly = int(lg.get("x", 48)), int(lg.get("y", 40))
         busy = sorted((float(x["at"]), float(x["at"]) + float(x["dur"])) for x in full if x.get("label"))
+        # 말하는 화면에만 로고(레퍼런스: 화면 가득 사진·자료와 설명 도식 위에서는 로고가 없다 — 스타일 logo.only_aroll)
+        hide = sorted((float(x["at"]), float(x["at"]) + float(x["dur"])) for x in full
+                      if x.get("kind", "full") == "full" or x.get("mg") == "board") if lg.get("only_aroll") else []
+        if hide:
+            busy = []
         t0 = 0.0
-        for a, b in busy + [(end, end)]:
+        for a, b in (hide or busy) + [(end, end)]:
             if a > t0:
                 lines_.append(f"Dialogue: 2,{_ts_ass(t0)},{_ts_ass(a)},Logo,,0,0,0,,{{\\pos({lx},{ly})}}{txt}")
-            if b > a:
+            if b > a and not hide:
                 lines_.append(f"Dialogue: 2,{_ts_ass(a)},{_ts_ass(b)},Logo,,0,0,0,,{{\\an9\\pos({w - lx},{ly})}}{txt}")
             t0 = max(t0, b)
     ass.write_text(head + "\n".join(lines_), encoding="utf-8")
@@ -1411,6 +1416,9 @@ def _split_emph_lines(out: Path, its: list[dict]) -> list[dict]:
         j = -1
         if et and bt and be and not bt.startswith(be[:4]):
             j = bt.find(be[:max(4, min(len(be), 6))])
+            if j < 0:  # 강조 문구가 줄 끝에서 짧게 시작해 다음 줄로 이어짐('…익숙해졌는데 10만 | 시간은 정말 말도 안 되죠')
+                m = next((m for m in range(min(len(be), len(bt)) - 1, 1, -1) if bt.endswith(be[:m])), 0)
+                j = len(bt) - m if m else -1
         if j > 0:
             words = str(it["t"]).split()
             acc, pre = "", []
@@ -1422,7 +1430,7 @@ def _split_emph_lines(out: Path, its: list[dict]) -> list[dict]:
             if pre and len(pre) < len(words):
                 cut = _after_time(out, it, pre[-1])
                 if float(it["s"]) + 0.2 < cut < float(it["e"]) - 0.2:
-                    first = {k: v for k, v in it.items() if k not in ("emph", "chapter")}
+                    first = {k: v for k, v in it.items() if k not in ("emph", "chapter", "emph_kind")}
                     first.update({"t": " ".join(pre), "e": cut})
                     if it.get("chapter"):
                         first["chapter"] = it["chapter"]
@@ -1528,7 +1536,7 @@ def rerender(out_folder: str, edited: list[dict], log: Callable[[str], None] = p
             t = re.sub(r"\s+", " ", str(it.get("t", ""))).strip()
             if t:
                 k = {"s": float(it["s"]), "e": float(it["e"]), "t": t}
-                for key in ("emph", "chapter", "color"):
+                for key in ("emph", "chapter", "color", "emph_kind"):  # emph_kind가 빠져 붓글씨 강조가 안 나왔다(대표 편집본 대조)
                     if str(it.get(key) or "").strip():
                         k[key] = str(it[key]).strip()[:40]
                 keep.append(k)
