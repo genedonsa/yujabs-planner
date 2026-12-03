@@ -5,7 +5,8 @@ Claude가 자막 줄마다 틀(kind)과 데이터(data)를 고르면 render()가
 투명 배경 mov(말하는 화면 위에 얹는 것)를 만든다.
 
 화면 가득(full): bars(막대 게이지 비교), lines(두 선이 벌어지는 그래프), counter(숫자 카운트업), title(큰 글씨 한 장면)
-얹는 것(overlay): list(아이콘+이름이 하나씩), dots(점이 늘어나는 판)
+얹는 것(overlay): list(아이콘+이름이 하나씩), dots(점이 늘어나는 판),
+  search(검색창+결과)·compare(좌우 비교 이름표)·tags(순위·가격 꼬리표)·spec(라벨 카드+돋보기)·inset(동그란 사진 창) — mg_more.py
 """
 from __future__ import annotations
 
@@ -371,6 +372,11 @@ def _subscribe(t, dur, data):
 FRAMES = {"bars": frame_bars, "lines": frame_lines, "counter": frame_counter, "title": frame_title,
           "list": frame_list, "dots": frame_dots, "board": _board, "subscribe": _subscribe}
 
+from . import mg_more as _more  # noqa: E402  생활·리뷰·브이로그 그래픽(검색창·좌우 비교·꼬리표·라벨 카드·동그란 사진 창)
+
+KINDS.update(_more.KINDS)
+FRAMES.update(_more.FRAMES)
+
 
 def pos(kind: str) -> tuple[int, int] | None:
     """얹는 틀의 기본 자리(화면 전체를 덮는 틀은 0,0)."""
@@ -400,6 +406,8 @@ def render(kind: str, data: dict, dur: float, out: Path, fps: int = 30, ffmpeg: 
     if kind == "board":
         from . import board
         keyf = board.board_key
+    elif kind in _more.FRAMES:
+        keyf = lambda t_, d_, x_: _more.key(kind, t_, d_, x_)  # noqa: E731
     last_key, last_bytes = None, None
     try:
         for i in range(n):

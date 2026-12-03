@@ -169,10 +169,29 @@ def _bare(t: str) -> str:
 REDUP_OK = {"진짜", "정말", "너무", "아주", "계속", "점점", "많이", "빨리", "천천히", "하나", "자꾸", "얼른", "잘", "또", "네", "예", "응", "그래", "어서", "오래"}
 
 
-_SOFT_DROP: set[int] = set()  # choose()가 '바로 이은 같은 말'로만 지운 낱말(id) — 소리 경계가 확실할 때만 자른다
+_CONFIRM: list[dict] = []  # choose()가 자동으로 지우지 않고 '확인받을 곳'으로 넘긴 것(낱말 번호 a=앞 테이크 첫 낱말, b=다시 말한 첫 낱말)
+_REACT_NEXT_GAP = 0.5
+
+
+def _is_reaction(words: list, i: int, gb: float, ga: float) -> bool:
+    """'아'·'어'가 리액션(말 첫머리에서 짧게, 바로 뒤에 말이 이어지거나 ?·!로 끝남)인지.
+    '어…'처럼 늘어지거나(0.6초+, 말줄임표) 문장 한가운데서 쉬며 고르는 소리는 머뭇거림으로 본다."""
+    w = words[i]
+    t = w.t.strip()
+    if "..." in t or "…" in t or (w.e - w.s) > 0.6:
+        return False
+    first = i == 0 or gb >= 0.25 or bool(re.search(r"[.?!]$", words[i - 1].t.strip()))
+    if not first:
+        return False
+    return bool(re.search(r"[?!,]$", t)) or ga <= _REACT_NEXT_GAP
+
+
+_SOFT_DROP: set[int] = set()
+_SOFT_SKIPPED: list[dict] = []  # 바로 이은 같은 말인데 자를 틈이 없어 남긴 곳(speech_intervals) — 확인받을 곳으로 넘긴다  # choose()가 '바로 이은 같은 말'로만 지운 낱말(id) — 소리 경계가 확실할 때만 자른다
 
 
 def choose(words: list[W], st: dict) -> list[W]:
+    _CONFIRM.clear()
     n = len(words)
     drop = [False] * n
     gap_before = [words[i].s - words[i - 1].e if i else 9.0 for i in range(n)]
@@ -181,6 +200,8 @@ def choose(words: list[W], st: dict) -> list[W]:
         for i, w in enumerate(words):
             b = _bare(w.t)
             if b in FILLERS_ALWAYS:
+                if st.get("keep_reactions") and _is_reaction(words, i, gap_before[i], gap_after[i]):
+                    continue  # 레퍼런스가 '아 진짜?', '어? 이거 뭐야' 같은 리액션을 살린 편집이면 남긴다
                 drop[i] = True
             elif b in FILLERS_HESITATE and (gap_after[i] > 0.3 or gap_before[i] > 0.5):
                 drop[i] = True
@@ -240,6 +261,12 @@ def choose(words: list[W], st: dict) -> list[W]:
                     from difflib import SequenceMatcher as _SM
                     same = len(ta) >= 4 and (ta == tb or (m == L if L == 2 else (m >= L - 1 and _SM(None, ta, tb).ratio() >= 0.75)))
                 if gap_ok and same and not any(drop[k] for k in A):
+                    if st.get("repeat_policy") == "confirm" and words[B[0]].s - words[A[-1]].e < 0.35:
+                        # 레퍼런스에 바로 이어 같은 말을 한 곳이 남아 있는 편집(브이로그 대화 맞장구·레시피 '살짝 살짝'):
+                        # 쉬지 않고 바로 되풀이한 것은 강조일 수 있어 자동으로 지우지 않고 확인받는다
+                        _CONFIRM.append({"kind": "같은 말 두 번", "a": A[0], "b": B[0]})
+                        q += L
+                        continue
                     for k in A:
                         drop[k] = True
                         soft.add(id(words[k]))
@@ -485,6 +512,26 @@ def _syl(t: str) -> int:
     return max(1, len(_bare(t)))
 
 
+def confirm_items(words: list, confirm: list[dict], wav: Path, start: int = 0) -> list[dict]:
+    """choose()가 자동으로 지우지 않고 넘긴 곳(바로 되풀이한 말 — 레퍼런스가 이런 반복을 살린 편집일 때)을
+    hidden_repeats와 같은 모양 {id, s, e, heard, written, kind}로. s~e = 앞 테이크(소리 골짜기에 맞춤)."""
+    db = _db10(wav)
+    out = []
+    for c in confirm:
+        a, b = int(c["a"]), int(c["b"])
+        if not (0 <= a < b < len(words)):
+            continue
+        s0, e0 = float(words[a].s), float(words[b].s)
+        if db is not None:
+            s0, e0 = _quiet_at(db, s0, -0.12, 0.05), _quiet_at(db, e0, -0.12, 0.05)
+        if e0 - s0 < 0.15:
+            continue
+        txt = " ".join(w.t for w in words[a:min(len(words), b + (b - a))])
+        out.append({"id": f"R{start + len(out) + 1}", "s": round(s0, 2), "e": round(e0, 2), "heard": txt, "written": txt,
+                    "kind": c.get("kind", "같은 말 두 번"), "why": "레퍼런스가 바로 되풀이한 말을 살리는 편집이라 자동으로 지우지 않았어요"})
+    return out
+
+
 def hidden_repeats(words: list, wav: Path, model_size: str = "small", log: Callable[[str], None] = lambda m: None,
                    limit: int = 80) -> list[dict]:
     """받아쓰기가 '같은 말 두 번'을 한 낱말로 뭉쳐 적은 곳 찾기(대표 점검 261203: '사람의 쓴 글을 사람의 쓴 글의'가
@@ -555,7 +602,7 @@ def hidden_repeats(words: list, wav: Path, model_size: str = "small", log: Calla
             if key in seen or e0 - s0 < 0.2:
                 continue
             seen.add(key)
-            out.append({"id": f"R{len(out) + 1}", "s": s0, "e": e0, "heard": " ".join(w[2] for w in nw),
+            out.append({"id": f"R{len(out) + 1}", "s": s0, "e": e0, "kind": "같은 말 두 번", "heard": " ".join(w[2] for w in nw),
                         "written": " ".join(str(w[2]) for w in words[max(0, i - 3):i + 1])})
             log(f"같은 말 두 번 의심: {out[-1]['heard'][:40]}")
     return out
@@ -568,6 +615,7 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
     - 받아쓰기에 낱말이 없어도 말소리가 있으면 남긴다
     소리를 읽지 못하면 None (예전 방식으로)."""
     import numpy as np
+    _SOFT_SKIPPED.clear()
     db = _db10(wav)
     if db is None:
         return None
@@ -624,6 +672,9 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
             if db[min(n - 1, int(a2 * 100))] < mid and db[min(n - 1, int(b2 * 100))] < mid:
                 a, b = a2, b2
             else:
+                # 쉬지 않고 이어 말해 자를 틈이 없음 → 그냥 남기지 말고 '확인받을 곳'에 올린다(가상 원본 점검: 조용히 말하는
+                # 캠핑 브이로그에서 '신발장인데 어차피 비오거나 신발장인데 어차피 비오거나'가 그대로 나갔다)
+                _SOFT_SKIPPED.append({"s": round(a2, 2), "e": round(b2, 2), "text": " ".join(w.t for w in run)})
                 continue
         a, b = _edge_fix(db, voice, a, b, [(w.s, w.e, w.t) for w in words])
         if b > a:
@@ -646,6 +697,10 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
         p = float(st["pause"])
         post, pre = min(PAUSE_POST, p * 0.4), min(PAUSE_PRE, p * 0.6)
         mingap = max(0.06, p)
+    # 쉼 길이 분포 맞추기(레퍼런스에서 잰 pause_q가 있을 때): 촬영본의 쉼을 길이 순위로 레퍼런스 쉼 분포에 옮긴다.
+    # 짧은 쉼은 레퍼런스의 짧은 쉼만큼, 문장 사이 긴 쉼은 레퍼런스의 긴 쉼만큼(가상 원본 점검 261203:
+    # 모든 쉼을 중앙값 0.1초로 줄여 내레이션 영상 쉼 합계가 68초 → 36초, 최종본보다 7% 짧았다)
+    runs_ = []
     i = 0
     while i < n:
         if voice[i]:
@@ -654,16 +709,31 @@ def speech_intervals(words: list[W], kept: list[W], st: dict, total: float, wav:
         j = i
         while j < n and not voice[j]:
             j += 1
+        if i > 0 and j < n:
+            runs_.append((i, j))
+        i = j
+    target = None
+    pq = st.get("pause_q")
+    if pq and len(pq) == len(PAUSE_PCT) and runs_:
+        lens = np.sort(np.array([(j - i) / 100.0 for i, j in runs_ if 0.04 <= (j - i) / 100.0]))
+        if len(lens) >= 20:
+            pct = np.array(PAUSE_PCT, float) / 100.0
+            qv = np.array(pq, float)
+
+            def target(g):  # noqa: F811
+                r = float(np.searchsorted(lens, g, side="right")) / len(lens)
+                return min(g, float(np.interp(r, pct, qv)))
+    for i, j in runs_:
         k = i
         while k < j and k - i < int(tailcap * 100) and tail[k]:
             k += 1
         ka, kb = k + int(post * 100), j - int(pre * 100)
-        if i > 0 and j < n and kb > ka and (j - i) / 100.0 > mingap + 0.05:
+        want = target((j - i) / 100.0) if target else mingap
+        if kb > ka and (j - i) / 100.0 > want + 0.05:
             room = (ka - i) + (j - kb)
-            if room < int(mingap * 100):
-                kb = max(ka, kb - (int(mingap * 100) - room))
+            if room < int(want * 100):
+                kb = max(ka, kb - (int(want * 100) - room))
             keep[ka:kb] = False
-        i = j
     for a, b in merged:
         keep[int(a * 100):int(b * 100)] = False
     for a, b in _orphan_islands(voice, words, wav):  # 받아쓰기가 빠뜨린 '어·음'·혀 차는 소리
@@ -767,6 +837,10 @@ def keep_broll_clips(ivs: list[tuple[float, float]], durs: list[float], words: l
 
 ORPHAN_MAX, ORPHAN_QUIET = 0.7, 0.35
 PAUSE_POST, PAUSE_PRE, PAUSE_TAILCAP, PAUSE_MIN = 0.04, 0.06, 0.30, 0.12
+PAUSE_PCT = (10, 25, 50, 75, 90, 97)  # style.PAUSE_PCT와 같아야 한다(레퍼런스 쉼 분포 백분위)
+SHORT_FALSE_START = True
+SHORT_STRICT = 4.0
+SHORT_TAIL_COST = 9.2
 REPEAT_COST = 17.0  # 대표 촬영본 실측(전체 평균 뺀 MFCC): 진짜 다시 말한 곳 11.7~14.4, 다른 말끼리는 20.9 이상
 
 
@@ -858,7 +932,10 @@ def _audio_repeats(wav: Path, voice) -> list[tuple[int, int]]:
                     if seg[q] <= lo and seg[q] == seg[q - 5:q + 6].min():
                         starts.append(off + q + 3)
         hit, best = None, 1e9
-        for a0 in sorted(set(s_ for s_ in starts if 40 <= a1 - s_ <= 400)):
+        # 짧은 머뭇거림(0.15~0.4초: '그… [쉼] 그래서')도 본다 — 덩어리 전체가 짧고 뒤에 쉼이 있을 때만, 더 엄격하게
+        # (가상 원본 점검 261203: 0.2~0.4초 머뭇거림은 받아쓰기에 안 적혀 6곳을 놓쳤다)
+        short_ok = SHORT_FALSE_START and 15 <= a1 - r0 < 40 and runs[k + 1][0] - a1 >= 25
+        for a0 in sorted(set(s_ for s_ in starts if 40 <= a1 - s_ <= 400 or (short_ok and s_ == r0))):
             for skip in (0, 1):
                 if k + 1 + skip >= len(runs):
                     break
@@ -868,18 +945,42 @@ def _audio_repeats(wav: Path, voice) -> list[tuple[int, int]]:
                 if b1 - b0 < 0.7 * (a1 - a0):
                     continue
                 A, B = feat(a0, a1), feat(b0, min(b1, b0 + int((a1 - a0) * 1.4)))
-                if len(A) < 5 or len(B) < 5 or float(A.std(0).mean()) < 4.0:  # 소리 모양이 거의 안 변하면(삐-, 웅-) 말이 아님
+                if len(A) < (4 if a1 - a0 < 40 else 5) or len(B) < 4 or float(A.std(0).mean()) < 4.0:  # 소리 모양이 거의 안 변하면(삐-, 웅-) 말이 아님
                     continue
                 # 덩어리 중간에서 자른 끝부분은 짧아서 우연히 비슷할 수 있다 → 더 엄격하게. 후보 중 가장 닮은 것 하나
                 lim = REPEAT_COST if a0 == r0 else REPEAT_COST - 3.0
+                if a1 - a0 < 40:
+                    lim = REPEAT_COST - SHORT_STRICT
                 if a0 != r0 and a1 - a0 < 60:
                     continue
                 c = _dtw_prefix(A, B)
                 if c < lim and c < best:
                     best, hit = c, (a0, runs[k + skip][1])
+        if not hit and SHORT_FALSE_START and runs[k + 1][0] - a1 >= 25:
+            # 앞 말에 붙어 나온 짧은 머뭇거림(0.16~0.35초)이 쉼 뒤 다음 말의 첫소리와 같으면 그 조각만 지운다
+            # ('…좋아요그 [쉼] 그래서'). 짧은 소리끼리는 우연히 닮기 쉬워 아주 엄격하게(가상 원본 5개 실측:
+            # 진짜 머뭇거림 1.9~9.0, 아닌 곳은 9.8 이상)
+            b0 = runs[k + 1][0]
+            for L in (16, 20, 25, 30, 35):
+                a0 = a1 - L
+                if a0 <= r0 + 10:
+                    break
+                A, B = feat(a0, a1), feat(b0, b0 + int(L * 1.4))
+                if len(A) < 4 or len(B) < 4 or float(A.std(0).mean()) < 4.0:
+                    continue
+                c = _dtw_prefix(A, B)
+                if c < SHORT_TAIL_COST and c < best:
+                    best, hit = c, (_valley(dbv, a0, 6) if dbv is not None else a0, a1)
         if hit:
             out.append(hit)
     return out
+
+
+def _valley(dbv, i: int, r: int) -> int:
+    """i 앞뒤 r칸(10ms) 안에서 소리가 가장 작은 칸(앞 말 끝을 먹지 않게 자르는 자리)."""
+    import numpy as np
+    a, b = max(0, i - r), min(len(dbv), i + r + 1)
+    return a + int(np.argmin(dbv[a:b])) if b > a else i
 
 
 def _orphan_islands(voice, words: list[W], wav: Path | None = None) -> list[tuple[int, int]]:
@@ -1512,6 +1613,17 @@ def clip_list(src: Path) -> tuple[list[Path], list[str]]:
     return [p for p in allv if p not in done], [p.name for p in done]
 
 
+def with_cut_look(st: dict, cut_look: dict) -> dict:
+    """편집 스타일의 컷 값(레퍼런스에서 잰 것)을 컷 설정에 얹는다: 쉼 길이·쉼 분포·리액션·반복 처리."""
+    st = dict(st)
+    if cut_look.get("pause"):
+        st["pause"] = float(cut_look["pause"])
+    for k in ("pause_q", "keep_reactions", "repeat_policy"):
+        if cut_look.get(k) is not None:
+            st[k] = cut_look[k]
+    return st
+
+
 def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str = "small",
          log: Callable[[str], None] = print, step: Callable[[str], None] = lambda k: None) -> dict:
     src = Path(src_folder)
@@ -1534,8 +1646,7 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
         log(f"이미 편집한 영상으로 보여서 뺐어요: {', '.join(skipped[:3])}{' 외' if len(skipped) > 3 else ''}")
     st, look = resolve(style_name)
     cut_look = (look or {}).get("cut") or {}
-    if cut_look.get("pause"):
-        st = {**st, "pause": float(cut_look["pause"])}
+    st = with_cut_look(st, cut_look)
     out = src / "콘봇_완성"
     work = out / "작업"
     work.mkdir(parents=True, exist_ok=True)
@@ -1564,10 +1675,12 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
         raise RuntimeError("말소리를 찾지 못했어요. 소리가 녹음된 영상인지 확인해 주세요.")
     step("cut"); log("무음·추임새·NG 구간 고르는 중…")
     kept = choose(words, st)
+    confirm = list(_CONFIRM)
     kid = {id(w) for w in kept}
     sil = silences(wav)
     ivs = speech_intervals(words, kept, st, total, wav) \
         or intervals(kept, st, total, sil=sil, dropped=[w for w in words if id(w) not in kid])
+    skipped = list(_SOFT_SKIPPED)
     if cut_look.get("keep_silent_scenes"):  # 촬영 파일 안의 '말 없이 움직이는 장면'도 살린다(레퍼런스가 그렇게 편집했을 때)
         try:
             ivs = keep_silent_motion(ivs, joined, words, float(cut_look.get("silent_max") or 6.0), total, wav=wav)
@@ -1581,11 +1694,23 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     # 자막 한 줄 글자 수는 스타일(레퍼런스에서 잰 값)을 따른다(전에는 늘 20자: 대표 편집본은 한 줄 평균 14자라 줄이 길었다)
     mc = int((((look or {}).get("subtitle") or {}).get("max_chars")) or 20)
     its, ivs = drop_ghost_lines(items(kept, max(8, min(30, mc))), ivs)
+    sus: list = []
     try:  # 받아쓰기가 뭉쳐 적은 '같은 말 두 번' 찾기(확인받을 곳, 자동으로 지우지 않음)
         step("check"); log("같은 말을 두 번 한 곳이 있는지 소리로 다시 확인하는 중…")
         sus = hidden_repeats([(w.s, w.e, w.t) for w in words], wav, model_size, log)
-        (work / "repeat_suspects.json").write_text(json.dumps(sus, ensure_ascii=False, indent=1), encoding="utf-8")
     except Exception:  # noqa: BLE001
+        pass
+    try:
+        sus += confirm_items(words, confirm, wav, start=len(sus))
+        for x in skipped:
+            if not any(abs(x["s"] - y["s"]) < 0.5 for y in sus):
+                sus.append({"id": f"R{len(sus) + 1}", "s": x["s"], "e": x["e"], "heard": x["text"], "written": x["text"],
+                            "kind": "같은 말 두 번", "why": "쉬지 않고 이어 말해 자를 틈이 좁아요 — 자르면 앞뒤 말이 조금 먹힐 수 있어요"})
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        (work / "repeat_suspects.json").write_text(json.dumps(sus, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
         pass
     (work / "edit.json").write_text(json.dumps({"source": str(joined), "style": style_name, "total": total,
                                                  "intervals": ivs, "items": its, "words": len(words),
@@ -2550,7 +2675,8 @@ def _plus_why(key: str, label: str) -> str:
     return next((v for k, v in PLUS_WHY.items() if k in label), "레퍼런스보다 크고 또렷하게 보여 줘요")
 
 
-MG_NAMES = {"bars": "막대 그래프", "lines": "선 그래프", "counter": "숫자 세기", "title": "큰 글씨", "list": "아이콘 목록", "dots": "점 판"}
+MG_NAMES = {"bars": "막대 그래프", "lines": "선 그래프", "counter": "숫자 세기", "title": "큰 글씨", "list": "아이콘 목록", "dots": "점 판",
+            "search": "검색창", "compare": "좌우 비교", "tags": "꼬리표", "spec": "라벨 카드", "inset": "동그란 사진 창"}
 
 
 def _cut_label(x: dict) -> str:

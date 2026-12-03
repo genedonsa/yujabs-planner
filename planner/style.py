@@ -160,6 +160,48 @@ def scenes(fs: list[np.ndarray]) -> dict:
     return {"kind": kind.tolist(), "dist": d.round(1).tolist(), "base": base, "diff": diff}
 
 
+FORMAT_NAMES = {"talk": "고정 카메라(혼자 말하기 등)", "vlog": "들고 찍는 브이로그", "footage": "자료 화면 + 목소리(리뷰·레시피·내레이션)"}
+
+
+def video_format(fs: list[np.ndarray], speech_share: float | None = None) -> dict:
+    """영상 형식 가르기(261203 검증: '말하는 장면' 비율이 브이로그 0.97·내레이션 1.0으로 잘못 나와
+    확대·효과음·자료 화면 기준이 틀어졌다). 1초 2장 작은 프레임(320x180)으로
+    - face: 사람 얼굴이 보이는 비율, big: 얼굴이 크게(화면의 2% 넘게) 보이는 비율
+    - still: 0.5초 사이 화면이 거의 안 바뀌는 비율(고정 카메라)
+    실측: 혼자 말하기 still 0.77~0.84(얼굴은 0.04~0.73 — 몸만 찍기도 함) / 브이로그 still 0.03~0.38·big 0.40~0.68 /
+    자료 화면 still 0.15~0.34·big 0.03~0.18"""
+    out: dict = {}
+    if len(fs) < 10:
+        return out
+    g = [_gray(f).astype(np.float32) for f in fs]
+    d = np.array([np.abs(g[i] - g[i - 1]).mean() for i in range(1, len(g))])
+    out["still"] = round(float((d < 6).mean()), 2)
+    try:
+        from . import face
+        if face.available():
+            det = []
+            for f in fs[::4]:
+                pad = np.zeros((240, 320, 3), np.uint8)
+                pad[30:30 + f.shape[0], :f.shape[1]] = f[:180, :320]
+                det.append(face.detect(pad))
+            big = [b[0] for b in det if b and (b[0][2] - b[0][0]) * (b[0][3] - b[0][1]) * 240 / 180 > 0.02]
+            out["face"] = round(sum(1 for b in det if b) / len(det), 2)
+            out["big_face"] = round(len(big) / len(det), 2)
+    except Exception:  # noqa: BLE001
+        pass
+    bf = out.get("big_face")
+    # 고정 카메라인지가 먼저다: 유잡스처럼 얼굴을 화면 밖에 두고 몸만 찍는 '혼자 말하기'도 많다
+    # (대표 촬영본·인도소년 편집본: 얼굴 0.04인데 still 0.77~0.78 — 얼굴로만 가르면 자료 화면으로 잘못 본다)
+    if out["still"] >= 0.5:
+        out["format"] = "talk"
+    elif bf is None or bf >= 0.3:
+        out["format"] = "vlog"
+    else:
+        out["format"] = "footage"
+    out["name"] = FORMAT_NAMES[out["format"]]
+    return out
+
+
 def segments(kind: list[str], fps: float = FPS) -> list[dict]:
     out, cur, s = [], None, 0
     for i, k in enumerate(kind + ["end"]):
@@ -234,6 +276,7 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
         idx = list(range(len(kind)))
     pick = [idx[int(j)] for j in np.linspace(0, len(idx) - 1, min(24, len(idx)))]
     rows, heights, strokes, ys, colors, boxes, fills = [], [], [], [], [], [], []
+    masks, crops = [], []  # 글줄 모양(바뀌는지 보려고), 확인용 사진 조각
     from PIL import Image
     for i in pick:
         p = grab(src, starts[i], work / "_sub.png")
@@ -258,6 +301,13 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
         groups = np.split(on, np.nonzero(np.diff(on) > 4)[0] + 1)
         g = max(groups, key=len)
         y0, y1 = int(g[0] + H * 0.62), int(g[-1] + H * 0.62)
+        try:
+            mm = txt[g[0]:g[-1] + 1].astype(np.float32)
+            mm = np.asarray(Image.fromarray((mm * 255).astype(np.uint8)).resize((192, 8), Image.BILINEAR)) > 40
+            masks.append((y0, mm))
+            crops.append(Image.fromarray(im[max(0, y0 - 30):min(H, y1 + 30)].astype(np.uint8)))
+        except Exception:  # noqa: BLE001
+            pass
         heights.append(y1 - y0)
         ys.append((y0 + y1) / 2)
         cols = np.nonzero(txt[g[0]:g[-1] + 1].any(axis=0))[0]
@@ -285,6 +335,25 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
             fills.append(float(white[g[0]:g[-1] + 1, x0:x1 + 1].mean()))
     if not heights:
         return {"found": False}
+    _sheet_subs(crops, work)
+    ymed = float(np.median(ys))
+    steady = round(float(np.mean([abs(y - ymed) <= 0.03 * 1080 for y in ys])), 2)
+    # 자막은 말에 따라 글씨가 바뀐다. 같은 자리에 같은 모양 글씨가 계속 떠 있으면 이름표·로고·고정 문구(가상 원본 점검 261203:
+    # 회 리뷰 레퍼런스의 '밀치·삼치' 이름표를 자막으로 재서 글자 크기 33·상자 자막으로 잘못 잡았다)
+    chg = _changes(masks)
+    if chg is not None and chg < 0.3 and len(masks) >= 6:
+        return {"found": False, "static_text": True, "y": int(np.median(ys)), "changes": chg, "samples": len(heights),
+                "why": "같은 자리에 같은 글씨가 계속 떠 있어요(이름표·로고일 수 있음). 자막_확인.jpg를 보고 정해 주세요."}
+    if steady < SUB_STEADY and len(ys) >= 6:
+        # 자막은 늘 같은 높이에 나온다. 찾은 '글줄' 자리가 들쭉날쭉하면 와인 라벨·회 결 같은 무늬를 잡은 것
+        # (가상 원본 점검 261203: 와인 쇼핑 0.27·회 리뷰 0.31, 진짜 자막 영상은 0.85~1.0)
+        return {"found": False, "unsure": True, "steady": steady, "samples": len(heights), "guess_y": int(ymed),
+                "why": "자막 자리가 일정하지 않아요(무늬·라벨을 글씨로 잡았을 수 있음). 자막_확인.jpg와 장면 사진을 보고 자막 자리·크기를 직접 재 주세요."}
+    sel = [i for i, y in enumerate(ys) if abs(y - ymed) <= 0.03 * 1080]  # 같은 높이 줄만으로 크기·너비를 잰다
+    if len(sel) >= 3:
+        heights = [heights[i] for i in sel]
+        rows = [rows[i] for i in sel]
+        ys = [ys[i] for i in sel]
     h = float(np.median(heights))
     big = [x for x in heights if x > h * 1.25]  # 강조 줄은 보통 1.3~1.5배
     lc = _line_chars([b - a for a, b in rows], heights, h)
@@ -293,7 +362,44 @@ def subtitle(fs: list[np.ndarray], kind: list[str], src: Path, starts: list[floa
             "color": "#%02X%02X%02X" % tuple(int(c) for c in np.median(np.array(colors), axis=0)),
             "width_ratio": round(float(np.median([b - a for a, b in rows])) / 1920, 2) if rows else None,
             "big_share": round(len(big) / len(heights), 2), "samples": len(heights), **lc,
+            **({"changes": chg} if chg is not None else {}), "steady": steady,
             **_box_and_font(boxes, fills)}
+
+
+SUB_STEADY = 0.5
+
+
+def _changes(masks: list) -> float | None:
+    """이어지는 사진끼리 글줄 모양이 바뀐 비율(0~1). 자막이면 거의 늘 바뀐다."""
+    if len(masks) < 4:
+        return None
+    ch = []
+    for (ya, a), (yb, b) in zip(masks, masks[1:]):
+        if abs(ya - yb) > 40:
+            ch.append(1.0)
+            continue
+        u = (a | b).sum()
+        ch.append(1.0 if u == 0 or (a & b).sum() / u < 0.6 else 0.0)
+    return round(float(np.mean(ch)), 2)
+
+
+def _sheet_subs(crops: list, work: Path) -> None:
+    """찾은 자막 줄 조각 6장을 위아래로 붙인 확인용 사진(Claude가 보고 진짜 자막인지·색·위치를 확정)."""
+    try:
+        from PIL import Image
+        pick = [crops[int(i)] for i in np.linspace(0, len(crops) - 1, min(6, len(crops)))] if crops else []
+        if not pick:
+            return
+        w = 1280
+        ims = [c.resize((w, max(1, int(c.height * w / c.width)))) for c in pick]
+        out = Image.new("RGB", (w, sum(i.height for i in ims) + 6 * len(ims)), (255, 0, 255))
+        y = 0
+        for i in ims:
+            out.paste(i, (0, y))
+            y += i.height + 6
+        out.save(work / "자막_확인.jpg", quality=82)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _line_chars(widths: list[int], heights: list[int], h: float) -> dict:
@@ -564,6 +670,9 @@ def cuts(fs: list[np.ndarray], fps: float = FPS) -> dict:
     return {"per_min": round(len(ts) / (len(fs) / fps / 60), 2), "times": ts[:400]}
 
 
+PAUSE_PCT = (10, 25, 50, 75, 90, 97)  # 쉼 길이 분포를 재는 백분위(video.speech_intervals가 같은 자리로 맞춘다)
+
+
 def pace(x: np.ndarray, segs: list[dict] | None = None, sr: int = 16000) -> dict:
     """레퍼런스의 '말 사이 쉼'과 '말 없이 보여 주는 장면'을 잰다(공통 규칙이 아니라 레퍼런스마다 다른 값).
     - pause: 말과 말 사이(0.04~0.8초) 쉼의 중앙값. 사람이 편집한 영상이라 이 값이 그 편집자의 '컷 박자'다
@@ -591,6 +700,11 @@ def pace(x: np.ndarray, segs: list[dict] | None = None, sr: int = 16000) -> dict
     out: dict = {}
     if len(mids) >= 20:
         out["pause"] = round(float(np.median(mids)), 3)
+    # 쉼 길이 분포(가상 원본 점검 261203: 중앙값 하나로 모든 쉼을 0.1초로 줄여, 문장 사이 쉼(상위 25%: 0.14~0.5초)까지
+    # 없어져 내레이션·레시피 영상이 최종본보다 30초 넘게 짧았다). 짧은 쉼은 짧게, 긴 쉼은 레퍼런스의 긴 쉼만큼.
+    qs = [b - a for a, b in gaps if 0.04 <= b - a <= 1.5]
+    if len(qs) >= 40:
+        out["pause_q"] = [round(float(np.percentile(qs, p)), 3) for p in PAUSE_PCT]
     long_ = [(a, b) for a, b in gaps if b - a >= 1.5]
     sil = []
     for s in segs or []:
@@ -621,6 +735,58 @@ def exact_cuts(src: Path) -> dict:
             "shot_p90": round(float(np.percentile(shots, 90)), 2) if len(shots) else 0}
 
 
+REACTION_KEEP = 0.8  # 1분에 '아·어' 리액션이 이만큼 남아 있으면 살리는 편집(와인 브이로그 1.4·내레이션 0·레시피 0.2)
+REPEAT_CONFIRM = 0.3  # 1분에 바로 되풀이한 말이 이만큼 남아 있으면 자동으로 지우지 않고 확인받는다(브이로그·레시피 0.35~0.7, 내레이션 0)
+_REDUP_OK = {"진짜", "정말", "너무", "아주", "계속", "점점", "많이", "빨리", "천천히", "하나", "자꾸", "얼른", "잘", "또", "네", "예", "응",
+             "그래", "어서", "오래", "하", "하아", "후", "후우", "흐", "음", "어", "아"}
+
+
+def habits_from_words(words: list, dur: float) -> dict:
+    """레퍼런스 편집본에 남아 있는 말버릇을 센다(편집자가 무엇을 살렸는지).
+    - reaction_per_min: 짧은 '아·어'(늘어진 '어…'는 뺌)(리액션 '아 진짜?', '어? 이거 뭐야') — 브이로그는 살리고 내레이션은 지운다
+    - repeat_per_min: 쉬지 않고 바로 되풀이한 같은 말('고급 라인인데 고급 라인인데', '살짝 살짝')
+    (가상 원본 점검 261203: 와인 쇼핑 브이로그에서 이 둘을 군말·실수로 보고 지워 말 41개를 잃었다)
+    words: [(시작, 끝, 글자), ...]"""
+    mins = max(dur / 60.0, 1e-6)
+    bare = [re.sub(r"[^\w가-힣]", "", str(w[2])) for w in words]
+    react = 0
+    for i, b in enumerate(bare):
+        if b not in ("아", "어"):
+            continue
+        t = str(words[i][2])
+        if "..." in t or "…" in t or float(words[i][1]) - float(words[i][0]) > 0.6:
+            continue
+        react += 1  # 편집본은 쉼이 줄어 있어 '말 첫머리'를 쉼으로 가를 수 없다 — 짧은 '아·어'가 남은 수만 센다
+    rep = 0
+    for L in (1, 2, 3):
+        i = 0
+        while i + 2 * L <= len(bare):
+            a, b = bare[i:i + L], bare[i + L:i + 2 * L]
+            ja = "".join(a)
+            if a == b and len(ja) >= 2 and ja not in _REDUP_OK and float(words[i + L][0]) - float(words[i + L - 1][1]) < 0.35:
+                rep += 1
+                i += 2 * L
+                continue
+            i += 1
+    return {"reaction_per_min": round(react / mins, 2), "repeat_per_min": round(rep / mins, 2), "words": len(words)}
+
+
+def speech_habits(x: np.ndarray, sr: int = 16000, model_size: str = "small", log: Callable[[str], None] = print) -> dict:
+    """레퍼런스 말을 받아써서 말버릇(habits_from_words)을 잰다. 받아쓰기 모델이 없으면(처음) 내려받는다."""
+    from faster_whisper import WhisperModel
+    from .video import MODEL_DIR
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    model = WhisperModel(model_size, device="cpu", compute_type="int8", download_root=str(MODEL_DIR))
+    segs, _ = model.transcribe(x, language="ko", word_timestamps=True, vad_filter=True, condition_on_previous_text=False)
+    ws = []
+    for sg in segs:
+        for w in sg.words or []:
+            if w.word.strip():
+                ws.append((float(w.start), float(w.end), w.word.strip()))
+        log(f"레퍼런스 말버릇 듣는 중… {int(sg.end // 60)}분 {int(sg.end % 60)}초")
+    return habits_from_words(ws, len(x) / sr)
+
+
 def silent_by_vad(x: np.ndarray, sr: int = 16000) -> dict:
     """말소리 감지(VAD, 배경음악에 덜 속음)로 레퍼런스의 '말 없이 보여 주는 장면'을 잰다.
     speech_share: 영상에서 말하는 시간 비율(브이로그·요리처럼 낮으면 무음 장면을 일부러 살린 편집)."""
@@ -640,7 +806,7 @@ def silent_by_vad(x: np.ndarray, sr: int = 16000) -> dict:
     return out
 
 
-def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = print) -> dict:
+def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = print, model_size: str = "small") -> dict:
     """레퍼런스 영상 하나를 재서 report.json + 대표 장면 사진을 남긴다."""
     src, out = Path(src), Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -671,13 +837,28 @@ def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = p
         drift = broll_drift(src, segs)
     except Exception:  # noqa: BLE001
         drift = {}
+    ex_cache: dict = {}
+    try:
+        fmt = video_format(fs)
+        if fmt.get("format"):
+            log(f"영상 형식: {fmt['name']}")
+    except Exception:  # noqa: BLE001
+        fmt = {}
     log("효과음 찾는 중…")
     try:
         xa = audio(src)
     except Exception:  # noqa: BLE001
         xa = None
     try:
-        sx = sfx(xa, [s["start"] for s in segs])
+        ev = [s["start"] for s in segs]
+        if fmt.get("format") in ("vlog", "footage"):  # 말하는 장면이 따로 없는 영상: 컷이 바뀌는 순간마다 효과음을 본다
+            try:
+                ex_cache["v"] = exact_cuts(src)
+                ts_ = ex_cache["v"].get("times") or []
+                ev = [ts_[int(i)] for i in np.linspace(0, len(ts_) - 1, min(80, len(ts_)))] if ts_ else ev
+            except Exception:  # noqa: BLE001
+                pass
+        sx = sfx(xa, ev)
     except Exception:  # noqa: BLE001
         sx = {"checked": 0, "with_sound": 0}
     try:
@@ -688,6 +869,12 @@ def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = p
             pass
     except Exception:  # noqa: BLE001
         pc = {}
+    if xa is not None:
+        try:
+            log("레퍼런스가 리액션('아 진짜?')·되풀이한 말을 살렸는지 듣는 중…")
+            pc["habits"] = speech_habits(xa, model_size=model_size, log=log)
+        except Exception:  # noqa: BLE001
+            pass
     # 대표 장면 사진: A롤(자막) 2장, 화면 가득 B롤 최대 6장, 작은 창 최대 4장, 로고 확대
     shots = []
 
@@ -712,18 +899,20 @@ def analyze(src: str | Path, out_dir: str | Path, log: Callable[[str], None] = p
         _rm(p)
         shots.append({"file": "로고_확대.png", "what": "로고"})
     _rm(out / "_sub.png")
+    if (out / "자막_확인.jpg").exists():
+        shots.append({"file": "자막_확인.jpg", "what": "자막 확인(찾은 자막 줄 6곳)"})
     log("처음부터 끝까지 전체 흐름 사진 만드는 중…")
     tl = timeline(src, out, info["duration"], log)
     ct = cuts(fs)
     try:  # 모든 프레임으로 컷을 다시(더 정확한 값으로 바꾼다)
         log("컷을 프레임 단위로 다시 찾는 중…")
-        ex = exact_cuts(src)
+        ex = ex_cache.get("v") or exact_cuts(src)
         if ex.get("times") is not None:
             ct = {**ct, **ex, "method": "all_frames"}
     except Exception:  # noqa: BLE001
         pass
     rep = {"source": str(src), "duration": round(info["duration"], 1), "size": [info["w"], info["h"]],
-           "a_roll_share": round(kind.count("a") / len(kind), 2) if kind else 0,
+           "a_roll_share": round(kind.count("a") / len(kind), 2) if kind else 0, "format": fmt,
            "broll": {"full_per_min": round(len(full) / mins, 2), "popup_per_min": round(len(pops) / mins, 2),
                      "full_avg_sec": round(float(np.mean([s["end"] - s["start"] for s in full])), 1) if full else 0,
                      "popup_avg_sec": round(float(np.mean([s["end"] - s["start"] for s in pops])), 1) if pops else 0,
@@ -761,6 +950,14 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
     if b.get("photo_zoom"):  # 사진이 천천히 다가감(초당 배율 증가)
         st["broll"]["photo_zoom"] = b["photo_zoom"]
     z = rep.get("zoom") or {}
+    fmt = (rep.get("format") or {}).get("format")
+    if fmt in ("vlog", "footage"):
+        # 말하는 장면 기준 확대(펀치 인)는 고정 카메라 영상에서만 잴 수 있다. 들고 찍은·자료 화면 영상에서 잰 값은
+        # 카메라 흔들림을 확대로 본 것이라 쓰지 않는다(Claude가 장면 사진을 보고 필요하면 켠다)
+        z = {}
+        st["format"] = fmt
+    elif fmt:
+        st["format"] = fmt
     st["zoom"] = {"per_min": z.get("per_min", 0), "scale": z.get("scale", 1.0)}
     if z.get("anchor"):  # 정밀 측정값: 기준점·컷으로 들어가기·길이
         ease = 0.001 if z.get("cut_in") else 0.12
@@ -775,6 +972,12 @@ def draft_style(rep: dict, name: str, my_grade: dict | None = None) -> dict:
     cut = {}
     if pc.get("pause"):
         cut["pause"] = float(max(0.06, min(0.5, pc["pause"])))
+    if pc.get("pause_q"):
+        cut["pause_q"] = [float(max(0.03, min(1.2, v))) for v in pc["pause_q"]]
+    hb = pc.get("habits") or {}
+    if hb.get("words", 0) >= 100:  # 말이 충분히 있는 레퍼런스에서만(말 없는 영상은 기본값)
+        cut["keep_reactions"] = float(hb.get("reaction_per_min") or 0) >= REACTION_KEEP
+        cut["repeat_policy"] = "confirm" if float(hb.get("repeat_per_min") or 0) >= REPEAT_CONFIRM else "auto"
     if pc.get("silent_scenes"):
         cut["keep_silent_scenes"] = True
         # 말 비율이 낮은 영상(브이로그·요리: 캠핑 브이로그 실측 32%)은 말 없는 장면이 수십 초씩 이어진다
