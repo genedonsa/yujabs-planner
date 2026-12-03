@@ -193,8 +193,11 @@ def choose(words: list[W], st: dict) -> list[W]:
                     # 끊긴 문장의 시작까지만 거슬러 올라감: 긴 쉼(0.7초)이나 앞 문장 끝('~다.', '~요?')에서 멈추고 최대 15낱말
                     # (예전엔 40낱말까지 가서, 대표 촬영본에서 멀쩡한 앞 문장 13초를 같이 지웠다)
                     j = i - 1
-                    while j > 0 and gap_before[j] < 0.7 and i - j < 15 and not re.search(r"[.?!]$", words[j - 1].t):
+                    while j > 0 and gap_before[j] < 0.7 and i - j < 15 and not re.search(r"[.?!]$", words[j - 1].t) \
+                            and not (j < i - 1 and _CLAUSE_END.search(words[j - 1].t) and _bare(words[j - 1].t) not in _CONJ):
                         j -= 1
+                    # (이어지는 말 '~해서·~다면·~는데'에서도 멈춤: '상품력을 강화해서 안 팔리고는 못백이게 만들 다시 어떻게 하면…'
+                    #  에서 '강화해서'까지는 남기고 고쳐 말한 뒷부분만 지운다 — 대표 촬영본 사람 편집과 같게)
                 j = max(j, last_ng + 1)
                 for k in range(max(j, 0), i + 1):
                     drop[k] = True
@@ -228,13 +231,16 @@ def choose(words: list[W], st: dict) -> list[W]:
         # 쉼(0.7초 이상)으로 나눈 문장 단위로, 바로 다음 문장이 같은 말로 시작하면 앞 테이크 삭제
         sents, cur = [], []
         for i in range(n):
-            if cur and gap_before[i] >= 0.7:
+            # 쉼 또는 '다시'(지운 것) 바로 뒤에서 문장을 나눈다('…만들 다시 어떻게 하면 안 사고 못백이지? [쉼] 어떻게 하면 다시 …')
+            if cur and (gap_before[i] >= 0.7 or (drop[i - 1] and _bare(words[i - 1].t) == "다시")):
                 sents.append(cur)
                 cur = []
             cur.append(i)
         if cur:
             sents.append(cur)
-        for a, b in zip(sents, sents[1:]):
+        for si, a in enumerate(sents[:-1]):
+            # 다음 문장이 통째로 지워졌으면(NG만 있던 문장) 그다음 남은 문장과 비교
+            b = next((x for x in sents[si + 1:si + 7] if any(not drop[k] for k in x)), sents[si + 1])
             ta = "".join(_bare(words[k].t) for k in a if not drop[k])
             tb = "".join(_bare(words[k].t) for k in b if not drop[k])
             if len(ta) >= 4 and len(tb) >= len(ta) * 0.6 and SequenceMatcher(None, ta, tb[:len(ta) + 4]).ratio() > 0.75:
@@ -251,20 +257,23 @@ def choose(words: list[W], st: dict) -> list[W]:
                     if _SENT_END.search(words[a[q - 1]].t):
                         cut = q
                         break
-                if cut is None:
-                    continue
+                whole = cut is None  # 문장 첫머리부터 꺼냈다가 멈춘 경우(앞 문장과 쉼으로 떨어져 있음): 다시 말한 것과 비슷할 때만
+                if whole:
+                    cut = 0
                 tail = [k for k in a[cut:] if not drop[k]]
                 first_b = next((_bare(words[k].t) for k in b if not drop[k]), "")
                 tt = "".join(_bare(words[k].t) for k in tail)
                 # 꺼낸 말이 길어도(대표 촬영본: '오늘은 전 세계 1위 유튜버 미스터비스트가 … 활용하는지도' 10낱말) 다시 말한 것과 비슷하면 같은 테이크
                 alike = len(tail) <= 15 and SequenceMatcher(None, tt, tb[:len(tt) + 4]).ratio() >= 0.6
-                if tail and (len(tail) <= 6 or alike) and len(_bare(words[tail[0]].t)) >= 2 and _bare(words[tail[0]].t) == first_b \
+                if tail and ((len(tail) <= 6 and not whole) or alike) and len(_bare(words[tail[0]].t)) >= 2 and _bare(words[tail[0]].t) == first_b \
                         and not _SENT_END.search(words[tail[-1]].t):
                     for k in tail:
                         drop[k] = True
     return [w for i, w in enumerate(words) if not drop[i]]
 
 
+_CLAUSE_END = re.compile(r"(해서|어서|아서|워서|해가지고|하고|으면|다면|는데|은데|지만|거나|니까)[,]?$")
+_CONJ = {"그리고", "그래서", "그러면", "그런데", "근데", "그러니까", "그니까", "하지만", "그래가지고"}
 _SENT_END = re.compile(r"([.?!]|(요|다|죠|까|네요|군요|니다))[.?!,]?$")
 
 
@@ -1224,6 +1233,13 @@ def make(src_folder: str, style_name: str = "유잡스 기본", model_size: str 
     (work / "edit.json").write_text(json.dumps({"source": str(joined), "style": style_name, "total": total,
                                                  "intervals": ivs, "items": its, "words": len(words),
                                                  "kept": len(kept)}, ensure_ascii=False, indent=1), encoding="utf-8")
+    # 받아쓴 낱말과 남긴 여부(컷이 이상할 때 원인 찾기용, 회원 컴퓨터 안에만 남는다)
+    try:
+        kid = {id(w) for w in kept}
+        (work / "words.json").write_text(json.dumps([[round(w.s, 2), round(w.e, 2), w.t, w.seg, id(w) in kid] for w in words],
+                                                    ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
     step("render"); log("자막 넣고 음량 맞춰서 최종본 만드는 중…")
     res = _render(joined, ivs, place(its, ivs, max_join=int(((look or {}).get("subtitle") or {}).get("max_chars", 20)) + 4), st, out, work, log,
                   look=look)
