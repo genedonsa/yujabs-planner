@@ -717,6 +717,10 @@ class Server:
         if not d:
             return {"event": "waiting", "after": int(a.get("after") or 0),
                     "next": "회원이 아직 쓰는 중이에요. 대화에 아무것도 쓰지 말고 같은 after로 wait_member를 다시 부르세요. 15번(약 10분) 넘게 기다렸으면 멈추고 '다 쓰면 여기에 계속이라고 보내 주세요'라고 한 줄 말하세요."}
+        try:
+            planflow.mark_got(folder, d["n"], d["kind"])
+        except OSError:
+            pass
         if d["kind"] == "idea":
             how = gate.text("idea_check_prompt", self._settings())
             return {"_text": f"event: idea · n={d['n']}\n\n{how}\n\n---\n\n## 회원이 보낸 아이디어 (n={d['n']})\n{d['text']}\n\n"

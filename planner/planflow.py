@@ -113,7 +113,7 @@ def state(folder: Path) -> dict:
     if idea and idea.get("kind") == "reset":  # '처음부터 다시' 표시만 남은 상태 = 아이디어 없음
         idea = None
     return {"folder": str(f), "why": _read(f / "잘된이유.json") or None, "idea": idea,
-            "check": _read(f / "확인.json") or None,
+            "check": _read(f / "확인.json") or None, "got": _read(f / "받음.json") or None,
             "plan": plan.read_text(encoding="utf-8") if plan.exists() else "",
             "plan_mtime": plan.stat().st_mtime if plan.exists() else 0}
 
@@ -171,6 +171,12 @@ def submit(folder: Path, text: str, kind: str = "idea") -> dict:
     d = {"n": int(cur.get("n") or 0) + 1, "kind": kind, "text": text, "ts": time.time()}
     _write(f / "아이디어.json", d)
     return d
+
+
+def mark_got(folder: Path, n: int, kind: str) -> None:
+    """Claude가 wait_member로 회원 아이디어(또는 기획안 만들기)를 받아 간 때. 화면이 '받았어요' 단계를 보여 준다
+    (261204 대표 점검: 돌아가는 중인지 멈춘 건지 알 수 없어서 '다시 시도'를 눌러야 하나 헷갈렸다)."""
+    _write(Path(folder) / "받음.json", {"n": int(n), "kind": kind, "ts": time.time()})
 
 
 def save_check(folder: Path, check: dict, n: int) -> dict:
