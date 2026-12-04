@@ -487,13 +487,20 @@ class Api:
         try:
             f = self._plan_dir(video)
             p = f / "기획안.md"
+            stamp = _t.strftime('%m%d_%H%M%S')
+            d = f / "이전 기획안"
             if p.exists():
-                d = f / "이전 기획안"
                 d.mkdir(exist_ok=True)
-                p.rename(d / f"기획안_{_t.strftime('%m%d_%H%M%S')}.md")
+                p.rename(d / f"기획안_{stamp}.md")
+            # 지난 아이디어·확인 결과도 함께 옮겨 '내 아이디어' 단계부터 다시 시작한다(261204 대표 점검: 다시 만들기를 누르자
+            # 지난 아이디어 기록 때문에 '아이디어를 확인하고 있어요'에서 10분 넘게 돌았다). 지난 아이디어 글은 화면이 입력 칸에 다시 채운다.
+            for name in ("아이디어.json", "확인.json"):
+                q = f / name
+                if q.exists():
+                    d.mkdir(exist_ok=True)
+                    q.rename(d / f"{q.stem}_{stamp}.json")
             # Claude는 기획안을 저장한 뒤 대화를 끝냈을 수 있다 → 새 아이디어를 기다리라고 바로 보낸다
-            from planner import planflow
-            n = int((planflow.state(f).get("idea") or {}).get("n") or 0)
+            n = 0
             sent = self.send_to_claude(f"이 영상 기획안을 새로 만들 거야. 새 아이디어를 콘봇 화면에서 보낼게. "
                                        f"wait_member(video '{video.get('url', '')}', after {n})로 기다렸다가 처음처럼 확인부터 해 줘.")
             return {"ok": True, **sent}
