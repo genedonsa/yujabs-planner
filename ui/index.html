@@ -307,11 +307,13 @@ html{scroll-behavior:smooth}
 .setr>span{color:var(--muted)}
 .tpl{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;padding:14px 16px;border-top:1px solid var(--line);font-size:14px}
 @media (max-width:860px){.tpl{grid-template-columns:1fr}}
-.vs{display:grid;grid-template-columns:1fr 1fr;gap:18px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:16px}
+.vs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:16px}
 .vs img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block;background:#222}
 .vs .cap{font-size:13px;color:var(--muted);margin-top:10px}.vs .ttl{font-weight:800;font-size:17px;line-height:1.4;margin-top:4px}
 .vs .noth{aspect-ratio:16/9;border-radius:8px;border:1px dashed var(--line);display:grid;place-items:center;color:var(--muted);font-size:13px;text-align:center;padding:12px}
-@media (max-width:760px){.vs{grid-template-columns:1fr}}
+@media (max-width:760px){.vs{grid-template-columns:minmax(0,1fr)}}
+.vs>div{min-width:0}.thopts .pill{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+#planBody{min-width:0;overflow-wrap:anywhere}#planBody .md a{word-break:break-all}
 .setlist{display:flex;flex-direction:column;gap:18px}
 /* 업데이트 */
 .modal{position:fixed;inset:0;background:rgba(43,41,39,.55);display:grid;place-items:center;z-index:20;padding:16px}
@@ -1306,9 +1308,11 @@ function watchPlan(P,t0){stopPlanPoll();const start=Date.now();
   planPoll=setInterval(()=>planTick&&planTick(),4000);}
 /* 기획안 '썸네일 시안용 문구' 칸의 A안·B안 (planner/thumbnail.options_from_plan과 같은 규칙) */
 function thumbOpts(md){const i=md.indexOf("썸네일 시안용 문구");if(i<0)return [];const out=[];
-  for(const line of md.slice(i).split("\n").slice(1,14)){const raw=line.trim().replace(/^`+|`+$/g,"").trim();if(raw.startsWith("#"))break;
-    const m=raw.match(/^(?:([A-Za-z]|\d+)\s*[.)안:]\s*|[-*]\s*)?(.*)$/);let t=m[2].trim();if(t.split("—")[0].includes("/"))t=t.replace(/\s*[—(（].*$/,"");
-    if(t.includes("/")){const k=t.indexOf("/");out.push({label:(m[1]||"").toUpperCase(),top:t.slice(0,k).trim().replace(/^["“”]|["“”]$/g,""),bottom:t.slice(k+1).trim().replace(/^["“”]|["“”]$/g,"")});}}
+  for(const line of md.slice(i).split("\n").slice(1,14)){const raw=line.trim().replace(/^`+|`+$/g,"").trim();if(raw.startsWith("#")||/^(-{3,}|\*{0,2}(sources|출처|참고)\s*\*{0,2}\s*[:：])/i.test(raw))break;
+    // 출처·링크 줄은 썸네일 문구가 아니다(261205 대표 점검: 'Sources: [..](https://..)'가 '3안'으로 떠서 화면이 깨졌다)
+    if(!raw||/https?:\/\/|\]\(/.test(raw)||raw.length>70)continue;
+    const m=raw.match(/^(?:[-*]\s*)?(?:\*{0,2}([A-Za-z]|\d+)\s*(?:안\s*[.):：]?|[.):：])\*{0,2}\s*)?(.*)$/);let t=m[2].trim();if(t.split("—")[0].includes("/"))t=t.replace(/\s*[—(（].*$/,"");
+    if(t.includes("/")){const k=t.indexOf("/");if(k>30||t.length-k>31)continue;out.push({label:(m[1]||"").toUpperCase(),top:t.slice(0,k).trim().replace(/^["“”]|["“”]$/g,""),bottom:t.slice(k+1).trim().replace(/^["“”]|["“”]$/g,"")});}}
   return out;}
 function renderPlan(){renderSide();const P=curPlan;const pw=document.querySelector("#s-plan .plan");if(pw)pw.classList.toggle("noside",!plans.length);if(!P){$("planBody").innerHTML='<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">아직 기획안이 없어요</h2><p class="hint">영상 고르기에서 따라 만들고 싶은 영상의 \'이 영상으로 기획하기\'를 눌러 주세요.</p><button class="btn go" data-nav="refs">영상 고르러 가기</button></div>';return;}const v=P.video;
   const head=`<div class="row" style="align-items:start;flex-wrap:nowrap;gap:16px"><img src="${esc(v.thumb)}" alt="" style="width:168px;border-radius:6px;flex:none">
