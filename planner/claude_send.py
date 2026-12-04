@@ -81,7 +81,52 @@ def ax_trusted(prompt: bool = False) -> bool | None:
         return None
 
 
-def send(text: str, copy_fn, open_fn, run=subprocess.run) -> dict:
+def post_paste_enter() -> bool:
+    """맥: 콘봇이 직접 ⌘V → Return 키를 누른다(CGEvent). System Events(자동화 허락)가 필요 없고 손쉬운 사용 허락만 있으면 된다.
+    (261205 대표 점검: 손쉬운 사용을 켰는데도 System Events를 거치는 방법은 계속 막혔다)"""
+    import ctypes
+    import time
+    V = ctypes.c_void_p
+    q = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    cf = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    q.CGEventCreateKeyboardEvent.restype = V
+    q.CGEventCreateKeyboardEvent.argtypes = [V, ctypes.c_uint16, ctypes.c_bool]
+    q.CGEventSetFlags.argtypes = [V, ctypes.c_uint64]
+    q.CGEventPost.argtypes = [ctypes.c_uint32, V]
+    cf.CFRelease.argtypes = [V]
+
+    def key(code: int, flags: int = 0) -> None:
+        for down in (True, False):
+            e = q.CGEventCreateKeyboardEvent(None, code, down)
+            if not e:
+                raise OSError("키 이벤트를 만들지 못했어요")
+            if flags:
+                q.CGEventSetFlags(e, flags)
+            q.CGEventPost(0, e)  # kCGHIDEventTap
+            cf.CFRelease(e)
+            time.sleep(0.04)
+
+    key(9, 1 << 20)  # V + Command
+    time.sleep(0.35)
+    key(36)  # Return
+    return True
+
+
+def log_line(home, out: dict, how: str, extra: str = "") -> None:
+    """보내기 결과를 남긴다(글 내용은 남기지 않음). '허락했는데 안 돼요'를 확인할 때 쓴다."""
+    try:
+        import time
+        with open(os.path.join(str(home), "콘봇_오류.log"), "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} Claude 보내기 how={how} sent={out.get('sent')} copied={out.get('copied')} "
+                     f"opened={out.get('opened')} reason={out.get('reason')} {extra}{out.get('detail', '')}\n")
+    except OSError:
+        pass
+
+
+_prompted = {"ax": False}
+
+
+def send(text: str, copy_fn, open_fn, run=subprocess.run, post_fn=post_paste_enter) -> dict:
     """copy_fn(text)->bool, open_fn()->bool. 돌려주는 값: {copied, opened, sent, need_permission}."""
     copied = bool(copy_fn(text))
     opened = bool(open_fn())
@@ -90,6 +135,22 @@ def send(text: str, copy_fn, open_fn, run=subprocess.run) -> dict:
         return out  # 클립보드에 없으면 붙여 넣을 게 없다(다른 글이 보내질 수 있어 위험)
     try:
         if sys.platform == "darwin":
+            trusted = ax_trusted()
+            out["trusted"] = trusted
+            if trusted is False:
+                # 손쉬운 사용 허락이 지금 버전 콘봇에 안 먹고 있다 → 키를 눌러도 아무 일도 안 일어난다. 맥 허락 창을 한 번 띄운다.
+                out["reason"], out["need_permission"] = "accessibility", True
+                out["detail"] = "AXIsProcessTrusted=False"
+                if not _prompted["ax"]:
+                    _prompted["ax"] = True
+                    ax_trusted(prompt=True)
+                return out
+            if trusted is True and post_fn is not None:
+                import time
+                time.sleep(1.0)  # Claude 창이 앞으로 올 때까지
+                out["sent"] = bool(post_fn())
+                out["how"] = "cgevent"
+                return out
             r = run(["/usr/bin/osascript", "-e", _MAC], capture_output=True, text=True, timeout=20)
             err = (r.stderr or "") + (r.stdout or "")
             if r.returncode == 0:
@@ -102,6 +163,8 @@ def send(text: str, copy_fn, open_fn, run=subprocess.run) -> dict:
             r = run(["powershell", "-NoProfile", "-Command", _WIN], capture_output=True, text=True, timeout=20,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out["sent"] = r.returncode == 0
-    except Exception:  # noqa: BLE001 — 자동 보내기가 안 돼도 복사는 돼 있다
-        pass
+    except Exception as e:  # noqa: BLE001 — 자동 보내기가 안 돼도 복사는 돼 있다
+        out["detail"] = f"{type(e).__name__}: {str(e)[:200]}"
+        if "Timeout" in type(e).__name__:  # 맥 '제어 허락' 창이 떠서 기다리는 중일 수 있다
+            out["reason"], out["need_permission"] = "automation", True
     return out
