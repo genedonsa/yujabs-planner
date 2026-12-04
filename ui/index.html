@@ -1431,7 +1431,7 @@ function flowProgress(P,plan){const got=flowGot(P);const c=(P.F||{}).claude||{};
   const now=got?2:1;
   return `<ol class="fprog">${st.map((x,k)=>`<li class="${x[1]?"done":k===now?"now":""}">${x[1]?"✓":k===now?'<span class="spin"></span>':"·"} ${x[0]}${k===now&&k===1?` <span class="hint">${c.busy?"— Claude가 콘봇을 쓰는 중":"— Claude에게 알렸어요"}</span>`:""}</li>`).join("")}</ol>
     <p class="hint" style="margin:0">시작한 지 <b id="fElapsed">${flowElapsed(P)}</b> · 다 되면 이 화면이 저절로 바뀌어요. 다른 일을 하셔도 돼요.</p>`
-    +(P._paste&&!got?`<div class="warn stack" style="gap:8px"><b>Claude에 자동으로 보내지 못했어요</b><span style="font-size:14px;line-height:1.6">보낼 말은 복사해 뒀어요. <b>Claude 창 입력칸을 누르고 ⌘V(윈도우 Ctrl+V) → Enter</b>를 눌러 주세요. 그러면 Claude가 받아 가요.<br><span class="hint">매번 이러지 않게 하려면 오른쪽 아래 안내대로 맥 허락을 켜 주세요.</span></span><div class="row" style="gap:8px"><button class="btn sm go" id="fOpenC">Claude 창 열기</button><button class="btn sm" id="fCopyAgain">다시 복사하기</button></div></div>`:"")
+    +(P._paste&&!got?`<div class="warn stack" style="gap:8px"><b>Claude에 자동으로 보내지 못했어요</b><span style="font-size:14px;line-height:1.6">보낼 말은 복사해 뒀어요. <b>Claude 창 입력칸을 누르고 ⌘V(윈도우 Ctrl+V) → Enter</b>를 눌러 주세요. 그러면 Claude가 받아 가요.<br><span class="hint">매번 이러지 않게 하려면 오른쪽 아래 안내대로 맥 허락을 켜 주세요.</span></span><div class="row" style="gap:8px"><button class="btn sm go" id="fOpenC">Claude 창 열기</button><button class="btn sm" id="fCopyAgain">다시 보내기</button><button class="btn sm" id="fPerm">맥 허락 확인</button></div></div>`:"")
     +(P._nudged&&!(P._paste&&!got)?`<div class="warn stack" style="gap:8px"><span>${got?`Claude가 받아 간 뒤 한동안 아무 움직임이 없어요. 멈췄을 수 있어요.`:`콘봇이 Claude에게 알렸는데도 아직 받아 가지 않았어요.`} 아래 버튼을 누르면 이어서 하라고 다시 보내요. <b>이미 끝낸 건 다시 하지 않아서</b> 두 번 눌러도 겹치지 않아요.</span><div><button class="btn sm go" id="fNudge">Claude에게 이어서 하라고 보내기</button></div></div>`:"");}
 function flowWaitBox(P,msg){return `<div class="waiting"><span class="spin"></span><span>${msg}</span></div>`
   +(P._nudged?`<div class="warn stack" style="gap:8px"><span>Claude가 한동안 움직이지 않아요. 아래 버튼을 누르면 콘봇이 Claude에게 다시 시도하라고 보내요.</span><div><button class="btn sm go" id="fNudge">Claude에게 다시 시도 요청</button></div></div>`:"");}
@@ -1502,6 +1502,10 @@ function renderFlow(P,head){const F=P.F||{},W=F.why||{},I=F.idea||{},C=F.check||
     sentToast(r,"잘된 이유가 여기에 저절로 나타나요");renderPlan();});
   on("fReask",async()=>{let r=null;try{r=await api.flow_start(v);}catch(e){}if(r&&r.ok){P._copied=r.copied;P._askText=r.text;sentToast(r);renderPlan();}});
   on("fOpenC",async()=>{try{await api.open_claude_app();}catch(e){}});
+  on("fPerm",async()=>{let r=null;try{r=await api.send_permission();}catch(e){}
+    if(r&&r.trusted===true)toast("맥 허락은 켜져 있어요. '다시 보내기'를 눌러 보세요",6000);
+    else if(r&&r.trusted===false){permShown={};permHint("accessibility");toast("켜져 보여도 지금 콘봇에는 안 먹고 있어요. 목록에서 CornBot을 −로 지우고 다시 켜 주세요",9000);}
+    else toast("허락 상태를 확인하지 못했어요");});
   on("fCopyAgain",async()=>{let r=null;try{r=await api.flow_nudge(v);}catch(e){}flowPaste(P,r);if(r&&r.sent){toast("이번엔 Claude에게 바로 보냈어요");renderPlan();}else toast("복사했어요. Claude 입력칸에 붙여 넣고 Enter를 눌러 주세요",6000);});
   on("fNudge",async()=>{let r=null;try{r=await api.flow_nudge(v);}catch(e){}flowPaste(P,r);sentToast(r,"이어서 하면 여기에 저절로 나타나요");P._waitSince=Date.now();P._nudged=false;renderPlan();});
   on("fRestart",async()=>{const b=$("fRestart");b.disabled=true;await flowRestartAll(P);});
