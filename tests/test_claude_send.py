@@ -1,7 +1,16 @@
 """버튼 하나로 Claude에 보내기(261204): 허락이 없으면 복사로 물러서고 허락 안내."""
 from types import SimpleNamespace
 
+import pytest
+
 from planner import claude_send as CS
+
+
+@pytest.fixture(autouse=True)
+def _no_real_mac_permission(monkeypatch):
+    """CI 맥에서는 진짜 '손쉬운 사용' 허락 상태(False)를 읽어 버리므로, 테스트마다 정한 값만 쓰게 한다."""
+    monkeypatch.setattr(CS, "ax_trusted", lambda prompt=False: None)
+    CS._prompted["ax"] = False
 
 
 def test_sent_when_osascript_ok(monkeypatch):
