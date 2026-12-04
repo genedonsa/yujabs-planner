@@ -190,13 +190,14 @@ def save_check(folder: Path, check: dict, n: int) -> dict:
     return c
 
 
-def reset(folder: Path, archive: Path, stamp: str) -> int:
+def reset(folder: Path, archive: Path, stamp: str, full: bool = False) -> int:
     """아이디어·확인 결과를 archive로 옮기고 '내 아이디어' 단계부터 다시. 번호(n)는 이어 간다 —
     Claude가 wait_member(after=옛 n)로 기다리고 있어도 새 아이디어(n+1)를 받을 수 있게.
     (261204 대표 점검: 예전 다시 만들기가 남긴 아이디어 기록 때문에 '아이디어를 확인하고 있어요'에서 빠져나올 수 없었다)"""
     f = Path(folder)
     n = int(_read(f / "아이디어.json").get("n") or 0)
-    for name in ("아이디어.json", "확인.json"):
+    # full: '잘된 이유'까지 옮겨 원본 보기(1단계)부터 처음처럼 다시(261205 대표 점검: 다시 기획은 처음 작업부터 다시)
+    for name in ("아이디어.json", "확인.json") + (("잘된이유.json", "받음.json") if full else ()):
         q = f / name
         if q.exists():
             archive.mkdir(exist_ok=True)
