@@ -165,7 +165,13 @@ class Api:
     def dictate_stop(self) -> dict:
         from planner import dictate as D
         try:
-            return self._dict().stop(D.text_of)
+            return self._dict().stop(None)  # 말하는 동안 이미 옮긴 글 + 남은 끝부분만(261204)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:200]}
+
+    def dictate_retry(self) -> dict:
+        try:
+            return self._dict().retry_last()
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)[:200]}
 
@@ -261,7 +267,82 @@ class Api:
         return {"ok": True, "channel": ch}
 
     # ---- 분석 ----
-    def start(self, only: str | None = None, expand: bool = False) -> bool:
+    # ---- 연관 검색어 펼치기(시리즈 검색어를 자동완성으로 하나씩 넓히기) ----
+    def _kwt_ctx(self, name: str) -> dict:
+        from planner import collect
+        s = R.load_settings()
+        x = next((y for y in SR.load(s) if y["name"] == name), None)
+        if not x:
+            raise ValueError(f"'{name}' 시리즈를 찾지 못했어요.")
+        try:
+            last = json.loads((E.HOME / "last_result.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            last = {}
+        ls = next((y for y in last.get("series") or [] if isinstance(y, dict) and y.get("name") == name), {})
+        titles = [t for t in ls.get("example_titles") or [] if t]
+        region = collect.region_of(titles) if titles else "KR"
+        known = {r.get("channel_id") for r in last.get("refs") or [] if isinstance(r, dict) and r.get("format") == name and r.get("channel_id")}
+        used = [t.get("term") for t in ls.get("search_terms") or [] if isinstance(t, dict) and t.get("term")]
+        return {"s": s, "x": x, "region": region, "known": known, "used": used}
+
+    def kwtree_seeds(self, name: str) -> dict:
+        from planner import collect
+        try:
+            c = self._kwt_ctx(name)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        seeds = []
+        for t in list(c["x"].get("keywords") or []) + c["used"]:
+            if t and t not in seeds and len(t) <= 40:
+                seeds.append(t)
+        return {"ok": True, "region": c["region"], "region_name": collect.REGION_NAMES.get(c["region"], c["region"]), "seeds": seeds[:30]}
+
+    def kwtree_expand(self, name: str, seed: str) -> dict:
+        from planner import kwtree
+        try:
+            c = self._kwt_ctx(name)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        items = kwtree.expand_one(seed, c["region"], have=set(c["x"].get("keywords") or []))
+        return {"ok": True, "seed": seed, "items": items}
+
+    def kwtree_check(self, name: str, terms: list, people: dict | None = None) -> dict:
+        from planner import kwtree
+        try:
+            c = self._kwt_ctx(name)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        terms = [str(t) for t in (terms or [])][:12]
+        return {"ok": True, "results": kwtree.check_terms(terms, c["region"], c["x"].get("days") or 90, c["known"], people=people or {})}
+
+    def kwtree_save(self, name: str, terms: list, channels: list | None = None) -> dict:
+        """고른 연관 검색어를 시리즈 검색어로(회원이 고른 것이라 콘봇이 밀어내지 않음), 확인된 채널은 소재 채널로."""
+        try:
+            c = self._kwt_ctx(name)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        x, s = c["x"], c["s"]
+        kws = list(x.get("keywords") or [])
+        auto = set(x.get("kw_auto") or [])
+        add = [t for t in (terms or []) if t and t not in kws]
+        mine = [k for k in kws if k not in auto]
+        new_kw = (mine + add + [k for k in kws if k in auto])[:40]
+        chs = list(x.get("channels") or [])
+        full = []
+        for u in channels or []:
+            if u and u not in chs:
+                if len(chs) >= 8:
+                    full.append(u)
+                    continue
+                chs.append(u)
+        try:
+            SR.upsert(s, {**x, "keywords": new_kw, "channels": chs}, name, E.HOME)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        R.save_settings(s)
+        return {"ok": True, "added": add, "channels_full": full, "keywords": new_kw}
+
+    def start(self, only: str | None = None, expand: bool = False, fresh: list | None = None) -> bool:
         """분석 시작. only=시리즈 이름이면 그 시리즈만 더 깊게 찾는다('이 시리즈 더 찾기').
         expand=True면 먼저 그 시리즈 검색어를 콘봇이 직접 10개 이상 늘려 저장하고(kwexpand) 바로 그 검색어로 찾는다."""
         if self.progress["running"]:
@@ -273,19 +354,20 @@ class Api:
 
         def work():
             try:
-                added, fresh = None, None
+                added = None
+                fresh_ = list(fresh or []) or None
                 if expand and only:
                     from planner import kwexpand
                     r = kwexpand.expand(only, log=self.progress["log"].append, step=setstep)
                     if not r.get("ok"):
                         raise RuntimeError(r.get("error") or "검색어를 늘리지 못했어요.")
                     added = r["added"]
-                    fresh = r.get("fresh")
+                    fresh_ = r.get("fresh")
                     self.progress["kw_added"] = added
                     s2 = R.load_settings()
                 else:
                     s2 = s
-                res = E.analyze(s2, log=self.progress["log"].append, step=setstep, only=only or None, fresh=fresh)
+                res = E.analyze(s2, log=self.progress["log"].append, step=setstep, only=only or None, fresh=fresh_)
                 st = R.load_settings()
                 st["subs"] = res["subs"]
                 R.save_settings(st)
@@ -397,6 +479,26 @@ class Api:
         busy = d.get("end") is None and now - float(d.get("start") or 0) < 1800
         last = float(d.get("end") or d.get("start") or 0)
         return {"busy": busy, "idle": None if busy else round(now - last), "tool": d.get("tool")}
+
+    def flow_restart(self, video: dict) -> dict:
+        """기획안 '다시 만들기': 지금 기획안을 '이전 기획안' 폴더로 옮겨 둔다(지우지 않음).
+        (261204 대표 점검: 다시 만들기 → 새 아이디어를 보내도 화면이 3초마다 옛 기획안을 다시 읽어 와서 새 기획안이 안 나왔다)"""
+        import time as _t
+        try:
+            f = self._plan_dir(video)
+            p = f / "기획안.md"
+            if p.exists():
+                d = f / "이전 기획안"
+                d.mkdir(exist_ok=True)
+                p.rename(d / f"기획안_{_t.strftime('%m%d_%H%M%S')}.md")
+            # Claude는 기획안을 저장한 뒤 대화를 끝냈을 수 있다 → 새 아이디어를 기다리라고 바로 보낸다
+            from planner import planflow
+            n = int((planflow.state(f).get("idea") or {}).get("n") or 0)
+            sent = self.send_to_claude(f"이 영상 기획안을 새로 만들 거야. 새 아이디어를 콘봇 화면에서 보낼게. "
+                                       f"wait_member(video '{video.get('url', '')}', after {n})로 기다렸다가 처음처럼 확인부터 해 줘.")
+            return {"ok": True, **sent}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"이전 기획안을 옮기지 못했어요. ({str(e)[:80]})"}
 
     def flow_submit(self, video: dict, text: str, kind: str = "idea") -> dict:
         from planner import planflow
