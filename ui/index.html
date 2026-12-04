@@ -677,6 +677,17 @@ img.noimg{background:var(--soft);min-height:40px;color:transparent}
   <div class="row" style="justify-content:flex-end"><button class="btn" id="sbNo">취소</button><button class="btn" id="sbSave">저장만</button><button class="btn primary" id="sbGo">저장하고 지금 찾기</button></div>
   <p class="hint" style="text-align:right;margin-top:-6px">찾기는 몇 분 걸려요. 다른 시리즈도 같이 새로 찾아요.</p>
 </div></div>
+<div class="modal" id="kwtBox" hidden><div class="panel" style="max-width:760px;width:100%;max-height:88vh;overflow:auto">
+  <h2 class="disp" style="font-size:24px" id="kwtH">연관 검색어 펼치기</h2>
+  <p class="hint" style="margin-top:-6px" id="kwtSub">검색어를 누르면 사람들이 유튜브 검색창에 실제로 치는 연관어를 ㄱ~ㅎ까지 펼쳐 보여 줘요. 마음에 드는 말은 ＋로 더 펼칠 수 있어요.</p>
+  <div class="stack" style="gap:6px"><b style="font-size:14px">이 시리즈 검색어에서 시작</b><div id="kwtSeeds" class="row" style="flex-wrap:wrap;gap:6px"></div>
+    <div class="row" style="gap:6px"><input type="text" id="kwtIn" placeholder="직접 넣어서 펼치기 (예: 유튜브 수익)" style="flex:1"><button class="btn sm" id="kwtGo">펼치기</button></div></div>
+  <div id="kwtList" class="stack" style="gap:12px"></div>
+  <p class="err" id="kwtErr" hidden></p>
+  <div class="row" style="justify-content:space-between;position:sticky;bottom:-16px;background:var(--panel,#fff);padding:10px 0;border-top:1px solid var(--line)">
+    <span class="hint" id="kwtN">고른 말 0개</span>
+    <div class="row" style="gap:6px"><button class="btn" id="kwtNo">닫기</button><button class="btn" id="kwtChk" disabled>고른 말 유튜브에서 확인</button><button class="btn primary" id="kwtSave" disabled>저장하고 이걸로 찾기</button></div></div>
+</div></div>
 <div class="modal" id="askBox" hidden><div class="panel">
   <h2 class="disp" style="font-size:22px" id="askH"></h2>
   <p id="askP"></p>
@@ -959,7 +970,7 @@ $("saveOnly").onclick=async()=>{if(!await saveSetup(false))return;toast("저장�
 const STEPS=[["me","내 채널과 내 경험 읽기 (영상 대본·소개·링크)"],["models","롤모델 채널 읽기"],["search","내 시리즈 예시 영상·검색어로 찾기"],["bench","소재 채널 확인"],["pick","기준을 넘은 영상 고르기"]];
 let runOnly="";
 let runExpand=false;
-async function runAnalysis(only,expand){runOnly=typeof only==="string"?only:"";runExpand=!!(expand&&runOnly);show("prog");$("perr").hidden=true;$("progH").textContent=runExpand?`'${runOnly}' 검색어를 10개 넘게 늘리고, 그 검색어로 영상을 더 찾는 중이에요`:runOnly?`'${runOnly}' 시리즈 영상을 더 찾는 중이에요`:"분석하는 중이에요";$("progHint").hidden=false;await api.start(runOnly||null,runExpand);poll();}
+async function runAnalysis(only,expand,fresh){runOnly=typeof only==="string"?only:"";runExpand=!!(expand&&runOnly);show("prog");$("perr").hidden=true;$("progH").textContent=runExpand?`'${runOnly}' 검색어를 10개 넘게 늘리고, 그 검색어로 영상을 더 찾는 중이에요`:runOnly?`'${runOnly}' 시리즈 영상을 더 찾는 중이에요`:"분석하는 중이에요";$("progHint").hidden=false;await api.start(runOnly||null,runExpand,fresh||null);poll();}
 // 시리즈 하나만 더 찾을 때(검색어 늘리기 포함)는 내 채널·롤모델을 다시 읽지 않는다 — 그 단계는 보여 주지 않는다(261204)
 const STEPS_ONLY=[["search","이 시리즈 검색어로 영상 찾기"],["bench","찾은 채널 확인"],["pick","기준을 넘은 영상 고르기"]];
 const STEPS_EXPAND=[["kw","참고 영상·지난번 찾은 영상에서 검색어 만들기"],["kwcheck","검색어마다 유튜브에서 새 채널이 걸리는지 확인"]].concat(STEPS_ONLY);
@@ -1198,8 +1209,8 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
      ${r.format==="급상승 영상"?(r.note?`<p class="wnote">${esc(r.note)}</p>`:""):`<div class="why">${esc(r.source)}${r.baseline?` · 평소 ${fmtN(r.baseline)}회`:r.format==="내가 찾은 영상"?" · 그 채널 평소 조회수는 못 읽었어요":""}</div>`}
      <div class="cact"><button class="btn sm" data-plan="${esc(r.id)}">이 영상으로 기획하기</button></div></div>`;
   const termsOf=n=>(((R&&R.series)||[]).find(y=>y&&y.name===n)||{}).search_terms||[];
-  const termBox=g=>{const T=termsOf(g.t);if(!g.ser)return "";return `<details class="hint" style="margin-top:4px"><summary>${T.length?`이 검색어 ${T.length}개로 찾았어요`:"아직 이 시리즈 검색어가 없어요"} · <button class="lnk" data-kwauto="${esc(g.t)}" title="콘봇이 참고 영상·유튜브 자동완성·비슷한 영상 제목에서 검색어 후보를 모으고, 하나씩 검색해 실제로 걸리는 것만 10개 넘게 더해요. 그다음 바로 그 검색어로 이 시리즈 영상을 더 찾아요.">검색어 10개 더 늘리기</button></summary>
-      ${T.length?`<div class="sterms">${T.map(t=>`<span>${esc(t.term)} <i>· ${esc(t.from)}${t.region==="US"?" · 해외 기준":""}${t.found!=null?` · ${t.found}편 걸림`:""}</i></span>`).join("")}</div>`:""}<p class="hint" style="margin-top:6px">콘봇은 참고 영상의 제목·태그·해시태그·자막에 자주 나온 말과 ② '어떤 원본' 칸으로 검색어를 만들어요. 썸네일 글자·인물은 Claude가 보고 더해 줘요. 검색은 로그인 없이 해서 내 시청 기록과 상관없고, 해외 시리즈의 영어 검색어는 해외 기준으로 찾아요.</p></details>`;};
+  const termBox=g=>{const T=termsOf(g.t);if(!g.ser)return "";return `<details class="hint" style="margin-top:4px"><summary>${T.length?`이 검색어 ${T.length}개로 찾았어요`:"아직 이 시리즈 검색어가 없어요"} · <button class="lnk" data-kwauto="${esc(g.t)}" title="콘봇이 참고 영상·유튜브 자동완성·비슷한 영상 제목에서 검색어 후보를 모으고, 하나씩 검색해 실제로 걸리는 것만 10개 넘게 더해요. 그다음 바로 그 검색어로 이 시리즈 영상을 더 찾아요.">검색어 10개 더 늘리기</button> · <button class="lnk" data-kwtree="${esc(g.t)}" title="검색어 하나하나를 유튜브 자동완성으로 ㄱ~ㅎ까지 펼쳐서, 고른 말로 찾아요(해외 시리즈는 그 나라 말로).">연관 검색어 펼치기</button></summary>
+      ${T.length?`<div class="sterms">${T.map(t=>`<span>${esc(t.term)} <i>· ${esc(t.from)}${t.region&&t.region!=="KR"?" · 해외("+esc(t.region)+") 기준":""}${t.found!=null?` · ${t.found}편 걸림`:""}</i></span>`).join("")}</div>`:""}<p class="hint" style="margin-top:6px">콘봇은 참고 영상의 제목·태그·해시태그·자막에 자주 나온 말과 ② '어떤 원본' 칸으로 검색어를 만들어요. 썸네일 글자·인물은 Claude가 보고 더해 줘요. 검색은 로그인 없이 해서 내 시청 기록과 상관없고, 해외 시리즈의 영어 검색어는 해외 기준으로 찾아요.</p></details>`;};
   $("fmts").innerHTML=showG.map(g=>`<section class="fmt"><div class="fhead"><div><h2>${esc(g.t)}</h2>${g.note?`<p class="hint">${g.note}</p>`:""}${termBox(g)}</div><div class="fact">${g.ser?`<button class="btn sm" data-sermore="${esc(g.t)}" title="이 시리즈만 검색어를 늘려 더 깊게 찾아요(다른 시리즈는 그대로)">이 시리즈 더 찾기</button><button class="lnk" data-seredit="${esc(g.t)}">참고 영상 더 넣기·고치기</button><button class="lnk del" data-serdel="${esc(g.t)}">지우기</button>`:""}<span class="chip">${g.items.length}편</span></div></div>
     ${g.items.length?`<div class="grid">${g.items.map(card).join("")}</div>`:(g.weekly?"":emptySer(g.ser))}</section>`).join("")
     +(!R&&(curF==="전체")?`<div class="empty-box"><img src="cony_info.png" alt=""><h2 class="disp" style="font-size:24px">내 분야 레퍼런스는 분석 후에 나와요</h2><p class="hint">내 시리즈에 예시 영상을 넣고 분석을 시작하면, 시리즈마다 평소보다 크게 터진 영상이 여기에 함께 나와요.</p><button class="btn go" data-start>분석 시작하러 가기</button></div>`:"");
@@ -1210,6 +1221,7 @@ function renderRefs(){const wk=(W&&W.items)||[];const SER=state.series||[];const
   document.querySelectorAll("[data-findnow]").forEach(b=>b.onclick=()=>runAnalysis());
   document.querySelectorAll("[data-sermore]").forEach(b=>b.onclick=()=>runAnalysis(b.dataset.sermore));
   document.querySelectorAll("[data-kwauto]").forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();runAnalysis(b.dataset.kwauto,true);});
+  document.querySelectorAll("[data-kwtree]").forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();kwtOpen(b.dataset.kwtree);});
   document.querySelectorAll("[data-seredit]").forEach(b=>b.onclick=()=>serOpen((state.series||[]).find(x=>x.name===b.dataset.seredit)));
   document.querySelectorAll("[data-serdel]").forEach(b=>b.onclick=()=>serDelete(b.dataset.serdel));
   const all=[...wk,...MYL,...(R?R.refs:[])];
@@ -1230,21 +1242,26 @@ function micView(mode,st){const box=$("voice"),btn=$("micBtn"),m=$("micMsg");if(
   box.dataset.mode=mode;btn.hidden=mode!=="idle";box.hidden=mode==="idle";
   if(mode==="rec"){const lv=(st&&st.levels)||[];const n=40,arr=lv.slice(-n);while(arr.length<n)arr.unshift(0);
     $("vbars").innerHTML=arr.map(v=>`<i style="height:${Math.round(3+Math.min(1,v)*22)}px"></i>`).join("");$("vtime").textContent=fmtSec((st&&st.sec)||0);}
-  if(mode==="writing"){$("vbars").innerHTML='<span class="vshimmer">말한 내용을 글로 옮기는 중이에요…</span>';$("vtime").textContent="";}
+  if(mode==="writing"){$("vbars").innerHTML='<span class="vshimmer">마지막 몇 초를 글로 옮기는 중이에요…</span>';$("vtime").textContent="";}
   if(m&&mode!=="idle")m.textContent="";}
 function micStopLoop(){clearTimeout(micLoop);micLoop=null;}
 async function micTick(){micStopLoop();let st;try{st=await api.dictate_status();}catch(e){return;}
   recPill(st);
   const here=$("voice")&&curPlan&&micOwner(curPlan)===st.owner;
-  if(st.step==="recording"){if(here)micView("rec",st);if(st.limit&&here){micDone();return;}micLoop=setTimeout(micTick,here?120:700);return;}
+  if(st.step==="recording"){if(here){micView("rec",st);micLive(st);}if(st.limit&&here){micDone();return;}micLoop=setTimeout(micTick,here?120:700);return;}
   if(st.step==="writing"){if(here)micView("writing");micLoop=setTimeout(micTick,700);return;}
   if(st.step==="done"){if(here||!st.owner){const r=await api.dictate_take();micInsert(r);}else micLoop=setTimeout(micTick,1500);return;}
   if($("voice"))micView("idle");}
-function micInsert(r){micView("idle");const m=$("micMsg");
-  if(r.error){if(m)m.textContent=r.error;return;}
-  const ta=$("story");if(ta&&r.text){ta.value=(ta.value.trim()?ta.value.trim()+"\n":"")+r.text;ta.dispatchEvent(new Event("input"));ta.focus();if(curPlan)curPlan.story=ta.value;}
+// 말하는 동안 옮긴 글을 바로 입력 칸에 보여 준다(261204: 다 말한 뒤 3분 넘게 기다리다 내용을 잊었다)
+let micBase=null;
+function micLive(st){const ta=$("story"),m=$("micMsg");if(!ta)return;if(micBase===null)micBase=ta.value.trim();
+  if(st.partial!=null&&st.partial!==micLive.last){micLive.last=st.partial;ta.value=(micBase?micBase+"\n":"")+st.partial;ta.scrollTop=ta.scrollHeight;if(curPlan)curPlan.story=ta.value;}
+  if(m)m.textContent=st.note||(st.partial?"말하는 대로 글로 옮기고 있어요 · 다 말하면 ✓":"말하면 몇 초 뒤부터 글이 나타나요");}
+function micInsert(r){micView("idle");const m=$("micMsg");const ta=$("story");const base=micBase;micBase=null;micLive.last=null;
+  if(r.text&&ta){ta.value=((base!=null?base:ta.value.trim())?(base!=null?base:ta.value.trim())+"\n":"")+r.text;ta.dispatchEvent(new Event("input"));ta.focus();if(curPlan)curPlan.story=ta.value;}
+  if(r.error){if(m){m.innerHTML=esc(r.error)+(/마지막 녹음/.test(r.error)?' <button class="lnk" id="micRetry">마지막 녹음 다시 받아쓰기</button>':"");const b=$("micRetry");if(b)b.onclick=async()=>{const x=await api.dictate_retry();if(x&&x.ok){micView("writing");micTick();}else m.textContent=(x&&x.error)||"다시 받아쓰지 못했어요";};}return;}
   if(m)m.textContent="말한 내용을 글로 옮겼어요. 틀린 글자만 고쳐 주세요";}
-async function micStart(){const m=$("micMsg");if(m)m.textContent="마이크 켜는 중…";micPlan=curPlan;
+async function micStart(){const m=$("micMsg");if(m)m.textContent="마이크 켜는 중…";micPlan=curPlan;micBase=null;micLive.last=null;
   const r=await api.dictate_start(micOwner(curPlan));
   if(!r||!r.ok){if(m)m.textContent=(r&&r.error)||"녹음을 시작하지 못했어요";return;}
   if(r.already&&r.owner&&r.owner!==micOwner(curPlan)){if(m)m.textContent="다른 영상 기획에서 녹음 중이에요. 아래 '녹음 중' 표시를 눌러 그쪽에서 끝내 주세요";micTick();return;}
@@ -1302,7 +1319,9 @@ function renderPlan(){renderSide();const P=curPlan;const pw=document.querySelect
     $("cpPlan").onclick=()=>copyText(P.plan,"기획안을 복사했어요. 붙여 넣을 곳에서 ⌘V(윈도우는 Ctrl+V)");
     $("thMake").onclick=async()=>{const b=$("thMake");b.disabled=true;b.textContent="만드는 중…";const r=await api.make_plan_thumb(P.folder,$("thTop").value,$("thBot").value);b.disabled=false;b.textContent="시안 만들기";
       if(r&&r.ok){P.our_thumb=r.our_thumb;P.thumb_lines=r.thumb_lines;renderPlan();}else toast((r&&r.error)||"시안을 못 만들었어요");};
-    $("planBody").querySelectorAll("[data-to]").forEach(b=>b.onclick=()=>{const o=TO[+b.dataset.to];$("thTop").value=o.top;$("thBot").value=o.bottom;$("thMake").click();});$("rePlan").onclick=()=>{P.plan="";if(LINK&&LINK.linked&&P.F&&P.F.why){P.fstep="idea";P.story=null;}renderPlan();};}
+    $("planBody").querySelectorAll("[data-to]").forEach(b=>b.onclick=()=>{const o=TO[+b.dataset.to];$("thTop").value=o.top;$("thBot").value=o.bottom;$("thMake").click();});$("rePlan").onclick=async()=>{let r=null;try{r=await api.flow_restart(P.video);}catch(e){}
+      if(r&&!r.ok){toast(r.error||"다시 만들지 못했어요");return;}
+      P.plan="";P._mt=0;if(P.F)P.F.plan="";if(LINK&&LINK.linked&&P.F&&P.F.why){P.fstep="idea";P.story=null;}renderPlan();if(r&&r.sent)toast("지금 기획안은 '이전 기획안' 폴더에 남겨 두고, Claude에게 새 아이디어를 기다리라고 보냈어요",6000);else{sentToast(r);}};}
   else{if(LINK===null){$("planBody").innerHTML=head;linkInfo().then(()=>renderPlan());return;}
     if(LINK.linked&&!P._manual){if(!P.F&&!P._loading){P._loading=true;flowLoad(P).then(()=>{P._loading=false;if(curPlan===P)renderPlan();});}renderFlow(P,head);return;}
     const waiting=!!planPoll&&P._asked;
@@ -1526,6 +1545,48 @@ function ask(h,p,yes){return new Promise(res=>{$("askH").textContent=h;$("askP")
 let sbOld="",sbDays=30,sbInfo={};
 function sbDaysRender(){$("sbDays").innerHTML=Object.entries(PER).map(([d,l])=>`<button class="pill" aria-pressed="${+d===sbDays}" data-d="${d}">${esc(l)}</button>`).join("");
   $("sbDays").querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{sbDays=+b.dataset.d;sbDaysRender();});}
+/* ---------- 연관 검색어 펼치기 (261204) ---------- */
+let KWT={name:"",sections:[],pick:new Map(),res:{}};
+async function kwtOpen(name){KWT={name,sections:[],pick:new Map(),res:{}};$("kwtH").textContent=`'${name}' 연관 검색어 펼치기`;$("kwtErr").hidden=true;$("kwtList").innerHTML="";$("kwtIn").value="";
+  let r=null;try{r=await api.kwtree_seeds(name);}catch(e){}
+  if(!r||!r.ok){$("kwtErr").textContent=(r&&r.error)||"시리즈를 읽지 못했어요";$("kwtErr").hidden=false;}
+  else{KWT.region=r.region;$("kwtSub").textContent=`검색어를 누르면 사람들이 유튜브 검색창에 실제로 치는 연관어를 ${r.region==="KR"?"ㄱ~ㅎ":"글자마다"} 펼쳐 보여 줘요(${r.region_name} 유튜브 기준). 마음에 드는 말은 ＋로 더 펼칠 수 있어요.`;
+    $("kwtSeeds").innerHTML=r.seeds.length?r.seeds.map(t=>`<button class="chip" data-kseed="${esc(t)}" style="cursor:pointer">${esc(t)}</button>`).join(""):'<span class="hint">아직 검색어가 없어요. 아래에 직접 넣어 보세요.</span>';
+    $("kwtSeeds").querySelectorAll("[data-kseed]").forEach(b=>b.onclick=()=>kwtExpand(b.dataset.kseed));}
+  kwtFoot();$("kwtBox").hidden=false;}
+async function kwtExpand(seed){seed=(seed||"").trim();if(!seed)return;if(KWT.sections.some(x=>x.seed===seed)){const e=document.querySelector(`[data-ksec="${CSS.escape(seed)}"]`);if(e)e.scrollIntoView({behavior:"smooth"});return;}
+  const sec={seed,items:null};KWT.sections.unshift(sec);kwtRender();
+  let r=null;try{r=await api.kwtree_expand(KWT.name,seed);}catch(e){}
+  sec.items=(r&&r.ok)?r.items:[];sec.err=(r&&r.ok)?"":((r&&r.error)||"자동완성을 받지 못했어요");kwtRender();}
+function kwtRender(){$("kwtList").innerHTML=KWT.sections.map(sec=>{
+  if(!sec.items)return `<div class="panel stack" data-ksec="${esc(sec.seed)}" style="gap:6px"><b>'${esc(sec.seed)}' 펼치는 중…</b><div class="waiting"><span class="spin"></span><span>자동완성을 글자마다 물어보는 중이에요 (몇 초)</span></div></div>`;
+  if(sec.err||!sec.items.length)return `<div class="panel" data-ksec="${esc(sec.seed)}"><b>'${esc(sec.seed)}'</b> <span class="hint">${esc(sec.err||"연관어가 없어요")}</span></div>`;
+  const G={};sec.items.forEach(it=>{const g=it.person?"사람·채널일 수 있는 말":it.group;(G[g]=G[g]||[]).push(it);});
+  return `<div class="panel stack" data-ksec="${esc(sec.seed)}" style="gap:8px"><div class="row" style="justify-content:space-between"><b>'${esc(sec.seed)}'에서 펼친 말 ${sec.items.length}개</b><button class="lnk" data-kclose="${esc(sec.seed)}">닫기</button></div>`
+    +Object.entries(G).map(([g,L])=>`<div class="stack" style="gap:4px"><span class="hint" style="font-weight:700">${esc(g)}${g.startsWith("사람")?" — 그 사람·채널 영상이 새 채널 찾기에 가장 좋아요":""}</span><div class="row" style="flex-wrap:wrap;gap:6px">`
+      +L.map(it=>{const r=KWT.res[it.term]||{};const on=KWT.pick.has(it.term);
+        const info=r.found==null?(r.checking?" · 확인 중…":""):` · ${r.new_ch?`새 채널 ${r.new_ch}곳`:"새 채널 없음"} · ${r.found}편${r.channel?` · 채널 ${esc(r.channel.name)}`:""}`;
+        return `<span class="chip" style="display:inline-flex;gap:6px;align-items:center;${on?"background:var(--yellow-soft);border-color:#d9b200":""}${it.saved?";opacity:.55":""}"><label style="display:inline-flex;gap:4px;align-items:center;cursor:pointer"><input type="checkbox" data-kpick="${esc(it.term)}" ${on?"checked":""} ${it.saved?"disabled":""}>${esc(it.term)}${it.saved?" (이미 있음)":""}<i class="hint" style="font-style:normal">${info}</i></label><button class="lnk" data-kmore="${esc(it.term)}" title="이 말을 더 펼치기">＋</button></span>`;}).join("")
+      +`</div></div>`).join("")+`</div>`;}).join("");
+  $("kwtList").querySelectorAll("[data-kmore]").forEach(b=>b.onclick=()=>kwtExpand(b.dataset.kmore));
+  $("kwtList").querySelectorAll("[data-kclose]").forEach(b=>b.onclick=()=>{KWT.sections=KWT.sections.filter(x=>x.seed!==b.dataset.kclose);kwtRender();});
+  $("kwtList").querySelectorAll("[data-kpick]").forEach(c=>c.onchange=()=>{const t=c.dataset.kpick;const it=KWT.sections.flatMap(x=>x.items||[]).find(x=>x.term===t)||{};
+    if(c.checked)KWT.pick.set(t,it.person||"");else KWT.pick.delete(t);kwtRender();});
+  kwtFoot();}
+function kwtFoot(){const n=KWT.pick.size;$("kwtN").textContent=`고른 말 ${n}개`+(n>12?" (확인은 12개씩)":"");$("kwtChk").disabled=!n;$("kwtSave").disabled=!n;}
+$("kwtGo").onclick=()=>kwtExpand($("kwtIn").value);$("kwtIn").onkeydown=e=>{if(e.key==="Enter")kwtExpand($("kwtIn").value);};
+$("kwtNo").onclick=()=>{$("kwtBox").hidden=true;};
+$("kwtChk").onclick=async()=>{const terms=[...KWT.pick.keys()].filter(t=>!KWT.res[t]||KWT.res[t].found==null).slice(0,12);if(!terms.length){toast("고른 말은 다 확인했어요");return;}
+  const people={};terms.forEach(t=>{if(KWT.pick.get(t))people[t]=KWT.pick.get(t);});terms.forEach(t=>KWT.res[t]={checking:true});kwtRender();$("kwtChk").disabled=true;
+  let r=null;try{r=await api.kwtree_check(KWT.name,terms,people);}catch(e){}
+  ((r&&r.results)||[]).forEach(x=>KWT.res[x.term]=x);terms.forEach(t=>{if(KWT.res[t]&&KWT.res[t].checking)KWT.res[t]={};});kwtRender();
+  toast(r&&r.ok?"유튜브에서 확인했어요. '새 채널'이 많은 말이 이 시리즈를 넓혀 줘요":"확인하지 못했어요. 잠시 뒤 다시 눌러 주세요");};
+$("kwtSave").onclick=async()=>{const terms=[...KWT.pick.keys()];const chans=terms.map(t=>(KWT.res[t]||{}).channel).filter(Boolean).map(c=>c.url);
+  let r=null;try{r=await api.kwtree_save(KWT.name,terms,chans);}catch(e){}
+  if(!r||!r.ok){$("kwtErr").textContent=(r&&r.error)||"저장하지 못했어요";$("kwtErr").hidden=false;return;}
+  $("kwtBox").hidden=true;state=await api.get_state();
+  if(r.channels_full&&r.channels_full.length)toast(`소재 채널은 8곳까지라 ${r.channels_full.length}곳은 못 넣었어요`,6000);
+  runAnalysis(KWT.name,false,r.added.length?r.added:terms);};
 let sbLegacy="";
 function serOpen(x){sbOld=x?x.name:"";sbDays=(x&&x.days)||30;sbInfo={};
   $("serBoxH").textContent=x?`'${x.name}' 시리즈`:"새 시리즈";$("sbName").value=x?x.name:"";$("sbQ").innerHTML=serQHtml(x||{},"data-q");sbLegacy=(x&&!x.who&&!x.source&&x.desc)||"";
@@ -1534,7 +1595,10 @@ function serOpen(x){sbOld=x?x.name:"";sbDays=(x&&x.days)||30;sbInfo={};
   const ex=(x&&x.examples)||[];
   sbExRender(ex);
   const fr=(x&&x.frames)||[];$("sbFr").innerHTML=[0,1].map(j=>`<input type="text" data-fj="${j}" value="${esc(fr[j]||"")}" placeholder="https://youtu.be/… ${j?"(선택)":""}" aria-label="대본 틀 영상 ${j+1}">`).join("");
-  $("sbFrSt").textContent=x&&x.frame_card?(fr.length?"✓ Claude가 이 영상들에서 대본 틀을 배워 뒀어요. 영상을 바꾸면 다음 기획 때 다시 배워요.":"✓ 지금은 내 채널 인기 영상에서 배운 대본 틀을 써요. 따라 하고 싶은 영상을 넣으면 다음 기획 때 그 영상으로 다시 배워요."):(fr.length?"기획할 때 Claude가 이 영상들의 말하는 방식을 먼저 배워요.":"비워 두면 기획할 때 Claude가 내 채널 인기 영상의 말하는 방식을 먼저 배워요.");
+  const vidOf=u=>((String(u).match(/(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/)||[])[1]||"");
+  const frStale=x&&x.frame_card&&fr.length&&fr.map(vidOf).sort().join()!==((x.frame_from||[]).slice().sort().join());
+  $("sbFrSt").textContent=frStale?"대본 틀 영상을 바꿨어요. 다음 기획 때 Claude가 이 영상으로 틀을 다시 배워요."
+    :x&&x.frame_card?(fr.length?"✓ Claude가 이 영상들에서 대본 틀을 배워 뒀어요. 영상을 바꾸면 다음 기획 때 다시 배워요.":"✓ 지금은 내 채널 인기 영상에서 배운 대본 틀을 써요. 따라 하고 싶은 영상을 넣으면 다음 기획 때 그 영상으로 다시 배워요."):(fr.length?"기획할 때 Claude가 이 영상들의 말하는 방식을 먼저 배워요.":"비워 두면 기획할 때 Claude가 내 채널 인기 영상의 말하는 방식을 먼저 배워요.");
   document.querySelectorAll(".ruleTxt").forEach(e=>e.textContent=RULE());
   sbDaysRender();$("sbErr").hidden=true;$("serBox").hidden=false;setTimeout(()=>{const t=x?$("sbEx").querySelector("input"):$("sbName");if(t)t.focus();},50);}
 const EX_MAX=10;
@@ -1560,7 +1624,9 @@ async function serSave(go){const name=$("sbName").value.trim();
   let r=null;try{r=await api.series_save(item,sbOld);}catch(e){}
   if(!r||!r.ok){$("sbErr").textContent=(r&&r.error)||"저장하지 못했어요";$("sbErr").hidden=false;return;}
   $("serBox").hidden=true;state=await api.get_state();R=state.last||R;if(sbOld&&sbOld!==name&&curF===sbOld)curF=name;
-  if(go){runAnalysis();}else{renderRefs();toast(sbOld?"시리즈를 고쳤어요. '다시 찾기'를 누르면 새 참고 영상으로 찾아요":"시리즈를 더했어요. '다시 찾기'를 누르면 이 시리즈 영상도 찾아요");}}
+  const frChanged=sbOld&&JSON.stringify(frs)!==JSON.stringify(old.frames||[]);
+  if(go){runAnalysis();}else{renderRefs();toast(frChanged?"저장했어요. 대본 틀 영상이 바뀌어서, 다음 기획 때 Claude가 이 영상으로 틀을 다시 배워요"
+    :sbOld?"시리즈를 고쳤어요. '다시 찾기'를 누르면 새 참고 영상으로 찾아요":"시리즈를 더했어요. '다시 찾기'를 누르면 이 시리즈 영상도 찾아요",6000);}}
 $("sbSave").onclick=()=>serSave(false);$("sbGo").onclick=()=>serSave(true);$("sbNo").onclick=()=>$("serBox").hidden=true;
 async function serDelete(name){const n=R&&R.refs?R.refs.filter(r=>r.format===name).length:0;
   if(!await ask(`'${name}' 시리즈를 지울까요?`,(n?`이 시리즈로 찾은 영상 ${n}편도 목록에서 빠져요. `:"")+"이미 만든 기획안은 그대로 남아요."))return;
