@@ -698,6 +698,15 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=n=>n==null?"-":n>=1e8?(n/1e8).toFixed(1).replace(/\.0$/,"")+"억":n>=1e4?(n/1e4).toFixed(1).replace(/\.0$/,"")+"만":n>=1e3?(n/1e3).toFixed(1).replace(/\.0$/,"")+"천":String(n);
 function toast(t,ms){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").hidden=true,ms||Math.max(2600,t.length*90));}
+// Claude 창에 바로 보낸 결과 알리기(261204: 복사→붙여 넣기 안내 대신 버튼 하나로 보내기)
+function sentToast(r,after){if(!r){toast("Claude 앱을 열지 못했어요");return;}
+  if(r.sent){toast("Claude에게 보냈어요."+(after?" "+after:""),6000);return;}
+  if(r.need_permission){permHint();}
+  if(r.copied)toast(r.opened===false?"복사했어요. Claude 앱을 열고 입력창에 붙여 넣어(⌘V / Ctrl+V) 보내 주세요":"복사했어요. 열린 Claude 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요",7000);
+  else if(typeof cpFallback==="function")cpFallback(r.text,"자동 복사가 안 됐어요. 아래 글을 복사(⌘C / Ctrl+C)해서 Claude 입력창에 붙여 넣어 주세요.");}
+function permHint(){if($("permHint"))return;const d=document.createElement("div");d.id="permHint";d.className="warn stack";d.style.cssText="position:fixed;right:20px;bottom:20px;max-width:380px;z-index:60;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.15)";
+  d.innerHTML=`<b>버튼 하나로 Claude에 보내려면 허락이 한 번 필요해요</b><span style="font-size:13.5px;line-height:1.6">시스템 설정 → 개인정보 보호 및 보안 → <b>손쉬운 사용</b>에서 <b>CornBot</b>을 켜 주세요. 켜기 전까지는 복사만 해 드려요.</span><div class="row" style="gap:8px"><button class="btn sm go" id="permGo">설정 열기</button><button class="btn sm" id="permX">닫기</button></div>`;
+  document.body.appendChild(d);$("permGo").onclick=async()=>{try{await api.open_accessibility_settings();}catch(e){}};$("permX").onclick=()=>d.remove();}
 /* 실제 결과 확인: 앱이 '됐다'고 확인한 것만 됐다고 말한다 */
 let cpSrc="";
 function cpFallback(text,why){cpSrc=text;$("cpText").value=text;$("cpMsg").textContent="";$("cpWhy").textContent=why||"아래 글을 직접 복사해 주세요. 글 상자를 한 번 누르면 전체가 선택돼요. 그다음 ⌘C(윈도우는 Ctrl+C)를 누르세요.";$("cpBox").hidden=false;setTimeout(()=>{$("cpText").focus();$("cpText").select();},50);}
@@ -951,8 +960,11 @@ const STEPS=[["me","내 채널과 내 경험 읽기 (영상 대본·소개·링�
 let runOnly="";
 let runExpand=false;
 async function runAnalysis(only,expand){runOnly=typeof only==="string"?only:"";runExpand=!!(expand&&runOnly);show("prog");$("perr").hidden=true;$("progH").textContent=runExpand?`'${runOnly}' 검색어를 10개 넘게 늘리고, 그 검색어로 영상을 더 찾는 중이에요`:runOnly?`'${runOnly}' 시리즈 영상을 더 찾는 중이에요`:"분석하는 중이에요";$("progHint").hidden=false;await api.start(runOnly||null,runExpand);poll();}
-async function poll(){const p=await api.get_progress();const idx=STEPS.findIndex(s=>s[0]===p.step);
-  $("plist").innerHTML=STEPS.map((s,i)=>`<li class="${p.step==="done"||i<idx?"done":i===idx?"now":""}"><span class="dot">${p.step==="done"||i<idx?"✓":""}</span>${s[1]}</li>`).join("");
+// 시리즈 하나만 더 찾을 때(검색어 늘리기 포함)는 내 채널·롤모델을 다시 읽지 않는다 — 그 단계는 보여 주지 않는다(261204)
+const STEPS_ONLY=[["search","이 시리즈 검색어로 영상 찾기"],["bench","찾은 채널 확인"],["pick","기준을 넘은 영상 고르기"]];
+const STEPS_EXPAND=[["kw","참고 영상·지난번 찾은 영상에서 검색어 만들기"],["kwcheck","검색어마다 유튜브에서 새 채널이 걸리는지 확인"]].concat(STEPS_ONLY);
+async function poll(){const p=await api.get_progress();const L=p.expand?STEPS_EXPAND:(p.only&&["me","models"].indexOf(p.step)<0?STEPS_ONLY:STEPS);const idx=L.findIndex(s=>s[0]===p.step);
+  $("plist").innerHTML=L.map((s,i)=>`<li class="${p.step==="done"||i<idx?"done":i===idx?"now":""}"><span class="dot">${p.step==="done"||i<idx?"✓":""}</span>${s[1]}</li>`).join("");
   $("plog").textContent=(p.log||[]).map(l=>l.replace(/https?:\/\/\S+/g,"").replace(/\s{2,}/g," ").trim()).filter(Boolean).join("\n");
   if(p.error){$("perrMsg").textContent=p.error;$("perr").hidden=false;$("progH").textContent="분석을 마치지 못했어요";$("progHint").hidden=true;document.querySelectorAll("#plist .now").forEach(x=>x.classList.remove("now"));return;}
   if(p.result){R=p.result;navOn(true);state=await api.get_state();await loadWeekly();
@@ -1122,8 +1134,7 @@ function renderRole(){renderMe();rcLoad();futureLoad();pdLoad();}
 $("roleEdit").onclick=()=>{fillSetup();show("setup");};
 $("fuBtn").onclick=async()=>{if(!rcState||!rcState.result||!rcState.result.roles){toast("먼저 '점검하기'를 눌러 주세요");return;}
   let r=null;try{r=await api.ask_claude_future();}catch(e){}if(!r){toast("Claude 앱을 열지 못했어요");return;}
-  if(r.copied)toast(r.opened===false?"할 말을 복사했어요. Claude 앱을 직접 열고 입력창에 붙여 넣어 주세요":"할 말을 복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요",6000);
-  else cpFallback(r.text,"자동 복사가 안 됐어요. 아래 글을 복사(⌘C / Ctrl+C)해서 Claude 입력창에 붙여 넣어 주세요.");
+  sentToast(r,"다 쓰면 여기에 저절로 나타나요");
   const n0=FU.length,start=Date.now();clearInterval(fuPoll);
   fuTick=async()=>{if(Date.now()-start>15*60e3){clearInterval(fuPoll);fuTick=null;return;}
     let L=[];try{L=await api.future_list()||[];}catch(e){}if(JSON.stringify(L)!==JSON.stringify(FU)){FU=L;fuCur=0;renderFuture();
@@ -1329,8 +1340,7 @@ function renderPlan(){renderSide();const P=curPlan;const pw=document.querySelect
         $("askC").onclick=async()=>{const b=$("askC");b.disabled=true;let r=null;try{r=await api.ask_claude_plan(v,full());}catch(e){}b.disabled=false;
           if(!r||!r.ok){toast("부탁할 말을 만들지 못했어요. 아래 '직접 하기'로 해 주세요");return;}
           if(r.folder)P.folder=r.folder;P._asked=true;const t0=Date.now()/1000-2;
-          if(!r.copied)cpFallback(r.text,"자동 복사가 안 됐어요. 아래 글을 복사(⌘C / Ctrl+C)해서 Claude 입력창에 붙여 넣어 주세요.");
-          else toast(r.opened?"복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요":"복사했어요. Claude 앱을 직접 열고 입력창에 붙여 넣어 주세요",6000);
+          sentToast(r,"다 쓴 기획안이 여기에 저절로 나타나요");
           $("askWait").innerHTML='<div class="waiting"><span class="spin"></span><span>Claude 입력창에 붙여 넣고 보냈다면, Claude가 다 쓴 기획안이 여기에 저절로 나타나요. (보통 2~5분)</span></div>';watchPlan(P,t0);};
       }else{A.innerHTML=`<p class="warn">Claude 앱 연결이 아직 안 됐어요. <b>설정 → Claude 앱 연결</b>에서 '연결하기'를 누르면, 버튼 한 번으로 Claude가 기획안을 써서 여기에 넣어 줘요. 지금은 아래 '직접 하기'로 할 수 있어요.</p><div><button class="btn sm" data-nav="settings">연결하러 가기</button></div>`;$("manual").open=true;}
       okS();});
@@ -1370,9 +1380,16 @@ function flowStep(P){const F=P.F||{},I=F.idea,C=F.check;
 function flowSig(P){const F=P.F||{};return [!!F.why,F.idea&&F.idea.n,F.idea&&F.idea.kind,F.check&&F.check.for_n,(P.plan||"").length].join("|");}
 function flowWatch(P){clearInterval(flowTimer);flowTimer=setInterval(async()=>{if(curPlan!==P||$("s-plan").hidden){clearInterval(flowTimer);flowTimer=0;return;}
     const before=flowSig(P);await flowLoad(P);if(flowSig(P)!==before){if(P.plan){toast("Claude가 쓴 기획안이 도착했어요");}renderPlan();}
-    else if(P._waitSince&&!P._nudged&&Date.now()-P._waitSince>90e3){P._nudged=true;renderPlan();}},3000);}
+    else{const c=(P.F||{}).claude||{};
+      // Claude가 콘봇 도구를 쓰는 중이거나 방금 썼으면 멈춘 게 아니다. 글을 길게 쓰는 동안은 도구를 안 써서 단계별로 넉넉히 기다린다
+      // (261204 대표 점검: 기획안을 쓰는 중(Save plan 사용 중)인데 90초 만에 '멈춘 것 같아요'가 떴다)
+      const lim={why_wait:300e3,check_wait:240e3,plan_wait:600e3}[P._waitStep]||300e3;
+      const lastAct=c.busy?Date.now():(c.idle!=null?Date.now()-c.idle*1000:0);
+      const since=Math.max(P._waitSince||0,lastAct);
+      if(c.busy&&P._nudged){P._nudged=false;renderPlan();}
+      else if(P._waitSince&&!P._nudged&&!c.busy&&Date.now()-since>lim){P._nudged=true;renderPlan();}}},3000);}
 function flowWaitBox(P,msg){return `<div class="waiting"><span class="spin"></span><span>${msg}</span></div>`
-  +(P._nudged?`<div class="warn stack" style="gap:8px"><span>Claude가 멈춘 것 같아요. Claude 창에 <b>계속</b>이라고 보내 주세요.</span><div><button class="btn sm" id="fNudge">'계속' 복사하고 Claude 열기</button></div></div>`:"");}
+  +(P._nudged?`<div class="warn stack" style="gap:8px"><span>Claude가 한동안 움직이지 않아요. 아래 버튼을 누르면 콘봇이 Claude에게 다시 시도하라고 보내요.</span><div><button class="btn sm go" id="fNudge">Claude에게 다시 시도 요청</button></div></div>`:"");}
 function renderFlow(P,head){const F=P.F||{},W=F.why||{},I=F.idea||{},C=F.check||{};const step=flowStep(P);const v=P.video;let body="";
   if(["why_wait","check_wait","plan_wait"].includes(step)){if(!P._waitSince||P._waitStep!==step){P._waitSince=Date.now();P._waitStep=step;P._nudged=false;}}else{P._waitSince=0;P._waitStep="";}
   if(step==="watch"){body=flowTrack(0)+`<div class="panel stack"><div class="sthead"><span class="num">1</span><h3>원본을 처음부터 끝까지 보기</h3></div>
@@ -1407,7 +1424,7 @@ function renderFlow(P,head){const F=P.F||{},W=F.why||{},I=F.idea||{},C=F.check||
         ${(W.ideas||[]).map((d,k)=>`<button class="sug" data-sug="${k}" aria-pressed="${txt.includes(d.example)}"><b>${esc(d.name)}</b><span>"${esc(d.example)}"</span>${d.why?`<i>${esc(d.why)}</i>`:""}</button>`).join("")}
         ${(W.more||[]).length?`<details><summary class="hint" style="font-weight:700;color:var(--usink)">다른 방법 ${W.more.length}가지 더 보기</summary><p class="hint" style="margin:6px 0 0;line-height:1.8">${W.more.map(esc).join(" · ")}</p></details>`:""}</div>
         <details class="panel" style="padding:12px 16px"><summary style="font-weight:800">왜 이렇게 하나요?</summary><p class="hint" style="margin:8px 0 0;line-height:1.75">같은 내용이면 시청자는 원본을 봐요. 원본에 없는 내용을 하나 이상 더하면 내 영상을 볼 이유가 생겨요. 다음 화면에서 콘봇이 확인해 드려요.</p></details></div></div>`;}
-  else if(step==="check_wait"){body=flowTrack(2)+`<div class="panel stack"><h2 class="disp" style="font-size:26px;margin:0">아이디어를 확인하고 있어요</h2>${flowWaitBox(P,"원본과 비교해서 내 영상에만 있는 내용이 생겼는지 보고 있어요 (보통 1분 안팎)")}</div>`;}
+  else if(step==="check_wait"){body=flowTrack(2)+`<div class="panel stack"><h2 class="disp" style="font-size:26px;margin:0">아이디어를 확인하고 있어요</h2>${flowWaitBox(P,"원본과 비교해서 내 영상에만 있는 내용이 생겼는지 보고 있어요 (보통 1~3분)")}</div>`;}
   else if(step==="check"){const vt={ok:["좋아요!","ok"],almost:["조금만 더 보태면 좋아요","almost"],no:["이대로면 원본을 보는 게 나아요","no"]}[C.verdict]||["확인했어요","ok"];
     body=flowTrack(2)+`<div class="verdict ${vt[1]}"><b>${vt[0]}</b><span>${esc(C.summary||"")}</span></div>
       <div class="fcols"><div class="panel stack" style="min-width:0;gap:10px"><b>원본과 내 영상 비교</b>
@@ -1420,9 +1437,9 @@ function renderFlow(P,head){const F=P.F||{},W=F.why||{},I=F.idea||{},C=F.check||
   const on=(id,f)=>{const e=$(id);if(e)e.onclick=f;};
   on("fWatched",async()=>{const b=$("fWatched");b.disabled=true;let r=null;try{r=await api.flow_start(v);}catch(e){}b.disabled=false;
     if(!r||!r.ok){toast((r&&r.error)||"Claude 앱을 열지 못했어요");return;}P.folder=r.folder;P._started=true;P._copied=r.copied;P._askText=r.text;
-    toast(r.copied?(r.opened?"복사했어요. 열린 Claude 앱 입력창에 붙여 넣고(⌘V / Ctrl+V) 보내 주세요":"복사했어요. Claude 앱을 열고 입력창에 붙여 넣어 주세요"):"자동 복사가 안 됐어요. 화면의 글을 복사해 주세요",7000);renderPlan();});
-  on("fReask",async()=>{let r=null;try{r=await api.flow_start(v);}catch(e){}if(r&&r.ok){P._copied=r.copied;P._askText=r.text;toast(r.copied?"다시 복사했어요. Claude 입력창에 붙여 넣어 주세요":"자동 복사가 안 됐어요");renderPlan();}});
-  on("fNudge",async()=>{let r=null;try{r=await api.flow_nudge();}catch(e){}toast(r&&r.copied?"'계속'을 복사했어요. Claude 입력창에 붙여 넣고 보내 주세요":"Claude 창에 '계속'이라고 직접 보내 주세요",6000);P._waitSince=Date.now();P._nudged=false;renderPlan();});
+    sentToast(r,"잘된 이유가 여기에 저절로 나타나요");renderPlan();});
+  on("fReask",async()=>{let r=null;try{r=await api.flow_start(v);}catch(e){}if(r&&r.ok){P._copied=r.copied;P._askText=r.text;sentToast(r);renderPlan();}});
+  on("fNudge",async()=>{let r=null;try{r=await api.flow_nudge();}catch(e){}sentToast(r,"이어서 하면 여기에 저절로 나타나요");P._waitSince=Date.now();P._nudged=false;renderPlan();});
   on("fToIdea",()=>{P.fstep="idea";renderPlan();setTimeout(()=>{const t=$("story");if(t)t.focus();},50);});
   on("fEdit",()=>{P.fstep="idea";P.story=null;renderPlan();});
   on("fMore",()=>{P.fstep="idea";P.story=null;renderPlan();setTimeout(()=>{const t=$("story");if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length);}},50);});
