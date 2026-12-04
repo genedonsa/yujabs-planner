@@ -185,3 +185,26 @@ def test_role_coach_gets_product_stage(env, monkeypatch):
     member_src = mcp_server.Server.t_check_role_models.__code__.co_consts
     assert any(isinstance(c, str) and "현재 단계 다음부터" in c for c in member_src)
     assert planflow.has_product(planflow.load_product(s))
+
+
+def test_reset_keeps_numbering_and_blocks_stale_check(tmp_path):
+    """261204: 아이디어 다시 쓰기 → 아이디어 단계로, 번호는 이어 가고 옛 확인 결과는 화면에 안 올라간다."""
+    from planner import planflow as PF
+    f = tmp_path
+    PF.submit(f, "첫 번째 아이디어를 길게 적어요", "idea")
+    PF.submit(f, "두 번째 아이디어를 길게 적어요", "idea")  # n=2, 확인 없음 = check_wait에 갇힌 상태
+    n = PF.reset(f, f / "이전 기획안", "x")
+    assert n == 2 and PF.state(f)["idea"] is None and PF.state(f)["check"] is None
+    assert (f / "이전 기획안" / "아이디어_x.json").exists()
+    assert PF.wait(f, 1, timeout=0.01) == {}  # 표시만 남은 건 새 아이디어로 치지 않는다
+    c = PF.save_check(f, {"verdict": "ok", "summary": "옛 확인", "flow": [{"text": "a"}]}, 2)  # Claude가 뒤늦게 옛 아이디어 확인을 저장
+    assert c.get("stale") and PF.state(f)["check"] is None
+    d = PF.submit(f, "새로 쓴 아이디어를 길게 적어요", "idea")
+    assert d["n"] == 3 and PF.wait(f, 2, timeout=0.01)["n"] == 3  # 옛 after(2)로 기다리던 Claude도 받는다
+    PF.save_check(f, {"verdict": "ok", "summary": "새 확인", "flow": [{"text": "a"}]}, 3)
+    assert PF.state(f)["check"]["for_n"] == 3
+
+
+def test_reset_on_empty_folder(tmp_path):
+    from planner import planflow as PF
+    assert PF.reset(tmp_path, tmp_path / "a", "x") == 0 and PF.state(tmp_path)["idea"] is None
