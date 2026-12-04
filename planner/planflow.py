@@ -109,7 +109,10 @@ def _write(p: Path, d: dict) -> None:
 def state(folder: Path) -> dict:
     f = Path(folder)
     plan = f / "기획안.md"
-    return {"folder": str(f), "why": _read(f / "잘된이유.json") or None, "idea": _read(f / "아이디어.json") or None,
+    idea = _read(f / "아이디어.json") or None
+    if idea and idea.get("kind") == "reset":  # '처음부터 다시' 표시만 남은 상태 = 아이디어 없음
+        idea = None
+    return {"folder": str(f), "why": _read(f / "잘된이유.json") or None, "idea": idea,
             "check": _read(f / "확인.json") or None,
             "plan": plan.read_text(encoding="utf-8") if plan.exists() else "",
             "plan_mtime": plan.stat().st_mtime if plan.exists() else 0}
@@ -173,8 +176,28 @@ def submit(folder: Path, text: str, kind: str = "idea") -> dict:
 def save_check(folder: Path, check: dict, n: int) -> dict:
     c = norm_check(check)
     c["for_n"] = int(n or 0)
+    cur = _read(Path(folder) / "아이디어.json")
+    if cur and (cur.get("kind") == "reset" or int(cur.get("n") or 0) != c["for_n"]):
+        c["stale"] = True  # 회원이 그사이 아이디어를 다시 쓰기로 했거나 새 아이디어를 보냈다 → 옛 확인 결과는 화면에 올리지 않는다
+        return c
     _write(Path(folder) / "확인.json", c)
     return c
+
+
+def reset(folder: Path, archive: Path, stamp: str) -> int:
+    """아이디어·확인 결과를 archive로 옮기고 '내 아이디어' 단계부터 다시. 번호(n)는 이어 간다 —
+    Claude가 wait_member(after=옛 n)로 기다리고 있어도 새 아이디어(n+1)를 받을 수 있게.
+    (261204 대표 점검: 예전 다시 만들기가 남긴 아이디어 기록 때문에 '아이디어를 확인하고 있어요'에서 빠져나올 수 없었다)"""
+    f = Path(folder)
+    n = int(_read(f / "아이디어.json").get("n") or 0)
+    for name in ("아이디어.json", "확인.json"):
+        q = f / name
+        if q.exists():
+            archive.mkdir(exist_ok=True)
+            q.rename(archive / f"{q.stem}_{stamp}.json")
+    if n:
+        _write(f / "아이디어.json", {"n": n, "kind": "reset", "text": "", "ts": time.time()})
+    return n
 
 
 def wait(folder: Path, after: int, timeout: float = 40, step: float = 1.0) -> dict:
@@ -183,7 +206,7 @@ def wait(folder: Path, after: int, timeout: float = 40, step: float = 1.0) -> di
     end = time.time() + timeout
     while True:
         d = _read(f)
-        if int(d.get("n") or 0) > int(after or 0):
+        if int(d.get("n") or 0) > int(after or 0) and d.get("kind") != "reset":
             return d
         if time.time() >= end:
             return {}

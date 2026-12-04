@@ -729,9 +729,12 @@ class Server:
     def t_save_idea_check(self, a):
         from . import planflow
         try:
-            planflow.save_check(self._flow_dir(a["video"]), _jsonish(a.get("check")) or {}, int(a.get("n") or 0))
+            c = planflow.save_check(self._flow_dir(a["video"]), _jsonish(a.get("check")) or {}, int(a.get("n") or 0))
         except ValueError as e:
             raise Need(str(e))
+        if c.get("stale"):
+            return {"saved": False, "next": f"회원이 그사이 아이디어를 다시 쓰기로 해서 이 확인 결과는 화면에 올리지 않았어요. 대화에 아무것도 쓰지 말고 "
+                                             f"wait_member(video, after={int(a.get('n') or 0)})로 새 아이디어를 기다리세요."}
         return {"saved": True, "next": f"콘봇 화면에 확인 결과가 떴어요. 바로 wait_member(video, after={int(a.get('n') or 0)})를 부르세요."}
 
     def t_save_plan(self, a):
