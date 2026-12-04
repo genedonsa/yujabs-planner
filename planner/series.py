@@ -122,7 +122,10 @@ def normalize(items, mode_keys=None) -> list[dict]:
         out.append({"name": name, "desc": desc, "who": who, "source": src, "action": act, "days": snap_days(it),
                     "examples": [u for u in _clean_list(it.get("examples"), 10) if re.search(r"youtu\.?be", u)],
                     "channels": _clean_list(it.get("channels"), 8),
-                    "keywords": _clean_list(it.get("keywords"), 24),
+                    # 검색어 늘리기를 여러 번 눌러도 새 검색어가 잘려 나가지 않게 40개까지(261204: 24개에서 잘려 세 번째부터 안 늘었다)
+                    "keywords": _clean_list(it.get("keywords"), 40),
+                    "kw_seeds_used": _clean_list(it.get("kw_seeds_used"), 30),
+                    "kw_auto": _clean_list(it.get("kw_auto"), 60),  # 콘봇이 늘린 검색어(회원이 넣은 것과 구분 — 넘치면 이것부터 밀려남)
                     # 대본 틀: 이 시리즈를 '어떻게 말할지' 배울 영상(레퍼런스와 별개)과, Claude가 그 영상에서 뽑아 둔 틀 카드
                     "frames": [u for u in _clean_list(it.get("frames"), 10) if re.search(r"youtu\.?be", u)][:FRAME_MAX],
                     "frame_card": str(it.get("frame_card") or "").strip()[:6000],

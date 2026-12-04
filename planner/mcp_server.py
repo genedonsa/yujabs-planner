@@ -2051,7 +2051,28 @@ def _image(path) -> dict | None:
         return None
 
 
+def _activity(name: str, start: float, end: float | None) -> None:
+    """Claude가 콘봇 도구를 쓰는 중인지 콘봇 창이 알 수 있게(대기 화면이 '멈춘 것 같아요'를 잘못 띄우지 않게)."""
+    try:
+        import time as _t
+        from .engine import HOME
+        (HOME / "claude_activity.json").write_text(json.dumps({"tool": name, "start": start, "end": end, "at": _t.time()}),
+                                                   encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def call(srv: Server, name: str, args: dict) -> dict:
+    import time as _t
+    t0 = _t.time()
+    _activity(name, t0, None)
+    try:
+        return _call(srv, name, args)
+    finally:
+        _activity(name, t0, _t.time())
+
+
+def _call(srv: Server, name: str, args: dict) -> dict:
     fn = getattr(srv, f"t_{name}", None)
     if fn is None:
         return {"isError": True, "content": [{"type": "text", "text": f"콘봇에 '{name}' 도구가 없어요."}]}

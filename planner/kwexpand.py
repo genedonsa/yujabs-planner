@@ -62,16 +62,20 @@ def _short_enough(t: str) -> bool:
     return 2 <= len(t) <= 40 and len(t.split()) <= 6
 
 
-def candidates(metas: list[dict], series: dict, region: str, log=lambda m: None, search=None, suggest_fn=suggest) -> tuple[list[dict], set]:
-    """검색어 후보 [{term, from}]와 시리즈 주제 말(core)."""
+def candidates(metas: list[dict], series: dict, region: str, log=lambda m: None, search=None, suggest_fn=suggest,
+               found_titles: list[str] | None = None, used: list[str] | None = None, used_seeds: list[str] | None = None) -> tuple[list[dict], set]:
+    """검색어 후보 [{term, from}]와 시리즈 주제 말(core).
+    found_titles: 지난번 이 시리즈로 찾은 영상 제목(참고 영상 다음 출발점 — 누를 때마다 새 채널 쪽으로 넓어지게)
+    used: 이미 검색해 본 말(다시 넣지 않음), used_seeds: 지난번 자동완성 출발점(이번엔 다른 말로 출발)"""
     from . import collect
     search = search or collect.search
     source = series.get("source") or ""
     titles = [m.get("title") or "" for m in metas]
     base = KW.series_terms(metas, [], source, limit=14)
     core = KW.core_words(titles, source) or KW.topic_words([b["term"] for b in base] + titles + [source])
-    have = {_key(k) for k in series.get("keywords") or []}
-    bags = {_bag(k) for k in series.get("keywords") or []}
+    old_kw = list(series.get("keywords") or []) + list(used or [])
+    have = {_key(k) for k in old_kw}
+    bags = {_bag(k) for k in old_kw}
     out, seen = [], set(have)
 
     def add(t, src):
@@ -88,8 +92,18 @@ def candidates(metas: list[dict], series: dict, region: str, log=lambda m: None,
     for b in base:
         if b["from"] != "예시 원래 제목":
             add(b["term"], b["from"])
-    seeds = [c["term"] for c in out if len(c["term"].split()) <= 4][:5] or list(series.get("keywords") or [])[:3]
-    if source.strip() and _short_enough(source.strip()):
+    # 지난번에 찾은 영상들의 제목 구절(참고 영상과 비슷한 다른 채널이 쓰는 말 — 같은 버튼을 다시 눌러도 새 쪽으로 넓어진다)
+    for t in (found_titles or [])[:20]:
+        if KW.on_topic(t, core):
+            for ph in KW.title_phrases(t)[:2]:
+                if KW.on_topic(ph, core):
+                    add(ph, "지난번 찾은 영상 제목")
+    done_seeds = {_key(x) for x in used_seeds or []}
+    # 출발점: 이번 후보 + 지난번에 늘린 검색어(그 검색어의 자동완성 = 더 구체적인 말 → 다른 채널)
+    pool = [c["term"] for c in out if len(c["term"].split()) <= 4] + \
+        [k for k in (series.get("kw_auto") or []) if len(k.split()) <= 4]
+    seeds = [t for t in pool if _key(t) not in done_seeds][:5] or pool[:5] or list(series.get("keywords") or [])[:3]
+    if source.strip() and _short_enough(source.strip()) and _key(source.strip()) not in done_seeds:
         seeds = [source.strip()] + seeds
     log(f"유튜브 자동완성에서 사람들이 실제로 치는 검색어를 모으는 중… (기준 {len(seeds)}개)")
     asked = set()
@@ -118,13 +132,17 @@ def candidates(metas: list[dict], series: dict, region: str, log=lambda m: None,
             for ph in KW.title_phrases(t)[:2]:
                 if KW.on_topic(ph, core):
                     add(ph, "비슷한 영상 제목")
+    candidates.seeds = seeds  # type: ignore[attr-defined]  # 이번 출발점(다음엔 다른 말로)
     return out, core
 
 
-def check(cands: list[dict], core: set, region: str, days: int, log=lambda m: None, search=None) -> list[dict]:
-    """후보마다 유튜브에서 한 번 검색해, 주제에 맞는 영상이 몇 편 걸리는지 센다(found)."""
+def check(cands: list[dict], core: set, region: str, days: int, log=lambda m: None, search=None,
+          known_channels: set | None = None) -> list[dict]:
+    """후보마다 유튜브에서 한 번 검색해, 주제에 맞는 영상이 몇 편 걸리는지(found)와
+    그중 이 시리즈에서 아직 못 본 채널이 몇 곳인지(new_ch) 센다. 새 채널을 데려오는 검색어가 먼저."""
     from . import collect
     search = search or collect.search
+    known = set(known_channels or ())
     todo = cands[:MAX_CHECK]
     log(f"후보 {len(todo)}개를 유튜브에서 하나씩 검색해 보는 중… (1분 안팎)")
 
@@ -133,8 +151,10 @@ def check(cands: list[dict], core: set, region: str, days: int, log=lambda m: No
             vids = search(c["term"], n=12, days=max(30, min(int(days or 90), 365)), region=region)
         except Exception:  # noqa: BLE001
             return {**c, "found": None}
-        ts = [getattr(v, "title", "") or (v.get("title") if isinstance(v, dict) else "") for v in vids]
-        return {**c, "found": sum(1 for t in ts if KW.on_topic(t, core))}
+        g = lambda v, k: getattr(v, k, None) if not isinstance(v, dict) else v.get(k)  # noqa: E731
+        hit = [v for v in vids if KW.on_topic(g(v, "title") or "", core)]
+        chans = {g(v, "channel_id") for v in hit if g(v, "channel_id")}
+        return {**c, "found": len(hit), "new_ch": len(chans - known)}
 
     with ThreadPoolExecutor(4) as ex:
         return list(ex.map(one, todo))
@@ -142,7 +162,7 @@ def check(cands: list[dict], core: set, region: str, days: int, log=lambda m: No
 
 def pick(checked: list[dict], want: int = WANT) -> list[dict]:
     """잘 걸리는 순서로 고른다. 2편 이상 걸린 것 → 1편 → 검색이 막혀 못 확인한 것 순으로 채워 want개를 맞춘다."""
-    good = sorted([c for c in checked if (c.get("found") or 0) >= 2], key=lambda c: -c["found"])
+    good = sorted([c for c in checked if (c.get("found") or 0) >= 2], key=lambda c: (-(c.get("new_ch") or 0), -c["found"]))
     one = [c for c in checked if c.get("found") == 1]
     unk = [c for c in checked if c.get("found") is None]
     out = good[:max(want, min(len(good), 14))]
@@ -154,7 +174,23 @@ def pick(checked: list[dict], want: int = WANT) -> list[dict]:
     return out
 
 
-def expand(name: str, log=lambda m: None, want: int = WANT, search=None, suggest_fn=suggest, transcript=None) -> dict:
+def _previous(name: str, home) -> tuple[list[str], set, list[str]]:
+    """지난 결과에서 이 시리즈로 찾은 영상 제목(조회 배수 높은 순)·이미 본 채널·이미 검색한 말."""
+    try:
+        d = json.loads((home / "last_result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], set(), []
+    refs = [r for r in d.get("refs") or [] if isinstance(r, dict) and r.get("format") == name]
+    refs.sort(key=lambda r: -(r.get("ratio") or 0))
+    titles = [str(r.get("orig_title") or r.get("title") or "") for r in refs if r.get("title")]
+    known = {r.get("channel_id") for r in refs if r.get("channel_id")}
+    ser = next((x for x in d.get("series") or [] if isinstance(x, dict) and x.get("name") == name), {})
+    used = [t.get("term") for t in ser.get("search_terms") or [] if isinstance(t, dict) and t.get("term")]
+    return titles, known, used
+
+
+def expand(name: str, log=lambda m: None, want: int = WANT, search=None, suggest_fn=suggest, transcript=None,
+           step=lambda k: None) -> dict:
     """시리즈 하나의 검색어를 늘려 저장한다. 돌려주는 값: {ok, added:[{term,from,found}], keywords, error}"""
     from . import collect, run as R, series as SR
     from .engine import HOME
@@ -165,8 +201,10 @@ def expand(name: str, log=lambda m: None, want: int = WANT, search=None, suggest
         return {"ok": False, "error": f"'{name}' 시리즈를 찾지 못했어요."}
     if not x.get("examples") and not x.get("keywords") and not (x.get("source") or "").strip():
         return {"ok": False, "error": "이 시리즈엔 참고 영상이 없어요. '참고 영상 더 넣기'로 소재로 쓰고 싶은 영상 링크를 먼저 넣어 주세요."}
+    prev_titles, known, used = _previous(name, HOME)
     metas = []
     for i, url in enumerate((x.get("examples") or [])[:4]):
+        step("kw")
         log(f"참고 영상 {i + 1}편의 제목·태그·자막을 읽는 중…")
         try:
             t = transcript(url)
@@ -178,13 +216,24 @@ def expand(name: str, log=lambda m: None, want: int = WANT, search=None, suggest
     titles = [m["title"] for m in metas if m["title"]]
     overseas = bool(titles) and not any(_hangul(t) for t in titles)
     region = "US" if overseas else "KR"
-    cands, core = candidates(metas, x, region, log, search, suggest_fn)
+    if prev_titles:
+        log(f"지난번 이 시리즈로 찾은 영상 {len(prev_titles)}편의 제목에서도 검색어를 찾아요(아직 못 본 채널 쪽으로).")
+    cands, core = candidates(metas, x, region, log, search, suggest_fn, found_titles=prev_titles, used=used,
+                             used_seeds=x.get("kw_seeds_used") or [])
     if not cands:
         return {"ok": False, "error": "검색어 후보를 찾지 못했어요. 참고 영상을 1~2편 더 넣고 다시 눌러 주세요."}
-    chosen = pick(check(cands, core, region, x.get("days") or 90, log, search), want)
-    new_kw = list(x.get("keywords") or []) + [c["term"] for c in chosen]
-    SR.upsert(s, {**x, "keywords": new_kw}, name, HOME)
+    step("kwcheck")
+    chosen = pick(check(cands, core, region, x.get("days") or 90, log, search, known_channels=known), want)
+    # 새 검색어를 앞에 둔다: 다음 찾기에서 먼저 쓰이고, 40개를 넘으면 오래된 자동 검색어부터 밀려난다
+    fresh = [c["term"] for c in chosen]
+    auto = {_key(k) for k in x.get("kw_auto") or []}
+    rest = [k for k in (x.get("keywords") or []) if _key(k) not in {_key(t) for t in fresh}]
+    mine = [k for k in rest if _key(k) not in auto]  # 회원이 넣은 검색어는 늘 남긴다
+    new_kw = (mine + fresh + [k for k in rest if _key(k) in auto])[:40]
+    seeds_used = (list(x.get("kw_seeds_used") or []) + list(getattr(candidates, "seeds", []) or []))[-30:]
+    SR.upsert(s, {**x, "keywords": new_kw, "kw_seeds_used": seeds_used,
+                  "kw_auto": (fresh + list(x.get("kw_auto") or []))[:60]}, name, HOME)
     R.save_settings(s)
     saved = next((y for y in SR.load(R.load_settings()) if y["name"] == name), {})
     log(f"검색어 {len(chosen)}개를 더했어요.")
-    return {"ok": True, "added": chosen, "keywords": saved.get("keywords") or new_kw, "region": region}
+    return {"ok": True, "added": chosen, "keywords": saved.get("keywords") or new_kw, "region": region, "fresh": fresh}

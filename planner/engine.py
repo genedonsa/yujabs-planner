@@ -229,8 +229,30 @@ def _same_channel(a: str, b: str) -> bool:
     return bool(a and b) and norm(a) == norm(b)
 
 
+def _me_roles_cache(s: dict, max_age: float = 3 * 86400) -> dict | None:
+    import time as _t
+    try:
+        d = json.loads((HOME / "cache_me_roles.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if _t.time() - float(d.get("at") or 0) > max_age or d.get("role_models") != list(s.get("role_models", [])) \
+            or d.get("my_channel") != s.get("my_channel", ""):
+        return None
+    return d if d.get("me") and isinstance(d.get("groups"), list) else None
+
+
+def _save_me_roles(s: dict, me: dict, roles: list, groups: list) -> None:
+    import time as _t
+    try:
+        (HOME / "cache_me_roles.json").write_text(json.dumps(
+            {"at": _t.time(), "role_models": list(s.get("role_models", [])), "my_channel": s.get("my_channel", ""),
+             "me": me, "roles": roles, "groups": groups}, ensure_ascii=False, default=str), encoding="utf-8")
+    except (OSError, TypeError, ValueError):
+        pass
+
+
 def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], None] = lambda k: None,
-            only: str | None = None) -> dict:
+            only: str | None = None, fresh: list[str] | None = None) -> dict:
     """only=시리즈 이름이면 '이 시리즈 더 찾기': 그 시리즈만 더 깊게(검색어 20개·검색마다 40편·두 가지 정렬) 찾고,
     다른 시리즈 영상은 지난 결과 그대로 둔다."""
     if not access.check_saved(s):
@@ -264,14 +286,26 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
              "min_views": min([c["min_views"]] + [v["min_views"] for v in crit_of.values()]),
              "ratio": min([c["ratio"]] + [v["ratio"] for v in crit_of.values()]), "region": "all"}
 
-    step("me"); log("내 채널과 내 경험을 읽는 중…")
-    me = learn_me(s, log)
-
-    step("models")
-    roles, channel_vids, titles = [], {}, list(me["titles"])
-    groups = [list(me["titles"])]
-    failed_roles = []
-    for url in s.get("role_models", []):
+    # '이 시리즈 더 찾기·검색어 늘리기'에는 내 채널·롤모델을 다시 읽을 필요가 없다(261204 대표 점검: 누를 때마다
+    # '내 채널과 내 경험 읽기'·'롤모델 채널 읽기'로 시간이 걸렸다). 최근(3일 안) 읽은 것을 그대로 쓴다.
+    cached = _me_roles_cache(s) if only else None
+    channel_vids: dict = {}
+    if cached:
+        me, roles, groups = cached["me"], cached["roles"], cached["groups"]
+        titles = [t for g in groups for t in g]
+        failed_roles = []
+        step("search")
+        log("내 채널·롤모델은 지난번에 읽은 것을 그대로 써요(이 시리즈 영상만 더 찾아요).")
+        role_urls: list = []
+    else:
+        step("me"); log("내 채널과 내 경험을 읽는 중…")
+        me = learn_me(s, log)
+        step("models")
+        roles, titles = [], list(me["titles"])
+        groups = [list(me["titles"])]
+        failed_roles = []
+        role_urls = list(s.get("role_models", []))
+    for url in role_urls:
         log(f"롤모델 채널 읽는 중: {url}")
         try:
             ch, vids = collect.channel_videos(url, 60)
@@ -289,6 +323,8 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
 
     if not roles and failed_roles:
         raise RuntimeError("롤모델 채널을 하나도 읽지 못했어요. 주소가 맞는지 확인해 주세요: " + ", ".join(failed_roles[:3]))
+    if not cached:
+        _save_me_roles(s, me, roles, groups)
     anchor = anchor_word(groups[1:] or groups)  # 롤모델 제목 기준 분야 대표 말
     from .discover import YOUTUBE_FIELD_WORDS
     yt_field = anchor in ("유튜브", "youtube", "유튜버")
@@ -367,6 +403,10 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         # 시리즈 이름은 예시 영상·검색어가 없을 때만 검색어로 쓴다(이름은 '해외 사례 소개'처럼 검색에 약한 말이 많음)
         from . import keywords as KW
         x["search_terms"] = KW.series_terms(x.pop("_ex_meta", []), x["keywords"], x.get("source") or "", limit=20 if only else KW.MAX_TERMS)
+        if fresh and only and x["name"] == only:  # 방금 늘린 검색어는 빠짐없이 먼저 검색한다(전엔 다른 출처와 번갈아 골라 절반이 안 쓰였다)
+            fk = {t.lower() for t in fresh}
+            x["search_terms"] = [{"term": t, "from": "새로 늘린 검색어"} for t in fresh] + \
+                [t for t in x["search_terms"] if t["term"].lower() not in fk][:8]
         if not x["search_terms"]:
             x["search_terms"] = [{"term": x["name"], "from": "시리즈 이름"}]
         log(f"시리즈 '{x['name']}' 검색어 {len(x['search_terms'])}개: " + ", ".join(f"{t['term']}({t['from']})" for t in x["search_terms"]))

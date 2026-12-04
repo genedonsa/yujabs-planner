@@ -80,11 +80,13 @@ def _mac_copy(text: str) -> bool:
 
 
 def _mac_read() -> str:
+    # pbpaste가 정상으로 끝났는데 비어 있으면 클립보드에 글이 없는 것(캡처 사진 등)이다. 그때 맥 클립보드를 직접(ctypes) 읽으면
+    # 화면 스레드가 아닌 곳에서 AppKit을 불러 콘봇이 통째로 꺼질 수 있다(261204: 화면 캡처를 복사한 뒤 콘봇 창으로 돌아오면
+    # '복사한 링크 확인'이 돌면서 튕김) → pbpaste 자체가 실패했을 때만 직접 읽는다.
     try:
-        r = subprocess.run(["/usr/bin/pbpaste"], capture_output=True, env=_ENV, timeout=10)
-        out = r.stdout.decode("utf-8", "replace")
-        if out:
-            return out
+        r = subprocess.run(["/usr/bin/pbpaste", "-Prefer", "txt"], capture_output=True, env=_ENV, timeout=10)
+        if r.returncode == 0:
+            return r.stdout.decode("utf-8", "replace")
     except Exception:  # noqa: BLE001
         pass
     try:
