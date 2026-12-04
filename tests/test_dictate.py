@@ -44,3 +44,17 @@ def test_cancel(monkeypatch):
 def test_friendly():
     assert "마이크 사용이 허용" in D.friendly("AVFoundation: not authorized")
     assert "찾지 못했어요" in D.friendly("Error opening input: No such device")
+
+
+def test_live_cut_point_splits_at_pause():
+    """261204: 말하는 동안 쉼에서 끊어 그때그때 글로 옮긴다."""
+    import numpy as np
+    sr = 16000
+    rng = np.random.default_rng(0)
+    speech = lambda s: rng.normal(0, 0.2, int(s * sr))  # noqa: E731
+    quiet = lambda s: rng.normal(0, 0.0005, int(s * sr))  # noqa: E731
+    x = np.concatenate([speech(3), quiet(0.6), speech(2)]).astype(np.float32)
+    c = D._cut_point(x)
+    assert c is not None and 3.0 * sr < c < 3.6 * sr
+    assert D._cut_point(speech(1.0).astype(np.float32)) is None          # 2초 전엔 안 자름
+    assert D._cut_point(speech(13).astype(np.float32)) == 12 * sr          # 쉼 없이 길면 12초에서
