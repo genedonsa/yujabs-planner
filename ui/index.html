@@ -1409,6 +1409,11 @@ function flowWatch(P){clearInterval(flowTimer);flowTimer=setInterval(async()=>{i
       else if(P._waitSince&&!P._nudged&&!c.busy&&Date.now()-since>lim){P._nudged=true;renderPlan();}}},3000);}
 function flowWaitBox(P,msg){return `<div class="waiting"><span class="spin"></span><span>${msg}</span></div>`
   +(P._nudged?`<div class="warn stack" style="gap:8px"><span>Claude가 한동안 움직이지 않아요. 아래 버튼을 누르면 콘봇이 Claude에게 다시 시도하라고 보내요.</span><div><button class="btn sm go" id="fNudge">Claude에게 다시 시도 요청</button></div></div>`:"");}
+// 기다리는 화면에서도 언제든 '내 아이디어' 단계로 돌아갈 수 있게(261204 대표 점검: 확인 화면에 갇혀 업데이트해도 안 빠져나갔다)
+function flowBackRow(msg,label){return `<div class="row" style="justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:12px;margin-top:4px"><span class="hint" style="font-size:13px">${msg}</span><button class="btn sm" id="fBack">${label}</button></div>`;}
+async function flowBackToIdea(P){const oldIdea=((P.F||{}).idea||{}).text||P.story||"";let r=null;try{r=await api.flow_restart(P.video);}catch(e){}
+  if(!r||!r.ok){toast((r&&r.error)||"되돌리지 못했어요");return false;}
+  P.plan="";P._mt=0;await flowLoad(P);P.fstep="idea";P.story=oldIdea||null;renderPlan();sentToast(r,"새 아이디어를 보내면 Claude가 다시 확인해요");return true;}
 function renderFlow(P,head){const F=P.F||{},W=F.why||{},I=F.idea||{},C=F.check||{};const step=flowStep(P);const v=P.video;let body="";
   if(["why_wait","check_wait","plan_wait"].includes(step)){if(!P._waitSince||P._waitStep!==step){P._waitSince=Date.now();P._waitStep=step;P._nudged=false;}}else{P._waitSince=0;P._waitStep="";}
   if(step==="watch"){body=flowTrack(0)+`<div class="panel stack"><div class="sthead"><span class="num">1</span><h3>원본을 처음부터 끝까지 보기</h3></div>
@@ -1443,7 +1448,7 @@ function renderFlow(P,head){const F=P.F||{},W=F.why||{},I=F.idea||{},C=F.check||
         ${(W.ideas||[]).map((d,k)=>`<button class="sug" data-sug="${k}" aria-pressed="${txt.includes(d.example)}"><b>${esc(d.name)}</b><span>"${esc(d.example)}"</span>${d.why?`<i>${esc(d.why)}</i>`:""}</button>`).join("")}
         ${(W.more||[]).length?`<details><summary class="hint" style="font-weight:700;color:var(--usink)">다른 방법 ${W.more.length}가지 더 보기</summary><p class="hint" style="margin:6px 0 0;line-height:1.8">${W.more.map(esc).join(" · ")}</p></details>`:""}</div>
         <details class="panel" style="padding:12px 16px"><summary style="font-weight:800">왜 이렇게 하나요?</summary><p class="hint" style="margin:8px 0 0;line-height:1.75">같은 내용이면 시청자는 원본을 봐요. 원본에 없는 내용을 하나 이상 더하면 내 영상을 볼 이유가 생겨요. 다음 화면에서 콘봇이 확인해 드려요.</p></details></div></div>`;}
-  else if(step==="check_wait"){body=flowTrack(2)+`<div class="panel stack"><h2 class="disp" style="font-size:26px;margin:0">아이디어를 확인하고 있어요</h2>${flowWaitBox(P,"원본과 비교해서 내 영상에만 있는 내용이 생겼는지 보고 있어요 (보통 1~3분)")}</div>`;}
+  else if(step==="check_wait"){body=flowTrack(2)+`<div class="panel stack"><h2 class="disp" style="font-size:26px;margin:0">아이디어를 확인하고 있어요</h2>${flowWaitBox(P,"원본과 비교해서 내 영상에만 있는 내용이 생겼는지 보고 있어요 (보통 1~3분)")}${flowBackRow("아이디어를 바꾸고 싶으면 다시 쓸 수 있어요. 지금 확인 중인 건 멈추고, 쓴 글은 입력 칸에 그대로 남아요.","아이디어 다시 쓰기")}</div>`;}
   else if(step==="check"){const vt={ok:["좋아요!","ok"],almost:["조금만 더 보태면 좋아요","almost"],no:["이대로면 원본을 보는 게 나아요","no"]}[C.verdict]||["확인했어요","ok"];
     body=flowTrack(2)+`<div class="verdict ${vt[1]}"><b>${vt[0]}</b><span>${esc(C.summary||"")}</span></div>
       <div class="fcols"><div class="panel stack" style="min-width:0;gap:10px"><b>원본과 내 영상 비교</b>
@@ -1451,7 +1456,7 @@ function renderFlow(P,head){const F=P.F||{},W=F.why||{},I=F.idea||{},C=F.check||
       <div class="stack" style="gap:12px">${(C.flow||[]).length?`<div class="panel stack" style="gap:6px"><b>콘봇이 정리한 내 영상 순서</b><ol class="flowl">${C.flow.map(x=>`<li>${esc(x.text)}${x.find?"<em>자료 찾아옴</em>":""}${x.mine?"<em>내 기록</em>":""}</li>`).join("")}</ol>${C.flow.some(x=>x.find)?`<span class="hint" style="font-size:12.5px">'자료 찾아옴'은 Claude가 통계·인터뷰·사례를 찾아 출처와 함께 채워요.</span>`:""}</div>`:""}
         ${C.ask?`<div class="panel stack" style="background:var(--soft);border:0;gap:8px"><b>더 말하면 좋아지는 것${C.verdict==="ok"?" (선택)":""}</b><span style="font-size:14px;line-height:1.6">${esc(C.ask)}</span><div><button class="btn sm" id="fMore">더 말하기</button></div></div>`:""}</div></div>
       <div class="row" style="justify-content:space-between"><button class="btn" id="fEdit">아이디어 고치기</button><button class="btn ${C.verdict==="no"?"":"go"}" id="fMake">기획안 만들기</button></div>`;}
-  else if(step==="plan_wait"){body=flowTrack(3)+`<div class="panel stack"><h2 class="disp" style="font-size:26px;margin:0">Claude가 기획안과 대본을 쓰고 있어요</h2>${flowWaitBox(P,"확인한 순서대로 쓰고, 찾아올 자료가 있으면 출처와 함께 넣어요 (보통 3~6분)")}</div>`;}
+  else if(step==="plan_wait"){body=flowTrack(3)+`<div class="panel stack"><h2 class="disp" style="font-size:26px;margin:0">Claude가 기획안과 대본을 쓰고 있어요</h2>${flowWaitBox(P,"확인한 순서대로 쓰고, 찾아올 자료가 있으면 출처와 함께 넣어요 (보통 3~6분)")}${flowBackRow("기획안을 쓰기 전에 아이디어를 바꾸고 싶으면 처음부터 다시 할 수 있어요. 쓴 글은 입력 칸에 그대로 남아요.","아이디어부터 다시 하기")}</div>`;}
   $("planBody").innerHTML=head+body;
   const on=(id,f)=>{const e=$(id);if(e)e.onclick=f;};
   on("fWatched",async()=>{const b=$("fWatched");b.disabled=true;let r=null;try{r=await api.flow_start(v);}catch(e){}b.disabled=false;
@@ -1459,6 +1464,7 @@ function renderFlow(P,head){const F=P.F||{},W=F.why||{},I=F.idea||{},C=F.check||
     sentToast(r,"잘된 이유가 여기에 저절로 나타나요");renderPlan();});
   on("fReask",async()=>{let r=null;try{r=await api.flow_start(v);}catch(e){}if(r&&r.ok){P._copied=r.copied;P._askText=r.text;sentToast(r);renderPlan();}});
   on("fNudge",async()=>{let r=null;try{r=await api.flow_nudge();}catch(e){}sentToast(r,"이어서 하면 여기에 저절로 나타나요");P._waitSince=Date.now();P._nudged=false;renderPlan();});
+  on("fBack",async()=>{const b=$("fBack");b.disabled=true;await flowBackToIdea(P);const e=$("fBack");if(e)e.disabled=false;});
   on("fToIdea",()=>{P.fstep="idea";renderPlan();setTimeout(()=>{const t=$("story");if(t)t.focus();},50);});
   on("fEdit",()=>{P.fstep="idea";P.story=null;renderPlan();});
   on("fMore",()=>{P.fstep="idea";P.story=null;renderPlan();setTimeout(()=>{const t=$("story");if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length);}},50);});
