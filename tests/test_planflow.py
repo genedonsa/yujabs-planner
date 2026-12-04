@@ -62,7 +62,7 @@ def env(tmp_path, monkeypatch):
 
 def _fast_wait(orig):
     def w(folder, after, timeout=40, step=1.0):  # 테스트에서는 최대 6초, 0.1초 간격으로
-        return orig(folder, after, timeout=min(timeout, 6), step=0.1)
+        return orig(folder, after, timeout=min(timeout, 20), step=0.1)
     return w
 
 
@@ -109,7 +109,7 @@ def test_full_flow_member_and_claude(env):
             "준비를 잘한 사람과 비교해서 지금 뭘 준비할지 알려 주고 싶어요. 저도 쿠키를 한 달 팔아 본 기록이 있어요.")
     r = api.flow_submit(VIDEO, idea, "idea")
     assert r["ok"] and r["n"] == 1
-    th.join(45)  # 느린 CI 맥(인텔)에서 8초 안에 못 끝나 실패한 적 있음
+    th.join(180)  # 느린 CI(인텔 맥·윈도우)에서 45초 안에 못 끝나 실패한 적 있음(첫 불러오기가 느림)
     err, t = got["idea"]
     assert not err and "event: idea" in t and "[확인 지시문]" in t and "쿠키를 한 달" in t and "n=1" in t
 
@@ -136,7 +136,7 @@ def test_full_flow_member_and_claude(env):
     time.sleep(0.3)
     r = api.flow_submit(VIDEO, "", "make_plan")  # 글이 비면 마지막 아이디어를 그대로
     assert r["ok"] and r["n"] == 2
-    th.join(45)  # 느린 CI 맥(인텔)에서 8초 안에 못 끝나 실패한 적 있음
+    th.join(180)  # 느린 CI(인텔 맥·윈도우)에서 45초 안에 못 끝나 실패한 적 있음(첫 불러오기가 느림)
     err, t = got["plan"]
     assert not err and "event: make_plan" in t
     for must in ("[기획 지시문]", "[새 흐름 규칙", "쿠키를 한 달 팔아 본", "1. 원본 주인공의 퇴사 1년 뒤 통장", "(찾아올 것)",
