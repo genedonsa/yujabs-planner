@@ -245,3 +245,19 @@ def test_nudge_points_to_unreceived_idea_and_got_marks(tmp_path):
     assert PF.state(tmp_path)["got"]["n"] == 1
     a.flow_nudge(v)
     assert "이미 저장한 건 다시 하지 말고" in a.sent[-1]  # 받아 간 뒤 → 이어서(겹치지 않게)
+
+
+def test_restart_goes_back_to_first_step(tmp_path):
+    """261205: 다시 기획은 원본 보기(1단계)부터. 잘된 이유까지 보관하고, Claude에게는 아직 보내지 않는다."""
+    from planner import planflow as PF
+    (tmp_path / "잘된이유.json").write_text('{"headline": "h"}', encoding="utf-8")
+    PF.submit(tmp_path, "아이디어 열 글자 넘게 적음", "idea")
+    PF.mark_got(tmp_path, 1, "idea")
+    (tmp_path / "기획안.md").write_text("# 옛", encoding="utf-8")
+    a = _api(tmp_path, {"busy": False, "idle": 900})
+    r = a.flow_restart({"url": "https://y/v"})
+    st = PF.state(tmp_path)
+    assert r["ok"] and not a.sent and st["why"] is None and st["idea"] is None and st["got"] is None and not st["plan"]
+    names = {x.name.split("_")[0] for x in (tmp_path / "이전 기획안").iterdir()}
+    assert {"기획안", "잘된이유", "아이디어", "받음"} <= names
+    assert PF.submit(tmp_path, "새 아이디어 열 글자 넘게", "idea")["n"] == 2  # 번호는 이어 감
