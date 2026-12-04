@@ -533,13 +533,7 @@ class Api:
         from planner import claude_send
         r = claude_send.send(text, self.copy_text, self.open_claude_app)
         r["text"] = "" if r["copied"] else text
-        if r.get("detail"):  # 왜 못 보냈는지 남겨 둔다(회원이 '허락했는데 안 돼요' 할 때 확인용, 글 내용은 남기지 않음)
-            try:
-                import time as _t
-                with open(E.HOME / "콘봇_오류.log", "a", encoding="utf-8") as fh:
-                    fh.write(f"{_t.strftime('%Y-%m-%d %H:%M:%S')} Claude 보내기 실패 reason={r.get('reason')} {r['detail']}\n")
-            except OSError:
-                pass
+        claude_send.log_line(E.HOME, r, r.get("how") or ("osascript" if sys.platform == "darwin" else os.name), f"trusted={r.get('trusted')} ")
         return r
 
     def open_accessibility_settings(self, reason: str = "accessibility") -> bool:
