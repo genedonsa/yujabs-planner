@@ -63,3 +63,31 @@ def test_blocked_network_still_gives_terms_or_clear_error(tmp_path, monkeypatch)
     assert r["ok"] and r["added"]               # 검색이 막혀도 예시 영상에서 뽑은 후보는 넣는다
     r2 = KX.expand("없는 시리즈", search=down, suggest_fn=lambda q, rg: [], transcript=fake_tr)
     assert not r2["ok"] and "찾지 못했어요" in r2["error"]
+
+
+def test_repeat_presses_keep_adding_and_prefer_new_channels(tmp_path, monkeypatch):
+    """261204: 여러 번 눌러도 의미가 있게 — 새 검색어가 24개 제한에 잘리지 않고, 아직 못 본 채널을 데려오는 검색어가 먼저."""
+    import json
+    from planner import engine
+    monkeypatch.setattr(engine, "HOME", tmp_path)
+    setup(tmp_path, monkeypatch, ["유튜브 수익"])
+    (tmp_path / "last_result.json").write_text(json.dumps({"refs": [
+        {"id": "x1", "format": "수익 공개", "title": "유튜브 수익 공개 첫 달 현실", "channel_id": "OLD", "ratio": 5}],
+        "series": [{"name": "수익 공개", "search_terms": [{"term": "유튜브 수익창출", "from": "x"}]}]}), encoding="utf-8")
+
+    def chan_search(q, n=12, days=90, region=None):
+        cid = "NEW" if "조건" in q else "OLD"
+        return [SimpleNamespace(title=f"{q} 유튜브 이야기 {i}", channel_id=f"{cid}{i if cid == 'NEW' else ''}") for i in range(4)]
+    def deep_suggest(q, region):  # 실제 자동완성처럼 출발점마다 더 구체적인 말이 나온다
+        return [f"{q} {t}" for t in ("현실", "후기", "방법", "조건", "공개")]
+    total = []
+    for _ in range(4):
+        r = KX.expand("수익 공개", search=chan_search, suggest_fn=deep_suggest, transcript=fake_tr)
+        assert r["ok"]
+        total += [a["term"] for a in r["added"]]
+    saved = next(x for x in SR.load(R.load_settings()) if x["name"] == "수익 공개")
+    assert saved["keywords"][0] == "유튜브 수익"          # 회원이 넣은 검색어는 늘 남는다
+    assert len(saved["keywords"]) <= 40 and len(saved["keywords"]) > 24
+    assert "유튜브 수익창출" not in total                  # 지난번 이미 검색한 말은 다시 안 넣음
+    first = KX.pick([{"term": "a", "found": 6, "new_ch": 0}, {"term": "b", "found": 3, "new_ch": 3}])
+    assert first[0]["term"] == "b"                        # 새 채널을 데려오는 검색어가 먼저
