@@ -544,8 +544,8 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         source = ("롤모델" if cid in role_ids else "시리즈 채널" if cid in series_ch else
                   "구독 리스트" if cid in subs else "키워드 검색")
         for h in hits(ch, vids, baseline(vids, today, 7), today, loose):
-            if h["id"] in seen or h["id"] in example_ids:
-                continue  # 회원이 예시로 넣은 영상은 빼요
+            if h["id"] in seen:
+                continue  # (회원이 참고 영상으로 넣은 영상도 조건을 넘으면 보여 준다 — 261204 대표 요청)
             # 지난번에 보여 준 영상은 빼지 않고 뒤로 보낸다(빼면 다시 찾을 때마다 목록이 줄어서 '못 찾았어요'가 됨, 실사용 점검에서 발견)
             h["seen_before"] = h["id"] in shown
             fmt = series_ch.get(cid) or found_by_format.get(h["id"])
@@ -571,14 +571,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
             h["format"] = fmt
             refs.append(h)
     refs.sort(key=lambda r: (bool(r.get("seen_before")), -r["ratio"], r["age"]))
-    per: Counter = Counter()  # 한 채널이 레퍼런스를 독차지하지 않게 (롤모델 3편, 그 밖 2편까지)
-    capped = []
-    for r in refs:
-        cap = 3 if r["source"] in ("롤모델", "시리즈 채널") else 2
-        if per[r.get("channel_id") or r["channel"]] < cap:
-            per[r.get("channel_id") or r["channel"]] += 1
-            capped.append(r)
-    refs = capped
+    # 채널당 편수 제한 없음: 조건(기간·배수·조회수)을 넘은 영상은 모두 보여 준다(261204 대표 요청). 정렬은 배수 높은 순.
     # 다시 찾아도 지난번에 찾은 영상은 그대로 둔다(회원이 ✕로 지운 것만 빠짐). 이번에 다시 걸린 영상은 새 숫자로.
     hidden = set(s.get("refs_hidden") or [])
     refs = [r for r in refs if r["id"] not in hidden]
@@ -587,7 +580,7 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
     have = {r["id"] for r in refs}
     fmt_names = {x["name"] for x in ser}
     for r in prev:
-        if not isinstance(r, dict) or not r.get("id") or r["id"] in have or r["id"] in hidden or r["id"] in example_ids:
+        if not isinstance(r, dict) or not r.get("id") or r["id"] in have or r["id"] in hidden:
             continue
         if r.get("format") and fmt_names and r["format"] not in fmt_names and r["format"] not in ("롤모델 채널", "시리즈 미정"):
             continue  # 지운 시리즈의 영상은 다시 넣지 않는다
