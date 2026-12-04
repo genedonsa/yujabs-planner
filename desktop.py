@@ -267,23 +267,25 @@ class Api:
         if self.progress["running"]:
             return False
         s = R.load_settings()
-        self.progress = {"running": True, "step": "me", "log": [], "error": None, "result": None, "only": only or ""}
+        self.progress = {"running": True, "step": "kw" if (expand and only) else "me", "log": [], "error": None, "result": None,
+                         "only": only or "", "expand": bool(expand and only)}
+        setstep = lambda k: self.progress.__setitem__("step", k)  # noqa: E731
 
         def work():
             try:
-                added = None
+                added, fresh = None, None
                 if expand and only:
                     from planner import kwexpand
-                    r = kwexpand.expand(only, log=self.progress["log"].append)
+                    r = kwexpand.expand(only, log=self.progress["log"].append, step=setstep)
                     if not r.get("ok"):
                         raise RuntimeError(r.get("error") or "검색어를 늘리지 못했어요.")
                     added = r["added"]
+                    fresh = r.get("fresh")
                     self.progress["kw_added"] = added
                     s2 = R.load_settings()
                 else:
                     s2 = s
-                res = E.analyze(s2, log=self.progress["log"].append,
-                                step=lambda k: self.progress.__setitem__("step", k), only=only or None)
+                res = E.analyze(s2, log=self.progress["log"].append, step=setstep, only=only or None, fresh=fresh)
                 st = R.load_settings()
                 st["subs"] = res["subs"]
                 R.save_settings(st)
@@ -349,8 +351,7 @@ class Api:
     def ask_claude_keywords(self, name: str) -> dict:
         """Claude 앱에 '이 시리즈 검색어 늘려 줘'를 복사하고 Claude 앱을 연다(썸네일 글자·인물은 Claude가 봐야 알 수 있어서)."""
         text = self.KW_ASK.format(name=str(name or "").strip())
-        copied = self.copy_text(text)
-        return {"ok": True, "copied": copied, "opened": self.open_claude_app(), "text": "" if copied else text}
+        return {"ok": True, **self.send_to_claude(text)}
 
     def ask_claude_plan(self, video: dict, story: str) -> dict:
         """Claude 앱에 보낼 부탁을 복사하고 Claude 앱을 연다. 기획 폴더도 미리 만들어 둔다."""
@@ -359,9 +360,7 @@ class Api:
             folder = str(self._plan_dir(video))
         except Exception:  # noqa: BLE001
             folder = ""
-        copied = self.copy_text(text)
-        opened = self.open_claude_app()
-        return {"ok": True, "copied": copied, "opened": opened, "text": "" if copied else text, "folder": folder}
+        return {"ok": True, **self.send_to_claude(text), "folder": folder}
 
     # ---- 새 기획 흐름: 보기 → 잘된 이유 → 내 아이디어 → 확인 → 기획안 ----
     FLOW_ASK = ("콘봇으로 이 영상 기획 같이 해 줘.\n영상: {url} ({title})\n\n"
@@ -374,8 +373,7 @@ class Api:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": f"기획 폴더를 만들지 못했어요. ({str(e)[:80]})"}
         text = self.FLOW_ASK.format(url=video.get("url", ""), title=video.get("title", ""))
-        copied = self.copy_text(text)
-        return {"ok": True, "folder": folder, "copied": copied, "opened": self.open_claude_app(), "text": "" if copied else text}
+        return {"ok": True, "folder": folder, **self.send_to_claude(text)}
 
     def flow_state(self, video: dict) -> dict:
         from planner import planflow
@@ -385,7 +383,20 @@ class Api:
             return {"ok": False, "error": str(e)[:120]}
         if st["plan"]:
             st.update(self._thumb_of(Path(st["folder"])))
+        st["claude"] = self._claude_activity()
         return {"ok": True, **st}
+
+    def _claude_activity(self) -> dict:
+        """Claude가 콘봇 도구를 쓰는 중인지(busy), 마지막으로 쓴 지 몇 초 됐는지(idle)."""
+        import time
+        try:
+            d = json.loads((E.HOME / "claude_activity.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"busy": False, "idle": None}
+        now = time.time()
+        busy = d.get("end") is None and now - float(d.get("start") or 0) < 1800
+        last = float(d.get("end") or d.get("start") or 0)
+        return {"busy": busy, "idle": None if busy else round(now - last), "tool": d.get("tool")}
 
     def flow_submit(self, video: dict, text: str, kind: str = "idea") -> dict:
         from planner import planflow
@@ -395,9 +406,24 @@ class Api:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "n": d["n"], "ts": d["ts"]}
 
+    RETRY_ASK = "다시 시도해 줘. 콘봇 작업을 멈춘 데서부터 이어서 해 줘."
+
+    def send_to_claude(self, text: str) -> dict:
+        """Claude 앱 입력창에 넣고 보내기까지. 안 되면 복사만(화면이 붙여 넣기 안내)."""
+        from planner import claude_send
+        r = claude_send.send(text, self.copy_text, self.open_claude_app)
+        r["text"] = "" if r["copied"] else text
+        return r
+
+    def open_accessibility_settings(self) -> bool:
+        from planner import claude_send
+        if sys.platform == "darwin":
+            return subprocess.run(["/usr/bin/open", claude_send.SETTINGS_URL_MAC], capture_output=True, timeout=15).returncode == 0
+        return False
+
     def flow_nudge(self) -> dict:
-        """Claude가 기다리다 멈췄을 때: '계속'을 복사하고 Claude 앱을 연다."""
-        return {"copied": self.copy_text("계속"), "opened": self.open_claude_app()}
+        """Claude가 멈췄을 때: 'Claude에게 다시 시도 요청' — Claude 창에 바로 보낸다(안 되면 복사)."""
+        return self.send_to_claude(self.RETRY_ASK)
 
     # ---- 내 상품 로드맵 ----
     def product_get(self) -> dict:
@@ -688,9 +714,7 @@ class Api:
 
     def ask_claude_future(self) -> dict:
         """Claude 앱에 붙여 넣을 말을 복사하고 Claude 앱을 연다."""
-        ok = self.copy_text(self.FUTURE_PROMPT)
-        opened = self.open_claude_app()
-        return {"ok": True, "copied": ok, "opened": opened, "text": self.FUTURE_PROMPT}
+        return {"ok": True, **self.send_to_claude(self.FUTURE_PROMPT)}
 
     # ---- 영상 만들기 ----
     def pick_folder(self) -> str:
@@ -1117,9 +1141,37 @@ def selftest(out: str) -> None:
     Path(out).write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _crash_log() -> None:
+    """콘봇이 갑자기 꺼질 때(파이썬 밖에서 터지는 오류 포함) 어디서 멈췄는지 남긴다: '유잡스 기획/기록/콘봇_오류.log'.
+    (261204 대표 점검: 기획 중 '예기치 않게 종료'됐는데 원인을 알 수 없었다)"""
+    try:
+        import faulthandler
+        import time as _t
+        d = E.HOME / "기록"
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / "콘봇_오류.log"
+        if f.exists() and f.stat().st_size > 2_000_000:
+            f.write_text("", encoding="utf-8")
+        fh = open(f, "a", encoding="utf-8")  # noqa: SIM115 — 꺼질 때까지 열어 둔다
+        fh.write(f"\n=== 콘봇 시작 {_t.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()} ===\n")
+        fh.flush()
+        faulthandler.enable(file=fh, all_threads=True)
+        import threading
+
+        def _hook(a):  # 뒤에서 도는 작업의 파이썬 오류도 남긴다
+            import traceback
+            fh.write(f"[{_t.strftime('%H:%M:%S')}] thread {a.thread.name if a.thread else '?'}:\n")
+            traceback.print_exception(a.exc_type, a.exc_value, a.exc_traceback, file=fh)
+            fh.flush()
+        threading.excepthook = _hook
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main():
     from planner import net
     net.use_system_certificates()
+    _crash_log()
     for a in sys.argv[1:]:
         if a.startswith("--selftest="):
             selftest(a.split("=", 1)[1])
