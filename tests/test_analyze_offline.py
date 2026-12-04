@@ -70,7 +70,7 @@ def test_analyze_end_to_end(run):
     assert "UCmine" in r["subs"] and "UCmine" in ids  # 회원이 직접 넣은 채널은 그대로
     assert len(r["keywords"]) == len(set(r["keywords"]))
     assert r["criteria"] == E.DEFAULT_CRITERIA
-    assert sum(1 for x in r["refs"] if x["id"].startswith("UCeduHOT")) == 2  # 한 채널은 2편까지
+    assert sum(1 for x in r["refs"] if x["id"].startswith("UCeduHOT")) == 4  # 채널당 제한 없이 조건을 넘은 영상은 모두(261204)
     assert "UCkor" not in ids and not any(x["id"].startswith("UCkorHOT") for x in r["refs"])  # '유튜버' 하나만 걸린 다른 분야
     assert "UCmid" in ids  # 롤모델을 늘리면(큰 롤모델) 그 규모까지 찾는다
     assert any(" " in k for k in r["auto_keywords"]) and not {"조회수", "구독자", "채널"} & set(r["auto_keywords"])
@@ -152,7 +152,7 @@ def test_series_examples(tmp_path, monkeypatch):
          "series": [{"name": "해외 성공 사례", "mode": "hidden", "examples": ["https://youtu.be/EXAMPLE0001"]}]}
     r = E.analyze(s, log=lambda m: None)
     ids = {x["id"]: x for x in r["refs"]}
-    assert "EXAMPLE0001" not in ids                              # 예시 자체는 빼요
+    assert "EXAMPLE0001" in ids                                  # 회원이 넣은 참고 영상도 조건을 넘으면 보여 줘요(261204)
     assert ids["FOREIGNHIT1"]["format"] == "해외 성공 사례"       # 예시 제목 검색으로 찾은 해외 영상
     assert ("Failed Small Channel Got 650K Views", 30) in searched  # 원래 제목으로, 시리즈 방식 기간(30일)
 
