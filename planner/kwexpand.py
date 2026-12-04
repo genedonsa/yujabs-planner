@@ -29,7 +29,8 @@ def _hangul(t: str) -> bool:
 
 def suggest(q: str, region: str = "KR", timeout: float = 8) -> list[str]:
     """유튜브 검색창 자동완성. 실패하면 빈 목록(검색어 늘리기 전체를 막지 않는다)."""
-    hl, gl = ("ko", "KR") if region == "KR" else ("en", "US")
+    from .collect import REGIONS
+    gl, hl = REGIONS.get(region, REGIONS["US"])
     url = SUGGEST.format(hl=hl, gl=gl, q=urllib.parse.quote(q))
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -214,8 +215,7 @@ def expand(name: str, log=lambda m: None, want: int = WANT, search=None, suggest
                       "channel": t.get("channel") or "",
                       "transcript": [r.get("text", "") for r in (t.get("transcript") or [])][:1500]})
     titles = [m["title"] for m in metas if m["title"]]
-    overseas = bool(titles) and not any(_hangul(t) for t in titles)
-    region = "US" if overseas else "KR"
+    region = collect.region_of(titles) if titles else "KR"  # 해외면 그 나라 말·그 나라 유튜브로(일본 영상이면 일본어)
     if prev_titles:
         log(f"지난번 이 시리즈로 찾은 영상 {len(prev_titles)}편의 제목에서도 검색어를 찾아요(아직 못 본 채널 쪽으로).")
     cands, core = candidates(metas, x, region, log, search, suggest_fn, found_titles=prev_titles, used=used,

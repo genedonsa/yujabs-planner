@@ -413,8 +413,11 @@ def analyze(s: dict, log: Callable[[str], None] = print, step: Callable[[str], N
         # 해외 시리즈(참고 영상 제목이 한글이 아님)는 영어 검색어를 미국·영어 기준으로, 한국어 검색어는 한국 기준으로 찾는다.
         # 앞쪽 검색어 6개는 '관련도 순'과 '조회수 순'으로 두 번 본다(상위 20편만 보는 치우침을 줄임).
         overseas = any(t and not _hangul(t) for t in x["example_titles"])
+        abroad = collect.region_of([t for t in x["example_titles"] if t and not _hangul(t)]) if overseas else "KR"
         for i, t in enumerate(x["search_terms"]):
-            t["region"] = "KR" if _hangul(t["term"]) or not overseas else "US"
+            # 한글 검색어는 한국, 그 밖은 검색어 자체의 언어로(일본어 검색어 → 일본 유튜브). 영어면 참고 영상 나라 기준
+            own = collect.region_of([t["term"]])
+            t["region"] = "KR" if _hangul(t["term"]) or not overseas else (own if own != "US" else abroad if abroad != "KR" else "US")
             for sort in (("relevance", "views") if (i < 6 or only) else ("relevance",)):
                 search_terms.append((t["term"][:90], x["name"], x["name"], d, t["region"], sort, t))
     series_found: list[str] = []  # 시리즈 검색에서 나온 채널 (주제가 롤모델과 달라도 그 영상은 본다)

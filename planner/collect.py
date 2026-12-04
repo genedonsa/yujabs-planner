@@ -152,7 +152,47 @@ _DATE_SP = [(1, "EgIIAg%3D%3D"), (7, "EgIIAw%3D%3D"), (31, "EgIIBA%3D%3D"), (366
 _DATE_SP_VIEWS = [(1, "CAMSAggC"), (7, "CAMSAggD"), (31, "CAMSAggE"), (366, "CAMSAggF")]
 # 검색 나라·언어: 콘봇은 로그인·시청 기록 없이 검색하지만, 유튜브는 접속한 나라·언어로 순서를 정한다.
 # 해외 영상을 찾을 땐 미국·영어 기준으로, 한국어 검색어는 한국·한국어 기준으로 찾는다.
-REGIONS = {"KR": ("KR", "ko"), "US": ("US", "en")}
+# 나라 → (유튜브 지역 gl, 언어 hl). 해외 시리즈는 참고 영상 제목의 언어로 그 나라 유튜브를 본다(261204: 전엔 한국 아니면 늘 미국·영어)
+REGIONS = {"KR": ("KR", "ko"), "US": ("US", "en"), "JP": ("JP", "ja"), "TW": ("TW", "zh-TW"), "MX": ("MX", "es"),
+           "BR": ("BR", "pt"), "DE": ("DE", "de"), "FR": ("FR", "fr"), "VN": ("VN", "vi"), "ID": ("ID", "id"), "TH": ("TH", "th")}
+REGION_NAMES = {"KR": "한국", "US": "미국·영어", "JP": "일본", "TW": "대만·중국어", "MX": "스페인어권", "BR": "브라질·포르투갈어",
+                "DE": "독일", "FR": "프랑스", "VN": "베트남", "ID": "인도네시아", "TH": "태국"}
+_LATIN_WORDS = {
+    "MX": {"el", "la", "los", "las", "que", "y", "por", "para", "cómo", "como", "con", "una", "un", "es", "mi", "qué", "del"},
+    "BR": {"o", "os", "as", "que", "e", "em", "para", "como", "com", "uma", "um", "não", "você", "do", "da", "meu"},
+    "DE": {"der", "die", "das", "und", "ist", "ich", "mit", "nicht", "für", "wie", "ein", "eine", "zu", "auf", "warum"},
+    "FR": {"le", "la", "les", "des", "et", "est", "pour", "comment", "avec", "une", "un", "je", "pas", "du", "mon"},
+    "ID": {"yang", "dan", "di", "untuk", "dengan", "ini", "itu", "cara", "aku", "tidak", "saya", "dari", "kenapa"},
+    "US": {"the", "and", "to", "of", "how", "why", "what", "i", "my", "you", "is", "in", "for", "with", "this", "your"},
+}
+
+
+def region_of(texts: list[str]) -> str:
+    """참고 영상 제목들의 언어로 나라를 고른다(한글이 있으면 한국)."""
+    import re as _re
+    t = " ".join(str(x or "") for x in texts)
+    if _re.search(r"[가-힣]", t):
+        return "KR"
+    if _re.search(r"[\u3040-\u30ff]", t):
+        return "JP"
+    if _re.search(r"[\u0e00-\u0e7f]", t):
+        return "TH"
+    if _re.search(r"[\u4e00-\u9fff]", t):
+        return "TW"
+    if _re.search(r"[ơưđạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", t.lower()):
+        return "VN"
+    words = _re.findall(r"[a-zà-ÿ]+", t.lower())
+    if not words:
+        return "US"
+    score = {k: sum(1 for w in words if w in v) for k, v in _LATIN_WORDS.items()}
+    if _re.search(r"[ñ¿¡]", t):
+        score["MX"] += 3
+    if _re.search(r"[ãõ]", t):
+        score["BR"] += 3
+    if _re.search(r"[ßäöü]", t.lower()):
+        score["DE"] += 3
+    best = max(score, key=lambda k: (score[k], k == "US"))
+    return best if score[best] > 0 else "US"
 
 
 def search_url(query: str, days: int = 30, sort: str = "relevance") -> str:

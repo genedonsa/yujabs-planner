@@ -13,7 +13,36 @@ import threading
 import time
 from pathlib import Path
 
-MAX_SEC = 300  # 한 번에 최대 5분
+MAX_SEC = 600  # 한 번에 최대 10분(말하는 동안 글로 옮기니 길어도 기다리지 않는다)
+
+
+def _last_path() -> Path:
+    from .engine import HOME
+    return HOME / "기록" / "마지막_녹음.wav"
+
+
+class _Last:
+    def exists(self) -> bool:
+        try:
+            return _last_path().exists()
+        except Exception:  # noqa: BLE001
+            return False
+
+    def __fspath__(self) -> str:
+        return str(_last_path())
+
+
+LAST = _Last()
+
+
+def _keep(wav: Path) -> None:
+    import shutil
+    try:
+        p = _last_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(wav, p)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _input_args(ff: str) -> list[str]:
@@ -50,6 +79,69 @@ def parse_dshow(text: str) -> str | None:
             if m and "Alternative name" not in line:
                 return m.group(1)
     return None
+
+
+_MODEL = {"m": None, "size": None, "lock": threading.Lock()}
+
+
+def model(size: str = "small"):
+    """받아쓰기 모델을 한 번만 불러 둔다(전엔 멈출 때마다 새로 불러 몇십 초씩 걸렸다)."""
+    with _MODEL["lock"]:
+        if _MODEL["m"] is None or _MODEL["size"] != size:
+            from faster_whisper import WhisperModel
+            from .video import MODEL_DIR
+            MODEL_DIR.mkdir(parents=True, exist_ok=True)
+            _MODEL["m"] = WhisperModel(size, device="cpu", compute_type="int8", download_root=str(MODEL_DIR))
+            _MODEL["size"] = size
+        return _MODEL["m"]
+
+
+def model_ready(size: str = "small") -> bool:
+    from .video import MODEL_DIR
+    return _MODEL["m"] is not None or any(MODEL_DIR.glob(f"models--Systran--faster-whisper-{size}/snapshots/*/model.bin"))
+
+
+def _pcm(wav: Path, a: int, b: int | None):
+    """녹음 중인 wav에서 a~b번째 샘플(16kHz)을 읽는다(머리 44바이트 뒤가 바로 소리)."""
+    import numpy as np
+    with open(wav, "rb") as f:
+        f.seek(44 + a * 2)
+        raw = f.read(None if b is None else max(0, (b - a) * 2))
+    raw = raw[: len(raw) // 2 * 2]
+    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def _cut_point(x, sr: int = 16000, min_sec: float = 2.0, max_sec: float = 12.0) -> int | None:
+    """조각을 자를 자리: 2초 넘게 말한 뒤 나온 가장 마지막 쉼(0.3초+) 가운데. 12초 넘게 쉼이 없으면 12초에서."""
+    import numpy as np
+    hop = sr // 50
+    n = len(x) // hop
+    if n < int(min_sec * 50):
+        return None
+    e = np.sqrt((x[: n * hop].reshape(n, hop) ** 2).mean(1) + 1e-12)
+    th = max(0.004, min(float(np.percentile(e, 20)) * 2.0, float(np.percentile(e, 90)) * 0.15))
+    quiet = e < th
+    best, i = None, int(min_sec * 50)
+    while i < n:
+        if quiet[i]:
+            j = i
+            while j < n and quiet[j]:
+                j += 1
+            if j - i >= 15 and j < n:  # 0.3초 넘는 쉼(끝까지 이어지는 쉼은 아직 말하는 중일 수 있어 빼고)
+                best = (i + j) // 2
+            i = j
+        else:
+            i += 1
+    if best is None and n >= int(max_sec * 50):
+        best = int(max_sec * 50)
+    return best * hop if best is not None else None
+
+
+def _say(x, prompt: str = "") -> str:
+    m = model()
+    segs, _ = m.transcribe(x, language="ko", vad_filter=True, condition_on_previous_text=False,
+                           initial_prompt=(prompt[-200:] or None), beam_size=1)
+    return " ".join(sg.text.strip() for sg in segs if sg.text.strip())
 
 
 class Dictation:
@@ -122,8 +214,34 @@ class Dictation:
             return {"ok": False, "error": msg, "detail": err.strip()[-300:]}
         threading.Thread(target=self._read_levels, args=(self.proc,), daemon=True).start()
         self.t0 = time.time()
-        self.state = {"step": "recording", "text": "", "error": None, "sec": 0, "owner": owner}
+        self.state = {"step": "recording", "text": "", "partial": "", "error": None, "sec": 0, "owner": owner,
+                      "note": "" if model_ready() else "받아쓰기 모델을 처음 한 번 받는 중이에요(약 500MB). 말은 계속하셔도 돼요 — 녹음은 남아요."}
+        self.done = 0  # 글로 옮긴 데까지(샘플)
+        self.live = threading.Thread(target=self._live, args=(self.proc, self.wav), daemon=True)
+        self.live.start()
         return {"ok": True, "owner": owner}
+
+    def _live(self, proc, wav) -> None:
+        """말하는 동안 3초마다, 쉼에서 끊어 그때그때 글로 옮긴다(261204 대표 요청: 다 말한 뒤 3분 넘게 기다리다 내용을 잊었다)."""
+        try:
+            model()
+            self.state["note"] = ""
+        except Exception as e:  # noqa: BLE001
+            self.state["note"] = f"받아쓰기 모델을 불러오지 못했어요({str(e)[:60]}). 녹음은 남아 있어요."
+            return
+        while proc.poll() is None and self.proc is proc:
+            time.sleep(3)
+            try:
+                x = _pcm(wav, self.done, None)
+                cut = _cut_point(x[:-int(16000 * 0.3)] if len(x) > 4800 else x[:0])
+                if cut is None:
+                    continue
+                t = _say(x[:cut], self.state.get("partial", ""))
+                self.done += cut
+                if t:
+                    self.state["partial"] = (self.state.get("partial", "") + " " + t).strip()
+            except Exception:  # noqa: BLE001
+                continue
 
     def _halt(self) -> None:
         p = self.proc
@@ -149,25 +267,39 @@ class Dictation:
         self.state = {"step": "idle", "text": "", "error": None, "sec": 0, "owner": ""}
         return {"ok": True}
 
-    def stop(self, transcribe) -> dict:
+    def stop(self, transcribe=None) -> dict:
         """녹음을 멈추고 뒤에서 받아쓴다. transcribe(wav) → 글."""
         if not self.proc:
             return {"ok": False, "error": "녹음 중이 아니에요."}
         self._halt()
         sec = round(time.time() - self.t0, 1)
         owner = self.state.get("owner", "")
-        self.state = {"step": "writing", "text": "", "error": None, "sec": sec, "owner": owner}
+        self.state = {"step": "writing", "text": "", "partial": self.state.get("partial", ""), "error": None, "sec": sec, "owner": owner}
         wav = self.wav
+
+        live = getattr(self, "live", None)
 
         def work():
             try:
                 if not wav or not wav.exists() or wav.stat().st_size < 3200:
                     raise RuntimeError("소리가 녹음되지 않았어요. 마이크를 확인해 주세요.")
-                self.state["text"] = transcribe(wav).strip()
-                if not self.state["text"]:
+                _keep(wav)  # 받아쓰기가 잘못돼도 말한 것을 잃지 않게 마지막 녹음을 남긴다
+                if live is not None:
+                    live.join(timeout=60)
+                done_text = self.state.get("partial", "")
+                if transcribe is not None:  # 예전 방식(통째로) — 테스트·대체용
+                    text = transcribe(wav).strip()
+                else:
+                    tail = _pcm(wav, getattr(self, "done", 0), None)
+                    t = _say(tail, done_text) if len(tail) > 16000 * 0.4 else ""
+                    text = (done_text + " " + t).strip()
+                self.state["text"] = text
+                if not text:
                     self.state["error"] = "말소리를 알아듣지 못했어요. 조금 더 크게, 마이크 가까이에서 말해 주세요."
             except Exception as e:  # noqa: BLE001
-                self.state["error"] = str(e)[:200]
+                self.state["error"] = str(e)[:200] + (" — 말한 내용은 '마지막 녹음 다시 받아쓰기'로 되살릴 수 있어요." if LAST.exists() else "")
+                if self.state.get("partial"):
+                    self.state["text"] = self.state["partial"]
             finally:
                 self.state["step"] = "done"
                 try:
@@ -176,6 +308,26 @@ class Dictation:
                     pass
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True, "sec": sec}
+
+    def retry_last(self) -> dict:
+        """마지막 녹음을 다시 받아쓴다(받아쓰기가 실패했거나 글이 사라졌을 때)."""
+        if not LAST.exists():
+            return {"ok": False, "error": "남아 있는 녹음이 없어요."}
+        if self.state["step"] in ("recording", "writing"):
+            return {"ok": False, "error": "지금 녹음·받아쓰기 중이에요."}
+        self.state = {"step": "writing", "text": "", "partial": "", "error": None, "sec": 0, "owner": self.state.get("owner", "")}
+
+        def work():
+            try:
+                self.state["text"] = _say(_pcm(LAST, 0, None))
+                if not self.state["text"]:
+                    self.state["error"] = "말소리를 알아듣지 못했어요."
+            except Exception as e:  # noqa: BLE001
+                self.state["error"] = str(e)[:200]
+            finally:
+                self.state["step"] = "done"
+        threading.Thread(target=work, daemon=True).start()
+        return {"ok": True}
 
     def status(self) -> dict:
         st = dict(self.state)
