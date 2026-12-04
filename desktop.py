@@ -504,32 +504,74 @@ class Api:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": f"이전 기획안을 옮기지 못했어요. ({str(e)[:80]})"}
 
-    def flow_submit(self, video: dict, text: str, kind: str = "idea") -> dict:
+    def flow_submit(self, video: dict, text: str, kind: str = "idea", wake: bool = True) -> dict:
         from planner import planflow
         try:
             d = planflow.submit(self._plan_dir(video), text, kind)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
-        return {"ok": True, "n": d["n"], "ts": d["ts"]}
+        out = {"ok": True, "n": d["n"], "ts": d["ts"], "woke": False}
+        # Claude가 wait_member로 기다리는 중이 아니면(10분 넘게 기다리다 멈췄거나 대화가 끝남) 콘봇이 바로 깨운다.
+        # 기다리는 중(도구 사용 중)이거나 방금 도구를 썼으면(곧 다시 기다림) 보내지 않는다 — 같은 아이디어를 두 번 확인하지 않게.
+        # (261204 대표 점검: 아이디어를 다시 쓰는 동안 Claude가 기다리기를 멈춰서, 보낸 뒤 아무 일도 안 일어나고 '다시 시도'만 떴다)
+        if wake:
+            c = self._claude_activity()
+            if not c.get("busy") and (c.get("idle") is None or c["idle"] > self.WAKE_IDLE):
+                what = "기획안 만들기를 눌렀어" if kind == "make_plan" else "아이디어를 보냈어"
+                out.update(self.send_to_claude(f"콘봇 화면에서 {what}. wait_member(video '{video.get('url', '')}', after {d['n'] - 1})로 받아서 이어 해 줘."))
+                out["woke"] = True
+        return out
 
-    RETRY_ASK = "다시 시도해 줘. 콘봇 작업을 멈춘 데서부터 이어서 해 줘."
+    WAKE_IDLE = 30
+    RETRY_ASK = ("다시 시도해 줘. 콘봇 작업을 멈춘 데서부터 이어서 해 줘. "
+                 "이미 저장한 건 다시 하지 말고, 할 게 없으면 wait_member로 돌아가 기다려 줘.")
 
     def send_to_claude(self, text: str) -> dict:
         """Claude 앱 입력창에 넣고 보내기까지. 안 되면 복사만(화면이 붙여 넣기 안내)."""
         from planner import claude_send
         r = claude_send.send(text, self.copy_text, self.open_claude_app)
         r["text"] = "" if r["copied"] else text
+        if r.get("detail"):  # 왜 못 보냈는지 남겨 둔다(회원이 '허락했는데 안 돼요' 할 때 확인용, 글 내용은 남기지 않음)
+            try:
+                import time as _t
+                with open(E.HOME / "콘봇_오류.log", "a", encoding="utf-8") as fh:
+                    fh.write(f"{_t.strftime('%Y-%m-%d %H:%M:%S')} Claude 보내기 실패 reason={r.get('reason')} {r['detail']}\n")
+            except OSError:
+                pass
         return r
 
-    def open_accessibility_settings(self) -> bool:
+    def open_accessibility_settings(self, reason: str = "accessibility") -> bool:
+        """허락 설정 열기. 손쉬운 사용이면 맥 허락 창도 띄워 지금 버전의 콘봇을 목록에 넣는다."""
         from planner import claude_send
-        if sys.platform == "darwin":
-            return subprocess.run(["/usr/bin/open", claude_send.SETTINGS_URL_MAC], capture_output=True, timeout=15).returncode == 0
-        return False
+        if sys.platform != "darwin":
+            return False
+        if reason == "automation":
+            url = claude_send.SETTINGS_URL_AUTOMATION
+        else:
+            url = claude_send.SETTINGS_URL_MAC
+            claude_send.ax_trusted(prompt=True)
+        return subprocess.run(["/usr/bin/open", url], capture_output=True, timeout=15).returncode == 0
 
-    def flow_nudge(self) -> dict:
-        """Claude가 멈췄을 때: 'Claude에게 다시 시도 요청' — Claude 창에 바로 보낸다(안 되면 복사)."""
-        return self.send_to_claude(self.RETRY_ASK)
+    def send_permission(self) -> dict:
+        """화면이 '허락했어요, 다시 확인' 할 때: 지금 손쉬운 사용 허락이 실제로 먹고 있는지."""
+        from planner import claude_send
+        return {"mac": sys.platform == "darwin", "trusted": claude_send.ax_trusted()}
+
+    def flow_nudge(self, video: dict | None = None) -> dict:
+        """Claude가 멈췄을 때: 'Claude에게 다시 시도 요청' — Claude 창에 바로 보낸다(안 되면 복사).
+        아이디어를 아직 안 받아 갔으면 어디서부터 받으면 되는지(after)까지 알려 준다."""
+        text = self.RETRY_ASK
+        if video:
+            from planner import planflow
+            try:
+                st = planflow.state(self._plan_dir(video))
+                i, g = st.get("idea") or {}, st.get("got") or {}
+                if i and int(g.get("n") or 0) < int(i.get("n") or 0):
+                    text = (f"콘봇 화면에서 보낸 게 아직 안 넘어갔어. wait_member(video '{video.get('url', '')}', after {int(i['n']) - 1})로 "
+                            "받아서 이어 해 줘.")
+            except Exception:  # noqa: BLE001
+                pass
+        return self.send_to_claude(text)
 
     # ---- 내 상품 로드맵 ----
     def product_get(self) -> dict:
