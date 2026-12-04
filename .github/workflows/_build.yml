@@ -81,6 +81,8 @@ jobs:
           plutil -replace NSDesktopFolderUsageDescription -string "바탕화면에 있는 촬영 폴더의 영상을 편집하려면 열어 봐야 해요. 영상은 내 컴퓨터 밖으로 나가지 않아요." dist/CornBot.app/Contents/Info.plist
           plutil -replace NSDocumentsFolderUsageDescription -string "문서 폴더에 있는 촬영 영상을 편집하려면 열어 봐야 해요. 영상은 내 컴퓨터 밖으로 나가지 않아요." dist/CornBot.app/Contents/Info.plist
           plutil -replace NSDownloadsFolderUsageDescription -string "다운로드 폴더에 있는 촬영 영상을 편집하려면 열어 봐야 해요. 영상은 내 컴퓨터 밖으로 나가지 않아요." dist/CornBot.app/Contents/Info.plist
+          # 'Claude에게 다시 시도 요청' 버튼: Claude 입력창에 붙여 넣고 보내려면 System Events를 써야 해서 이유를 보여 준다
+          plutil -replace NSAppleEventsUsageDescription -string "버튼 하나로 Claude 창에 부탁할 말을 붙여 넣고 보내려고 해요. 다른 앱은 건드리지 않아요." dist/CornBot.app/Contents/Info.plist
           codesign --force --deep --sign - dist/CornBot.app
           codesign --verify --deep dist/CornBot.app && echo signed
       - name: Build app (windows)
