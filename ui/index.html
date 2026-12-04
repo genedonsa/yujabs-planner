@@ -1319,9 +1319,9 @@ function renderPlan(){renderSide();const P=curPlan;const pw=document.querySelect
     $("cpPlan").onclick=()=>copyText(P.plan,"기획안을 복사했어요. 붙여 넣을 곳에서 ⌘V(윈도우는 Ctrl+V)");
     $("thMake").onclick=async()=>{const b=$("thMake");b.disabled=true;b.textContent="만드는 중…";const r=await api.make_plan_thumb(P.folder,$("thTop").value,$("thBot").value);b.disabled=false;b.textContent="시안 만들기";
       if(r&&r.ok){P.our_thumb=r.our_thumb;P.thumb_lines=r.thumb_lines;renderPlan();}else toast((r&&r.error)||"시안을 못 만들었어요");};
-    $("planBody").querySelectorAll("[data-to]").forEach(b=>b.onclick=()=>{const o=TO[+b.dataset.to];$("thTop").value=o.top;$("thBot").value=o.bottom;$("thMake").click();});$("rePlan").onclick=async()=>{let r=null;try{r=await api.flow_restart(P.video);}catch(e){}
+    $("planBody").querySelectorAll("[data-to]").forEach(b=>b.onclick=()=>{const o=TO[+b.dataset.to];$("thTop").value=o.top;$("thBot").value=o.bottom;$("thMake").click();});$("rePlan").onclick=async()=>{if(!P.F)await flowLoad(P);const oldIdea=((P.F||{}).idea||{}).text||P.story||"";let r=null;try{r=await api.flow_restart(P.video);}catch(e){}
       if(r&&!r.ok){toast(r.error||"다시 만들지 못했어요");return;}
-      P.plan="";P._mt=0;if(P.F)P.F.plan="";if(LINK&&LINK.linked&&P.F&&P.F.why){P.fstep="idea";P.story=null;}renderPlan();if(r&&r.sent)toast("지금 기획안은 '이전 기획안' 폴더에 남겨 두고, Claude에게 새 아이디어를 기다리라고 보냈어요",6000);else{sentToast(r);}};}
+      P.plan="";P._mt=0;await flowLoad(P);P.fstep="idea";P.story=oldIdea||null;renderPlan();if(r&&r.sent)toast("지금 기획안은 '이전 기획안' 폴더에 남겨 두고, Claude에게 새 아이디어를 기다리라고 보냈어요",6000);else{sentToast(r);}};}
   else{if(LINK===null){$("planBody").innerHTML=head;linkInfo().then(()=>renderPlan());return;}
     if(LINK.linked&&!P._manual){if(!P.F&&!P._loading){P._loading=true;flowLoad(P).then(()=>{P._loading=false;if(curPlan===P)renderPlan();});}renderFlow(P,head);return;}
     const waiting=!!planPoll&&P._asked;
