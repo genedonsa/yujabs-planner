@@ -108,10 +108,11 @@ def test_full_flow_member_and_claude(env):
     idea = ("시청자는 '나도 퇴사하면 저렇게 될까'가 궁금할 거예요. 다른 퇴직자 통계도 보여 주고, "
             "준비를 잘한 사람과 비교해서 지금 뭘 준비할지 알려 주고 싶어요. 저도 쿠키를 한 달 팔아 본 기록이 있어요.")
     r = api.flow_submit(VIDEO, idea, "idea")
-    assert r["ok"] and r["n"] == 1
+    assert r["ok"] and r["n"] == 1 and r["woke"] is False  # Claude가 기다리는 중이면 깨우지 않는다(두 번 확인 막기)
     th.join(180)  # 느린 CI(인텔 맥·윈도우)에서 45초 안에 못 끝나 실패한 적 있음(첫 불러오기가 느림)
     err, t = got["idea"]
     assert not err and "event: idea" in t and "[확인 지시문]" in t and "쿠키를 한 달" in t and "n=1" in t
+    assert api.flow_state(VIDEO)["got"]["n"] == 1  # 화면에 'Claude가 받아 감'
 
     # 4) Claude: 확인 결과 저장 → 화면에 뜸
     check = {"verdict": "ok", "summary": "원본에는 없는 내용이 3가지 생겼어요.", "methods": ["다른 사람들도 그런지 보여 주기", "잘된 사람과 비교하기"],
@@ -208,3 +209,39 @@ def test_reset_keeps_numbering_and_blocks_stale_check(tmp_path):
 def test_reset_on_empty_folder(tmp_path):
     from planner import planflow as PF
     assert PF.reset(tmp_path, tmp_path / "a", "x") == 0 and PF.state(tmp_path)["idea"] is None
+
+
+def _api(tmp_path, activity):
+    import desktop
+    a = desktop.Api.__new__(desktop.Api)
+    a._plan_dir = lambda v: tmp_path
+    a._claude_activity = lambda: activity
+    a.sent = []
+    a.send_to_claude = lambda t: (a.sent.append(t), {"copied": True, "opened": True, "sent": True})[1]
+    return a
+
+
+def test_submit_wakes_claude_only_when_not_waiting(tmp_path):
+    """261204: Claude가 기다리기를 멈췄으면 콘봇이 바로 깨우고, 기다리는 중이면 보내지 않는다(두 번 확인 막기)."""
+    v = {"url": "https://y/v"}
+    a = _api(tmp_path, {"busy": True, "idle": None, "tool": "wait_member"})
+    r = a.flow_submit(v, "첫 아이디어 열 글자 넘게", "idea")
+    assert r["ok"] and not r["woke"] and not a.sent
+    a = _api(tmp_path, {"busy": False, "idle": 5, "tool": "wait_member"})  # 막 한 번 기다리고 곧 다시 기다림
+    assert not a.flow_submit(v, "두번째 아이디어 열 글자", "idea")["woke"]
+    a = _api(tmp_path, {"busy": False, "idle": 700, "tool": "wait_member"})  # 10분 넘게 기다리다 멈춤
+    r = a.flow_submit(v, "세번째 아이디어 열 글자", "idea")
+    assert r["woke"] and r["sent"] and "after 2" in a.sent[0] and "https://y/v" in a.sent[0]
+
+
+def test_nudge_points_to_unreceived_idea_and_got_marks(tmp_path):
+    from planner import planflow as PF
+    v = {"url": "https://y/v"}
+    a = _api(tmp_path, {"busy": False, "idle": 900})
+    PF.submit(tmp_path, "아이디어 열 글자 넘게 적음", "idea")
+    a.flow_nudge(v)
+    assert "after 0" in a.sent[-1]  # 아직 안 받아 감 → 어디서부터 받을지 알려 줌
+    PF.mark_got(tmp_path, 1, "idea")
+    assert PF.state(tmp_path)["got"]["n"] == 1
+    a.flow_nudge(v)
+    assert "이미 저장한 건 다시 하지 말고" in a.sent[-1]  # 받아 간 뒤 → 이어서(겹치지 않게)
