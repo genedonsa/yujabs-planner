@@ -36,3 +36,35 @@ def test_reason_tells_automation_from_accessibility(monkeypatch):
     assert CS.reason_of("something else", False) == "accessibility"  # 맥이 '허락 안 됨'이라고 하면 손쉬운 사용
     assert CS.reason_of("something else", None) is None
     assert CS.ax_trusted() is None or isinstance(CS.ax_trusted(), bool)
+
+
+def test_mac_uses_own_keys_when_trusted_and_never_types_when_not(monkeypatch, tmp_path):
+    """261205: 손쉬운 사용 허락이 있으면 콘봇이 직접 ⌘V·Return(자동화 허락 불필요), 허락이 안 먹으면 아무 키도 안 누르고 안내."""
+    monkeypatch.setattr(CS.sys, "platform", "darwin")
+    monkeypatch.setattr(CS, "ax_trusted", lambda prompt=False: True)
+    ran, posted = [], []
+    r = CS.send("x", lambda t: True, lambda: True, run=lambda *a, **k: ran.append(1), post_fn=lambda: posted.append(1) or True)
+    assert r["sent"] and r["how"] == "cgevent" and posted and not ran
+    prompts = []
+    monkeypatch.setattr(CS, "ax_trusted", lambda prompt=False: prompts.append(prompt) or False)
+    CS._prompted["ax"] = False
+    posted.clear()
+    r = CS.send("x", lambda t: True, lambda: True, run=lambda *a, **k: ran.append(1), post_fn=lambda: posted.append(1) or True)
+    assert not r["sent"] and r["need_permission"] and r["reason"] == "accessibility" and not posted and not ran
+    assert True in prompts  # 맥 허락 창을 한 번 띄운다(지금 버전 콘봇을 목록에 넣음)
+    prompts.clear()
+    CS.send("x", lambda t: True, lambda: True, run=lambda *a, **k: ran.append(1), post_fn=lambda: True)
+    assert True not in prompts  # 한 번 실행에 한 번만
+    CS.log_line(tmp_path, r, "cgevent", "trusted=False ")
+    assert "reason=accessibility" in (tmp_path / "콘봇_오류.log").read_text(encoding="utf-8")
+
+
+def test_timeout_is_reported(monkeypatch):
+    import subprocess
+    monkeypatch.setattr(CS.sys, "platform", "darwin")
+    monkeypatch.setattr(CS, "ax_trusted", lambda prompt=False: None)
+
+    def slow(*a, **k):
+        raise subprocess.TimeoutExpired("osascript", 20)
+    r = CS.send("x", lambda t: True, lambda: True, run=slow)
+    assert not r["sent"] and r["reason"] == "automation" and "Timeout" in r["detail"]
