@@ -1,0 +1,10 @@
+helper_in_dock=0
+open_with_helper=ok 6s
+dock_plain=none pid=5534
+dock_stale=BackgroundOnly+ pid=5703
+dock_old=BackgroundOnly+ pid=5856
+12-07 03:57:14 pid 5534 시작: 등록 None (목록 12898자, 내 pid 줄 없음, 부모 5232)
+12-07 03:57:31 pid 5703 등록 종류 Foreground
+12-07 03:57:32 pid 5703 숨김 정책 뒤 BackgroundOnly
+12-07 03:57:45 pid 5856 점검: 갈아탄 뒤 처음 BackgroundOnly
+12-07 03:57:45 pid 5856 시작: 등록 BackgroundOnly (목록 13347자, 내 pid 줄 있음, 부모 5232)
