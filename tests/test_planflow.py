@@ -144,6 +144,7 @@ def test_full_flow_member_and_claude(env):
                  "(회원 기록)", "한 달 동안 동료 10명 시식", "설명란에만", "save_plan"):
         assert must in t, must
     assert "I quit my job" not in t  # 원본 자막은 다시 보내지 않음(토큰 절약)
+    assert "## 대본 틀" in t and "get_planning_material은 다시 부르지 않아도" in t  # 261207: 대본 쓰는 순간에도 틀 안내
 
     # 7) Claude: 기획안 저장 → 화면에서 기획안 단계
     plan = "# 45살 평범한 직장인이 퇴사하면 생기는 일\n\n## 썸네일 시안용 문구\n```\nA. 45살에 퇴사하면 / 1년 뒤 통장\n```\n"
@@ -261,3 +262,25 @@ def test_restart_goes_back_to_first_step(tmp_path):
     names = {x.name.split("_")[0] for x in (tmp_path / "이전 기획안").iterdir()}
     assert {"기획안", "잘된이유", "아이디어", "받음"} <= names
     assert PF.submit(tmp_path, "새 아이디어 열 글자 넘게", "idea")["n"] == 2  # 번호는 이어 감
+
+
+def test_plan_instructions_carry_series_frame_card(tmp_path):
+    """261207: '기획안 만들기' 지시문에도 시리즈의 대본 틀 카드가 들어간다(새 대화에서 써도 틀대로)."""
+    from planner import engine as E
+    s = {"series": [{"name": "해외 AI 시리즈", "frames": ["https://youtu.be/AAAAAAAAAAA"],
+                     "frame_card": "구간1 공감 질문 → 구간2 근거 셋 → 마무리 한 줄 요약 (틀카드XYZ)", "frame_from": ["AAAAAAAAAAA"]}]}
+    import planner.gate as G
+    orig = G.text
+    G.text = lambda k, s=None: f"[{k}]"
+    try:
+        t = E.plan_instructions(tmp_path, s, {"format": "해외 AI 시리즈"})
+    finally:
+        G.text = orig
+    assert "틀카드XYZ" in t and "'해외 AI 시리즈' 시리즈의 말하는 방식" in t
+    s["series"][0]["frames"] = ["https://youtu.be/BBBBBBBBBBB"]  # 틀 영상을 바꾸면 옛 카드 대신 다시 만들라는 안내
+    G.text = lambda k, s=None: f"[{k}]"
+    try:
+        t = E.plan_instructions(tmp_path, s, {"format": "해외 AI 시리즈"})
+    finally:
+        G.text = orig
+    assert "틀카드XYZ" not in t and "다시 만들어야" in t and "script_frame(series='해외 AI 시리즈')" in t
