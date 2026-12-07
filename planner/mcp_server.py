@@ -726,7 +726,7 @@ class Server:
             return {"_text": f"event: idea · n={d['n']}\n\n{how}\n\n---\n\n## 회원이 보낸 아이디어 (n={d['n']})\n{d['text']}\n\n"
                              f"(다음: 위 기준대로 확인해서 save_idea_check(video, check, n={d['n']})로 저장하고, 다시 wait_member(after={d['n']})를 부르세요. "
                              "대화에는 결과를 길게 쓰지 마세요 — 콘봇 화면에 떠요.)"}
-        return {"_text": f"event: make_plan · n={d['n']}\n\n" + E.plan_instructions(folder, self._settings())
+        return {"_text": f"event: make_plan · n={d['n']}\n\n" + E.plan_instructions(folder, self._settings(), self._video(a["video"]))
                          + "\n\n(다음: 위 지시문대로 기획안과 대본을 써서 save_plan(video, plan_markdown, thumb_top, thumb_bottom)으로 저장하세요. "
                            "원본 자막·댓글·썸네일은 앞에서 받은 자료를 쓰세요.)"}
 

@@ -822,7 +822,7 @@ def plan_material(video: dict, story: str, s: dict, stage: str = "plan") -> tupl
     return text, folder
 
 
-def plan_instructions(folder: Path, s: dict) -> str:
+def plan_instructions(folder: Path, s: dict, video: dict | None = None) -> str:
     """새 기획 흐름의 마지막 단계: 회원이 '기획안 만들기'를 누른 뒤 Claude에게 줄 지시문과 회원 아이디어·확인 결과.
     원본 자막·댓글은 앞 단계(get_planning_material stage 'why')에서 이미 받았으므로 다시 보내지 않는다."""
     from . import gate, planflow
@@ -830,6 +830,11 @@ def plan_instructions(folder: Path, s: dict) -> str:
     idea, chk = st.get("idea") or {}, st.get("check") or {}
     L = [gate.text("plan_prompt", s), "", gate.text("plan_flow_rules", s), "", "---", "",
          "## 이 영상에 대한 내 이야기 (회원이 콘봇 화면에서 직접 말하거나 쓴 것. 반드시 대본에 녹일 것)", idea.get("text") or "(비어 있음)", ""]
+    # 대본 틀(말하는 방식)을 대본 쓰는 순간에도 다시 준다 — 앞 단계 대화를 잊었거나 새 대화여도 틀대로 쓰게(261207 대표 요청)
+    try:
+        L += frame_section(video or {}, s, final=True)
+    except Exception:  # noqa: BLE001
+        pass
     if chk.get("flow"):
         L += ["## 회원이 확인한 영상 순서 (이 순서 그대로 대본을 쓸 것. '찾아올 것'은 웹 검색·similar_videos로 찾아 출처를 붙일 것)"]
         L += [f"{i}. {x['text']}" + (" (찾아올 것)" if x.get("find") else "") + (" (회원 기록)" if x.get("mine") else "")
@@ -939,7 +944,7 @@ def save_frame_card(name: str, card: str) -> dict:
             "next": "이제 get_planning_material로 기획 자료를 받으면 이 틀 카드가 함께 와요. 대본은 카드의 구간 순서·문장 패턴을 따르세요."}
 
 
-def frame_section(video: dict, s: dict) -> list[str]:
+def frame_section(video: dict, s: dict, final: bool = False) -> list[str]:
     """기획 자료에 넣을 '대본 틀' 칸."""
     name = video.get("format") or ""
     from . import series as SR
@@ -953,7 +958,9 @@ def frame_section(video: dict, s: dict) -> list[str]:
     why = "틀 영상을 바꿔서 카드를 다시 만들어야 해요" if st["stale"] else "아직 대본 틀 카드가 없어요"
     return [f"## 대본 틀 ({label})",
             f"({why}. Claude라면: 기획을 쓰기 전에 script_frame(series='{name}')으로 틀 카드를 먼저 만들어 저장하고, "
-            "get_planning_material을 다시 부를 것. 회원이 지금 바로 원하면 틀 없이 써도 되지만 그 사실을 기획안 맨 위에 적을 것)", ""]
+            + ("그 카드의 구간 순서·문장 패턴대로 대본을 쓸 것(get_planning_material은 다시 부르지 않아도 돼요). "
+               if final else "get_planning_material을 다시 부를 것. ")
+            + "회원이 지금 바로 원하면 틀 없이 써도 되지만 그 사실을 기획안 맨 위에 적을 것)", ""]
 
 
 def similar_videos(query: str, n: int = 10) -> list[dict]:
